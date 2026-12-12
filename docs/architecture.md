@@ -1,124 +1,80 @@
-# Architecture
+# 项目结构与依赖关系
 
-How the workspace is split, which way the crates depend on each other, and the rules that keep
-it that way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the ground rules for the code itself, and
-[design.md](design.md) the design rules: which token, component and motion goes with which role.
+本文说明 Rust 工作区如何分层，以及个人版的代码入口。[开发指南](../CONTRIBUTING.md)介绍构建与测试，[设计规范](design.md)说明界面组件和交互规则。
 
-## Crates
+## 个人版从哪里看起
 
-| Crate | What it holds | Depends on |
+| 功能 | 主要入口 | 分工 |
 | --- | --- | --- |
-| `arke-formats` | File formats Arke reads: Office Open XML, Markdown, EXIF, text encodings, highlighting, design files' thumbnails | nothing of Arke |
-| `arke-notes` | The changeset format and the changelogs (app and xtask) | nothing of Arke |
-| `arke-core` | The directory model, sorting, filtering, the index, archives, `wide()` | formats |
-| `arke-remote` | SFTP, WebDAV and phones behind the `Fs` trait | core |
-| `arke-ui` | The design system and GPUI widgets: theme, icons, motion, text input, popups | core |
-| `arke-platform` | What the app asks of the operating system, behind neutral types | core, remote |
-| `arke-indexd` | The optional search service (Windows: the NTFS MFT and USN journal; Linux: fanotify and a journal of its own) | core |
-| `arke-video` | What Arke and its video host share: the protocol, the host's loop, and on Linux the frames' shared memory and the socket that hands it over | nothing of Arke |
-| `arke-app` | The app: windows, tabs, panes, settings, and the glue to the platform layer | all of the above |
-| `arke-video-host` | `arke-video-host`, Linux's video host: plays Quick Look's videos with GStreamer, and reads videos' details and thumbnails where the desktop has no tool for them | video |
+| 桌面右键 | [应用层](../crates/app/src/desktop.rs) · [Windows 桌面](../crates/app/src/platform/windows/desktop.rs) · [桌面菜单](../crates/app/src/explorer/menu/desktop.rs) | 常驻与弹窗、桌面点击识别、命令组装 |
+| 管理员模式 | [会话](../crates/app/src/platform/windows/admin_session.rs) · [请求转交](../crates/app/src/platform/windows/pipe.rs) · [启动入口](../crates/app/src/lib.rs) | 账户任务、请求检查、普通和管理员窗口选择 |
+| 安装与更新 | [安装配置](../installer/arke.iss) · [构建脚本](../tools/build-lingran.ps1) · [版本信息](../crates/app/src/build_info.rs) · [更新验签](../crates/app/src/update_sig.rs) | 应用登记、打包、仓库链接和更新身份 |
 
-`arke-app` is a library (`arke_app`); `arke.exe` is a `main.rs` that calls `arke_app::run`, so
-tests and benchmarks use the same code.
+## 工作区中的包
 
-Dependencies only point down the table. Nothing depends on `arke-app`, and only `arke-app` and
-`arke-ui` depend on GPUI. Cargo enforces both: a crate can't name what it doesn't depend on.
-`arke-video-host` is a program of its own, installed beside `arke` on Linux: the only one that
-links GStreamer, so `arke` starts where GStreamer isn't installed (`crates/app/src/video_host.rs`).
+Rust 的代码包称为 crate。下表列出主要包及其在工作区里的依赖，实际配置以各包的 `Cargo.toml` 为准。
 
-GPUI and its Windows platform are patched copies of the crates.io packages in `third_party/`;
-the changes are kept as patch files there, and `cargo xtask gpui-patches check` compares the
-copies with them ([third_party/README.md](../third_party/README.md)).
+| 包名 | 职责 | 主要内部依赖 |
+| --- | --- | --- |
+| `arke-formats` | Office Open XML、Markdown、EXIF、文本编码、代码高亮与设计文件缩略图 | 无 |
+| `arke-notes` | 变更条目、更新日志的解析与生成，供应用和开发工具共用 | 无 |
+| `arke-core` | 目录模型、排序、筛选、索引、压缩包、`wide()` | formats |
+| `arke-remote` | 通过 `Fs` 接口访问 SFTP、WebDAV 和手机 | core |
+| `arke-ui` | GPUI 组件、主题、图标、动效、文字输入和弹窗 | core |
+| `arke-platform` | 将系统调用包装为平台无关的接口 | core、remote |
+| `arke-indexd` | 可选的搜索服务。Windows 使用 NTFS 主文件表和 USN 日志，Linux 使用 fanotify 及自有记录 | core |
+| `arke-video` | 视频宿主协议和消息循环，Linux 下还包含帧共享内存及传递句柄的套接字 | 无 |
+| `arke-app` | 窗口、标签页、窗格、设置和平台衔接 | 上述应用相关包 |
+| `arke-video-host` | 上游 Linux 的独立视频宿主。通过 GStreamer 播放快速预览视频，补充缺失的视频属性和缩略图 | video |
 
-## The platform layer
+`arke-app` 提供库 `arke_app`，可执行程序的 `main.rs` 调用 `arke_app::run`，测试和性能测量得以复用同一实现。底层包不反向依赖应用。应用界面依赖 GPUI 的部分集中在 `arke-app` 和 `arke-ui`。
 
-Everything that calls the operating system lives in `arke-platform`, one module per system
-(`arke_platform::windows`; Linux and macOS get theirs beside it). Its root modules (`types`,
-`error`, `paths`, `http`, `takeover`, `tray`, `menu_handler`) hold the neutral types every
-system shares.
+Linux 的视频宿主安装在主程序旁。只有它链接 GStreamer，未装该组件的环境仍能启动主程序。详见 [video_host.rs](../crates/app/src/video_host.rs)。GPUI 等依赖的本地修订保存在 [third_party](../third_party/README.md)，可用 `cargo xtask gpui-patches check` 检查。
 
-The app sees the platform through `crates/app/src/platform.rs`:
+## 平台层
 
-- `crate::shell::Shell`, the trait for everything tests replace with a fake (file operations,
-  menus, places, icons...). `SystemShell` is the real one; its implementation is glue in
-  `crates/app/src/platform/windows.rs`, because it combines the platform with app state.
-- `platform::sys`, plain functions for system queries tests don't replace, with the same
-  signatures on every system.
-- Facades (`takeover`, `tray`, `http`, `context_menu`) for the larger pieces.
+跨平台功能通过 `arke-platform` 提供，各操作系统分别实现。`types`、`error`、`paths`、`http`、`takeover`、`tray`、`menu_handler` 保存共用的类型和逻辑。应用通过 [platform.rs](../crates/app/src/platform.rs) 使用这些能力。
 
-When the platform needs something of the app (a setting, translated words, the version), the app
-passes it in. The text users see for a platform error is the app's: `PlatformError` converts to
-`ShellError`, whose messages are in the app's locales.
+- `crate::shell::Shell` 抽象文件操作、菜单、位置和图标，测试可以替换成模拟实现。`SystemShell` 在 [windows.rs](../crates/app/src/platform/windows.rs) 等位置衔接平台能力与应用状态。
+- `platform::sys` 提供测试通常不替换的系统查询函数，各平台使用一致的签名。
+- `takeover`、`tray`、`http`、`context_menu` 等模块提供较大功能的统一入口。
 
-Code that only exists on Windows by nature (the uninstaller, the legacy tools, the menu and
-thumbnail host processes that keep shell extensions and decoders out of Arke) is declared under
-`#[cfg(windows)]` and may call `arke_platform::windows` directly. Everything else goes through the
-facades, so a port adds modules instead of editing shared code.
+平台层需要设置、译文或版本号时，由应用传入。`PlatformError` 转换为 `ShellError` 后，应用从语言资源中取出面向用户的提示。仅在 Windows 上存在的卸载器、旧工具、菜单和缩略图宿主等可在 `#[cfg(windows)]` 下直接使用 `arke_platform::windows`。
 
-On systems Arke isn't ported to, the facades take stand-ins by the same names from
-`crates/app/src/platform/unported.rs`: they find nothing, do nothing, or fail as unsupported, so
-the app builds there and shared code can't come to depend on Windows unnoticed. A port replaces
-them with a module of its own.
+尚未适配的平台使用 [unported.rs](../crates/app/src/platform/unported.rs) 中同名的占位实现，返回空、无操作或“不支持”。这让共享代码可以接受跨平台编译检查。需要时设置 `ARKE_UNPORTED=1` 仅用于检查，不能据此判断该平台已经受支持。
 
-The title bar and frame Arke draws go through `arke_ui::chrome`: an element marks itself as a drag
-area or a caption button with `caption_area`, which on Windows answers the system's hit test and
-elsewhere moves, maximizes and closes the window from the mouse events; `resize_frame` gives a
-window with client-side decorations edges to resize it by.
+自绘标题栏与边框由 `arke_ui::chrome` 管理。`caption_area` 标记拖动区或标题栏按钮，在 Windows 上响应命中测试，在其他平台根据鼠标事件移动、最大化和关闭。`resize_frame` 为客户端绘制的窗框提供缩放边缘。
 
-## Shared helpers
+## 共用工具
 
-Use these instead of writing another copy:
+| 入口 | 用途 |
+| --- | --- |
+| `arke_core::wide(s)` | 生成 Windows 接口使用的、以空字符结尾的 UTF-16 字符串 |
+| `arke_platform::spawn_thread(name, f)` | 创建命名的后台线程，记录创建失败 |
+| `arke_platform::paths` | 解析 `%APPDATA%`、`%LOCALAPPDATA%` 以及其他平台的 XDG 配置、状态和缓存目录 |
 
-- `arke_core::wide(s)`: a NUL-terminated UTF-16 string for the Windows API.
-- `arke_platform::spawn_thread(name, f)`: a named background thread whose spawn failure is logged.
-- `arke_platform::paths`: Arke's folders under `%APPDATA%` and `%LOCALAPPDATA%` (the XDG config,
-  state and cache folders elsewhere).
+## 组件
 
-## Components
+控件统一放在 `arke_ui::components`，新界面优先复用。需要新的外观时增加变体。
 
-`arke_ui::components` holds the controls every page draws the same way: `Button` (outlined,
-accent, quiet, subtle, danger; row and dialog sizes), `IconButton` (20, 24, 26 and 32 px),
-`Toggle` (a toolbar button that stays pressed), `Switch`, `Checkbox`, `Link`, `Card` (a settings
-or Properties card), `MenuRow`, `Dropdown` with its `DropdownOption`s (the list a select opens),
-`Dialog` (the veil and the panel, with Tab kept inside and its fade in and out) and its
-`DialogButtons`, `Segmented` (a segmented control's track, with `segment` for each choice) and
-`Keycap`, plus the frames text boxes sit in (`field_frame`, `search_frame`). What each looks like
-and when to use it is in [design.md](design.md). Each is a GPUI `RenderOnce` built from explicit inputs (its text, icon, state and
-handlers): it reads no app state or settings, takes its sizes and colors from the theme, and
-reports its role, name and state to screen readers. New UI uses them instead of writing a local
-copy; when a control needs a look none of them has, add it as a variant there. `into_div()` hands
-back the drawn `div` for what only the app adds (a tooltip below a toolbar button, the toolbar's
-keys).
+- `Button` 有描边、强调、轻量、弱化、危险等样式和行内、对话框尺寸。`IconButton` 提供 20、24、26、32 像素尺寸。`Toggle` 表示保持按下状态的工具按钮。
+- `Switch`、`Checkbox`、`Link`、`Card`、`MenuRow` 分别用于开关、复选框、链接、设置或属性卡片与菜单行。
+- `Dropdown` 和 `DropdownOption` 组成下拉列表。`Dialog` 管理遮罩、面板、焦点循环和淡入淡出，按钮区使用 `DialogButtons`。
+- `Segmented` 配合 `segment` 生成分段选择器。`Keycap` 显示按键。输入框外层使用 `field_frame` 或 `search_frame`。
 
-Their states come from the theme's state tokens, never from opacity: under Mica and Acrylic a
-faded control lets the desktop show through. A filled control takes `accent_hover` and
-`accent_pressed` (or the danger color's) and turns `fill_disabled` with `text_on_disabled` when
-it can't be used; the others take `wash` under the pointer and `wash_strong` while pressed, and
-`text_disabled` when they can't be used. A control with the keyboard focus shows `focus_ring`.
+每个控件都通过 GPUI 的 `RenderOnce` 接收文本、图标、状态和事件处理函数。控件只读取主题中的尺寸与配色，并向屏幕阅读器报告角色、名称和状态。应用可通过 `into_div()` 附加工具提示、快捷键等行为。
 
-## Rendering
+控件状态使用主题定义的颜色。在云母和亚克力背景上，直接降低透明度会透出桌面。实心按钮悬停和按下使用 `accent_hover`、`accent_pressed` 或相应的危险色，禁用时用 `fill_disabled` 和 `text_on_disabled`。其他控件分别用 `wash`、`wash_strong`、`text_disabled`，键盘聚焦时显示 `focus_ring`。
 
-- `render` draws. It doesn't talk to the system, write files, or build a copy of the state only
-  to compare it with the last frame's. To find out whether something changed, compare a revision
-  counter (`Selection::revision`, the listing's generation and version) or the fields in place.
-- State that a view shows is changed through methods that call `cx.notify()`.
-- Lists that can be long are shared (`Arc<[T]>`, `Rc<[T]>`) or borrowed, not cloned per frame.
+## 绘制和状态
 
-## What checks this
+- `render` 只负责绘制。系统调用和文件写入应放到其他流程。
+- 用 `Selection::revision`、目录列表的代次和版本或原地字段比较判断变化，避免为比较而复制整个状态。
+- 视图展示的数据通过调用 `cx.notify()` 的方法更新。长列表用 `Arc<[T]>`、`Rc<[T]>` 共享，或按需借用。
 
-- **Cargo:** the dependency direction above.
-- **Lints** (workspace `Cargo.toml`, `clippy.toml`): every `unsafe` block does one operation and
-  has a `// SAFETY:` comment; modules are `foo.rs` beside `foo/` (no `mod.rs`); std's locks are
-  disallowed in favor of `parking_lot`.
-- **Source checks** (`crates/app/src/tests/source_checks.rs`): shared app code names neither the
-  `windows` crate nor `platform::windows`; no `#[path]`; no other copy of `wide()`; nothing starts
-  PowerShell but "Open in Terminal"; UI text comes from the locales; colors and sizes come from
-  the theme; controls come from the components (a function named like a control draws one, or
-  is on the list of those that stay local, with its reason); no source names one particular
-  third-party program.
-- **CI:** the portable crates (`arke-core`, `arke-formats`, `arke-notes`, `arke-remote`,
-  `arke-platform`, and `arke-ui` with GPUI's Linux platform) and the app are also checked on
-  Linux, so Windows-only code can't slip into shared code unnoticed. The app builds there on the
-  platform layer's stand-ins (`platform/unported.rs`), which answer "unsupported"; its build
-  script stops on other systems unless `ARKE_UNPORTED=1` is set.
+## 如何检查
+
+1. **Cargo** 根据各清单约束可引用的依赖。
+2. **编译检查** 使用工作区配置和 `clippy.toml`。模块用 `foo.rs` 与 `foo/` 并列。每段 `unsafe` 只执行一个不安全操作并附 `// SAFETY:` 说明。锁优先使用 `parking_lot`。
+3. **[源代码检查](../crates/app/src/tests/source_checks.rs)** 覆盖平台依赖、路径声明、重复辅助函数、PowerShell 启动位置、本地化、主题、共享控件与针对单个第三方程序的特例。局部控件例外需要理由。
+4. **[持续集成](../.github/workflows/ci.yml)** 包含平台无关包和应用的跨平台检查，避免 Windows 专有实现进入共享层。个人版实际发布范围见[构建与更新](lingran-release.md)。

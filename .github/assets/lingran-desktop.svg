@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="386" viewBox="0 0 920 386" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Arke 桌面增强版的右键菜单示意</title>
+  <desc id="desc">在桌面选择“更多选项”可展开扩展命令。按住 Shift 再右键可打开 Windows 桌面菜单。</desc>
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".62">
+      <stop stop-color="#fff9f2"/>
+      <stop offset="1" stop-color="#ffe3ca"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".15" x2=".72" y2="1">
+      <stop stop-color="#ffc18f"/>
+      <stop offset="1" stop-color="#e3723e"/>
+    </linearGradient>
+    <filter id="shadow" x="-.2" y="-.2" width="1.4" height="1.5" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="10" flood-color="#673323" flood-opacity=".15"/>
+    </filter>
+    <clipPath id="bounds"><rect width="920" height="386" rx="22"/></clipPath>
+    <path id="chevron" d="m0 0 5 5-5 5" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </defs>
+  <g clip-path="url(#bounds)" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Noto Sans SC, sans-serif">
+    <rect width="920" height="386" fill="url(#paper)"/>
+    <path d="M362 386 695 0h225v386Z" fill="#ffdcc1"/>
+    <path d="M494 386 812 0h108v386Z" fill="url(#fold)"/>
+    <path d="M637 386 920 75v311Z" fill="#b6401d" opacity=".55"/>
+    <g transform="translate(40 62)">
+      <rect width="115" height="30" rx="15" fill="#f9e4d3"/>
+      <text x="57.5" y="21" fill="#9b381a" font-size="15" font-weight="600" text-anchor="middle">桌面菜单示意</text>
+      <text y="85" fill="#3c241c" font-size="32" font-weight="700">更多选项</text>
+      <text y="128" fill="#3c241c" font-size="32" font-weight="700">在旁边展开</text>
+      <path d="M0 161h220" stroke="#eacdbc"/>
+      <rect x="0" y="188" width="57" height="30" rx="6" fill="white" stroke="#cfb7a7"/>
+      <text x="28" y="209" text-anchor="middle" font-size="16" font-weight="600" fill="#553b30">Shift</text>
+      <text x="68" y="210" font-size="18" fill="#553b30">+ 鼠标右键</text>
+      <text y="252" font-size="18" fill="#553b30">临时使用 Windows 菜单</text>
+    </g>
+    <g filter="url(#shadow)" fill="#fff" stroke="#ebdbd1">
+      <rect x="305" y="22" width="268" height="311" rx="14"/>
+      <rect x="580" y="164" width="302" height="195" rx="14"/>
+    </g>
+    <g font-size="17" fill="#24201f" color="#716761">
+      <g transform="translate(305 22)">
+        <path stroke="#e7e4e1" d="M12 79h244M12 156h244M12 266h244"/>
+        <path fill="none" stroke="#504943" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" d="M18 26h14m-7-7v14M19 55h12v13H19zm3-3h6v5h-6zM18 94h6v6h-6zm9 0h6v6h-6zm-9 9h6v6h-6zm9 0h6v6h-6zM31 134a7 7 0 1 0-1 8m1-12v5h-5M18 174h6l2 3h7v10H18zM17 208h16v14H17zm4 4 3 3-3 3m5 0h4M17 243h16m-16 8h16m-11-10v4m6 4v4"/>
+        <text x="47" y="32">新建</text><use href="#chevron" x="243" y="21"/>
+        <text x="47" y="67">粘贴</text><text x="247" y="67" fill="#77716d" font-size="15" text-anchor="end">Ctrl+V</text>
+        <text x="47" y="108">查看</text><use href="#chevron" x="243" y="97"/>
+        <text x="47" y="143">刷新</text><text x="247" y="143" fill="#77716d" font-size="15" text-anchor="end">F5</text>
+        <text x="47" y="186">在 Arke 中打开桌面</text>
+        <text x="47" y="221">在终端中打开</text>
+        <text x="47" y="255">显示设置</text>
+        <rect x="6" y="271" width="256" height="34" rx="8" fill="#ffebdd"/>
+        <text x="47" y="294" fill="#9d3719" font-weight="600">更多选项</text><use href="#chevron" x="243" y="283" color="#ab401d"/>
+      </g>
+      <g transform="translate(580 164)">
+        <path stroke="#e7e4e1" d="M12 115h278"/>
+        <g font-size="16" font-weight="700" text-anchor="middle">
+          <text x="25" y="33" fill="#0075b2">&lt;/&gt;</text>
+          <text x="25" y="69" fill="#7246b9">VS</text>
+          <text x="25" y="104" fill="#ce481a">Git</text>
+        </g>
+        <text x="48" y="33">通过 Code 打开</text>
+        <text x="48" y="69">使用 Visual Studio 打开</text>
+        <text x="48" y="104">在此处打开 Git Bash</text>
+        <text x="48" y="145">新建文件夹</text>
+        <text x="48" y="179">授予访问权限</text><use href="#chevron" x="274" y="168"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,15 +1,15 @@
-# Blank issues stay on for anything the forms do not fit. Settings › About › Report a problem opens the bug form filled in.
+# 保留空白表单，供以上模板无法覆盖的问题使用。是否开放问题区由仓库设置决定。
 blank_issues_enabled: true
 contact_links:
-  - name: Question or how-to
-    url: https://github.com/Koimsurai/Arke/discussions/categories/q-a
-    about: Ask how to do something in Arke. Answers stay searchable for others.
-  - name: Interface and design ideas
-    url: https://github.com/Koimsurai/Arke/discussions/620
-    about: How suggestions about Arke's interface are weighed. Worth a read before suggesting a design change.
-  - name: Scripts and integrations
-    url: https://github.com/Koimsurai/Arke/discussions/categories/show-and-tell
-    about: Share or find scripts that work with Arke (AutoHotkey, launchers, the --api interface).
-  - name: Security vulnerability
-    url: https://github.com/Koimsurai/Arke/security/advisories/new
-    about: Please report security issues privately, not in a public issue.
+  - name: 个人版安装和使用
+    url: https://github.com/LingRan1715/Arke/blob/lingran/README.zh-CN.md
+    about: 查看安装方式、桌面右键、管理员权限和常见问题。
+  - name: 功能范围与界面设计
+    url: https://github.com/LingRan1715/Arke/blob/lingran/docs/what-arke-wont-do.md
+    about: 提出需求前先了解个人版与原版的功能边界。
+  - name: 脚本与集成
+    url: https://github.com/LingRan1715/Arke/blob/lingran/docs/integration.md
+    about: 查询普通会话的接口、命令示例以及管理员模式限制。
+  - name: 安全问题
+    url: https://github.com/LingRan1715/Arke/blob/lingran/SECURITY.md
+    about: 查看下载验证与私密报告说明。请勿公开漏洞细节。

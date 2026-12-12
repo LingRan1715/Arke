@@ -1,196 +1,142 @@
-# Design rules
+# 界面设计规范
 
-How Arke looks and behaves, as the code has it. The values live in `arke_ui::theme`
-(`crates/ui/src/theme.rs`) and `arke_ui::motion`; the controls in `arke_ui::components`. This page
-says which token or component goes with which role, so a new page looks like the others without
-reading them. [architecture.md](architecture.md#components) says how the components are built;
-the source checks (`crates/app/src/tests/source_checks.rs`) keep literal colors and sizes, and
-local copies of the controls, out of the app.
+配色、字号和尺寸由 [主题模块](../crates/ui/src/theme.rs) 定义，动效使用 `arke_ui::motion`，通用控件使用 `arke_ui::components`。本页按用途列出代码中的名称，方便开发时检索。[组件结构](architecture.md#组件)和[源码检查](../crates/app/src/tests/source_checks.rs)说明具体约束。
 
-## Tokens by role
+## 按用途选择主题值
 
-Never a literal color, radius or font size outside `theme.rs`: every size goes through the
-interface scale (`scaled_px`), and every color through the light and dark palettes.
+在主题模块外，颜色、圆角和字号都应使用对应的主题值。尺寸通过 `scaled_px` 跟随界面缩放，颜色跟随明暗主题。
 
-### Color
+### 颜色
 
-| Role | Token |
+| 用途 | 主题值 |
 | --- | --- |
-| Body text | `text` |
-| Secondary text: dates, sizes, details, a menu row's detail | `text_muted` |
-| Tertiary text: captions, hints, column headers, shortcut hints, empty states' icons | `text_subtle` |
-| A control that can't be used (no fill of its own) | `text_disabled` |
-| Hairlines: dividers, a card's and a text box's edge at rest | `line` |
-| Lines that must be seen: an outlined button, an unchecked check box | `line_strong` |
-| The list's and tree's keyboard cursor, a focused text box's edge | `signal_line` |
-| Accent: selection, primary buttons, a chosen option's check, links, progress | `signal`, with `on_signal` on it |
-| Destructive: a danger button, error text (always with an icon) | `danger`, `danger_surface` behind a warning box |
-| Under the pointer | `wash` |
-| Pressed; the row the arrow keys are on; a toggle that is on | `wash_strong` |
-| Filled controls' states | `accent_hover`, `accent_pressed` (`danger_hover`, `danger_pressed`), `fill_disabled` with `text_on_disabled` |
-| Surfaces | `frame` (the window), `paper` (the list's sheet), `card`, `surface` (a focused text box), `overlay` (anything floating), `veil` (behind a dialog), `scrim` (behind the palette and Quick Look) |
+| 正文 | `text` |
+| 日期、大小、补充信息和菜单副说明 | `text_muted` |
+| 图注、提示、列标题、快捷键提示和空状态图标 | `text_subtle` |
+| 无独立填充的禁用控件 | `text_disabled` |
+| 分隔线、卡片和静止输入框的细边 | `line` |
+| 描边按钮和未勾选复选框的明显边线 | `line_strong` |
+| 文件列表、目录树的键盘光标和聚焦输入框边框 | `signal_line` |
+| 选中状态、主按钮、选项勾号、链接和进度 | `signal`，其上文字用 `on_signal` |
+| 删除等高风险操作、带图标的错误文字 | `danger`，警告框背景用 `danger_surface` |
+| 鼠标悬停 | `wash` |
+| 按下、方向键所在行、保持选中的按钮 | `wash_strong` |
+| 实心控件状态 | `accent_hover`、`accent_pressed`，危险操作用 `danger_hover`、`danger_pressed`。禁用时用 `fill_disabled` 配 `text_on_disabled` |
+| 不同层级的背景 | 外框 `frame`，列表 `paper`，卡片 `card`，聚焦输入框 `surface`，浮层 `overlay`，对话框后方 `veil`，命令面板和快速预览后方 `scrim` |
 
-States are colors, never opacity: under Mica and Acrylic a faded control lets the desktop show
-through. The one place opacity dims something is a section of Settings that only applies while
-another setting is on.
+控件的状态由颜色表达。云母或亚克力材质中，降低控件透明度可能透出桌面。只有依赖其他开关的设置分区可整体降低透明度。
 
-### Size
+### 尺寸和圆角
 
-- **Spacing:** `s_2` to `s_32`, multiples of 4 from `s_4`.
-- **Heights:** `h_ctl` (32: dialog buttons, text boxes, the top bar's icon buttons), `h_ctl_md`
-  (30: menu and dropdown rows, segments, filter buttons), `h_ctl_sm` (26: settings and bar
-  buttons, toggles), `h_ctl_xs` (24: subtle buttons, 24 px icon buttons). List rows are `h_row`
-  (32), or `h_row_compact`, `h_row_tight` and `h_row_comfortable` with the density.
-- **Radii:** controls up to 24 px take `r_4`; controls from 26 to 32 px, rows, menu rows and
-  cards take `r_8`; floating surfaces (menus, dropdown lists, flyouts, dialogs, toasts) take
-  `r_12`. Inner corners follow the outer ones: outer less padding is inner (a menu's `r_12` less
-  its `menu_inset` is its rows' `r_8`; a segmented track's `r_8` less `s_2` is its segments' 6 px).
-  Pills and progress bars are `R_FULL`.
-- **Icons:** `icon_sm` (12), `icon` (16), `icon_lg` (20: title icons), `icon_empty` (32: empty
-  states), `icon_hero` (96: Quick Look's previews of what can't be shown).
+- 间距从 `s_2` 到 `s_32`，从 `s_4` 开始按 4 的倍数递增。
+- `h_ctl` 为 32 像素，用于对话框按钮、输入框和顶部栏图标按钮。`h_ctl_md` 为 30，用于菜单、下拉行、分段选项和筛选按钮。`h_ctl_sm` 为 26，用于设置与工具栏按钮。`h_ctl_xs` 为 24，用于弱化按钮和小图标按钮。
+- 文件行常规高度为 `h_row`（32）。其他密度使用 `h_row_compact`、`h_row_tight`、`h_row_comfortable`。
+- 高度不超过 24 的控件使用 `r_4`。26 至 32 的控件、列表行、菜单行和卡片使用 `r_8`。菜单、下拉列表、浮出面板、对话框和临时提示使用 `r_12`。胶囊形控件和进度条使用 `R_FULL`。
+- 内圆角由外圆角减去内边距得到。菜单的 `r_12` 减去 `menu_inset` 后对应行的 `r_8`。分段轨道的 `r_8` 减去 `s_2` 后，单项圆角为 6。
+- 图标使用 `icon_sm`（12）、`icon`（16）、`icon_lg`（标题，20）、`icon_empty`（空状态，32）和 `icon_hero`（快速预览无法显示内容时，96）。
 
-### Type
+### 字体
 
-Text takes its role, not a size (`theme::type_*`):
+通过 `theme::type_*` 按文字角色取值。
 
-| Role | Function | Look |
+| 位置 | 函数 | 字号与样式 |
 | --- | --- | --- |
-| Page title (Home, Settings, What's new) | `type_page_title` | 24 semibold |
-| Window or hero title (Properties, About) | `type_window_title` | 20 semibold |
-| Dialog title | `type_dialog_title` | 15 semibold |
-| Page section (Home's groups) | `type_page_section` | 15 semibold |
-| Nav group (sidebar sections, the list's group headers) | `type_nav_group` | 14 semibold |
-| Card heading (Settings, Properties) | `type_card_heading` | 13 semibold, muted |
-| Panel label (the search panel, onboarding, the saved workspaces) | `type_panel_label` | 12 semibold, muted |
-| Dense body (Properties' labels, corner cards) | `type_dense` | 13 |
-| Caption or hint | `type_caption` | 12, subtle |
-| Detail beside something | `type_detail` | 12, muted |
-| Monospace (a fingerprint, a log) | `type_mono` | `mono_font()` (the system's; Cascadia Mono on Windows), 12 |
+| 主页、设置、此版新功能等页面标题 | `type_page_title` | 24，半粗 |
+| 属性、关于等窗口的主标题 | `type_window_title` | 20，半粗 |
+| 对话框标题 | `type_dialog_title` | 15，半粗 |
+| 主页分区标题 | `type_page_section` | 15，半粗 |
+| 侧边栏分区、列表分组标题 | `type_nav_group` | 14，半粗 |
+| 设置或属性卡片标题 | `type_card_heading` | 13，半粗，次要色 |
+| 搜索面板、欢迎页、已保存工作区的标签 | `type_panel_label` | 12，半粗，次要色 |
+| 属性标签、角落卡片等紧凑正文 | `type_dense` | 13 |
+| 图注或提示 | `type_caption` | 12，弱化色 |
+| 并列的补充说明 | `type_detail` | 12，次要色 |
+| 指纹、日志等等宽文字 | `type_mono` | 12，`mono_font()`，Windows 下通常为 Cascadia Mono |
 
-Body text is 14 (`fs_14`): list names, menu items, settings rows' titles, dialog text. `fs_11`
-is only for tiny marks beside other text (counts, sort numbers, an access key). Emphasis is
-`FW_STRONG` (semibold).
+文件名、菜单项、设置行标题和对话框正文使用 `fs_14`。`fs_11` 只用于紧邻其他文字的小标记，如数量、排序序号和访问键。强调文字用 `FW_STRONG`。
 
-### Elevation
+### 阴影层级
 
-| Surface | Shadow |
+| 表面 | 阴影 |
 | --- | --- |
-| Raised paper (the list sheet, Home, Settings) | `elev_2` |
-| Menus and dropdown lists | `elev_menu` |
-| Tooltips | `elev_tooltip` |
-| Toasts, corner cards, popovers, drag previews | `elev_float` |
-| Dialogs, flyouts, the palette, Quick Look | `elev_3` |
+| 文件列表、主页、设置等抬起的内容面 | `elev_2` |
+| 菜单和下拉列表 | `elev_menu` |
+| 工具提示 | `elev_tooltip` |
+| 临时通知、角落卡片、气泡和拖动预览 | `elev_float` |
+| 对话框、浮出面板、命令面板、快速预览 | `elev_3` |
 
-## Components
+## 组件
 
-Each is in `arke_ui::components`. A look none of them has is added there as a variant, not drawn
-in the module that needs it.
+需要新外观时，给通用组件增加变体，避免在业务模块复制控件实现。
 
-| Component | Sizes | States |
+| 组件 | 尺寸 | 状态与用法 |
 | --- | --- | --- |
-| `Button` | Small (26, 12 px text), Regular (32, 14 px text); Subtle is always 24 | Primary and Danger filled; Standard and DangerOutline outlined in `line_strong` or `danger`; Subtle, Quiet and QuietDanger without a fill until hovered. Hover `wash` (filled: `accent_hover`), pressed `wash_strong` (`accent_pressed`), disabled gray |
-| `IconButton` | Small 20 (12 px icon), Compact 24, Medium 26, Large 32 (16 px icons) | Hover `wash_strong` (quiet: `wash`, icon lights up), pressed `wash_strong` with the icon in the text color, `selected` stays pressed, disabled `text_disabled` |
-| `Toggle` | 26 high | On: `wash_strong` and the text color; off: subtle icon, `wash` under the pointer |
-| `Switch` | 40 by 20, 14 px thumb | On: accent track; off: `wash_strong` track, `line_strong` edge; disabled gray; the thumb slides over `FAST` |
-| `Checkbox` | 16 px box, `r_4` | Unchecked: `line_strong` edge; checked or mixed: accent fill; disabled gray |
-| `Link` | the text around it | `signal`, underlined under the pointer |
-| `Segmented` and `segment` | the caller's height | The chosen segment raised (`segment_thumb`, `elev_thumb`), in the regular weight |
-| `MenuRow` | 30 (`h_ctl_md`), inset `menu_inset`, `r_8` | Hover `wash`, the arrow keys' row and pressed `wash_strong`; a check in a command menu is muted |
-| `Dropdown` and `DropdownOption` | rows as `MenuRow` | The chosen option checked in the accent and bold |
-| `Card` | rows `s_16` by `s_12` | A heading (card heading role) and description over a box on `card` with a hairline |
-| `Keycap` | 12 px text | `wash_strong` block, muted text |
-| `field_frame`, `search_frame` | 32 | Rest: `wash` and `line` (a search box hides its line until something is typed); focused: `surface` and `signal_line` |
-| `Dialog`, `DialogButtons` | 420 or 520 wide | See below |
+| `Button` | 小号 26、文字 12，常规 32、文字 14，`Subtle` 固定 24 | `Primary`、`Danger` 为实心。`Standard`、`DangerOutline` 用 `line_strong` 或 `danger` 描边。`Subtle`、`Quiet`、`QuietDanger` 悬停才填充。悬停和按下使用对应状态色，禁用为灰色 |
+| `IconButton` | 小号 20 配 12 的图标，其他为 24、26、32 配 16 的图标 | 悬停使用 `wash_strong`，轻量变体用 `wash` 并提亮图标。按下用 `wash_strong` 与正文色。`selected` 保持按下，禁用用 `text_disabled` |
+| `Toggle` | 高 26 | 开启后用 `wash_strong` 和正文色，关闭时图标弱化，悬停用 `wash` |
+| `Switch` | 40 × 20，滑块 14 | 开启后轨道采用强调色。关闭时轨道用 `wash_strong`、边线用 `line_strong`。禁用为灰色。滑动时长用 `FAST` |
+| `Checkbox` | 方框 16，圆角 `r_4` | 未勾选用 `line_strong`，选中和部分选中采用强调色填充。禁用为灰色 |
+| `Link` | 随周围文字 | `signal`，悬停显示下划线 |
+| `Segmented` 与 `segment` | 由调用方指定高度 | 选中的项目用 `segment_thumb` 和 `elev_thumb` 抬高，保持常规字重 |
+| `MenuRow` | `h_ctl_md`（30），内缩 `menu_inset`，圆角 `r_8` | 悬停用 `wash`，键盘光标行和按下用 `wash_strong`。命令菜单的勾号用次要色 |
+| `Dropdown` 与 `DropdownOption` | 同菜单行 | 被选项加粗并显示强调色勾号 |
+| `Card` | 行内边距为 `s_16` 与 `s_12` | 卡片标题和说明配合 `card` 背景和细边框 |
+| `Keycap` | 文字 12 | `wash_strong` 背景，次要文字色 |
+| `field_frame`、`search_frame` | 高 32 | 静止时 `wash` 配 `line`。搜索框为空时隐藏边线。聚焦时 `surface` 配 `signal_line` |
+| `Dialog`、`DialogButtons` | 宽 420 或 520 | 见下节 |
 
-Text controls with nothing beside them to say what they act on (a settings row's View) are read
-with the row's title (`Button::in_row`). Every icon-only button has a tooltip and a screen reader
-name.
+若按钮文字本身不足以说明对象，可用 `Button::in_row` 一并朗读设置行标题。只有图标的按钮要提供工具提示和屏幕阅读器名称。
 
-## Dialogs
+## 对话框
 
-`Dialog`: a `veil` over the window that takes every press, and centered on it a panel on
-`overlay`, `r_12`, `elev_3`, `dialog_pad` (20) around and `dialog_gap` (12) between its parts. Its
-width is `dialog_w` (420) for a question or a single field, `dialog_w_wide` (520) for a form or a
-list. The title is the dialog title role; a muted message under it says what it asks; the body
-text is 14 px.
+`Dialog` 用 `veil` 遮住窗口并接收点击，中央面板使用 `overlay`、`r_12`、`elev_3`。四周 `dialog_pad`（20），内部间距 `dialog_gap`（12）。确认或单字段用 `dialog_w`（420），表单或列表用 `dialog_w_wide`（520）。标题下方用次要色说明问题，正文 14 像素。
 
-The buttons (`DialogButtons`) sit at the bottom right, 8 px further down than the dialog's gap:
-**Cancel, then the action**, the action filled in the accent (or the danger color when it
-deletes or removes) and named with its verb ("Move to Recycle Bin", "Connect"), never "OK" when
-a verb says more. Something else for the user to do goes at the left (a link to another way of
-signing in). Both buttons are Tab stops with the focus ring; Tab and Shift+Tab go round the
-dialog's controls and never leave it. A confirmation opens with the keyboard on its action, and
-Left and Right move like Tab, as in File Explorer. Enter presses the dialog's action, or the
-button the keyboard is on; Esc cancels, and so does a press on the veil unless the choices made
-in the dialog are worth keeping (the conflict dialog).
+`DialogButtons` 放在右下角，与上方内容额外间隔 8 像素。先放“取消”，再放具体操作，如“移到回收站”“连接”。主操作使用强调色，移除或删除用危险色。其他入口，如切换登录方式，放左侧。
 
-An error in a dialog is an `error_line`: 12 px danger text after an icon.
+按钮可用 Tab 到达并显示焦点环。Tab 和 Shift+Tab 在对话框内循环。确认框默认聚焦操作按钮，左右键也可移动。Enter 执行当前按钮或主操作，Esc 取消。普通对话框点击遮罩可以取消，已有多项选择的冲突对话框需避免误关。错误使用 `error_line`，图标后跟 12 像素的危险色文字。
 
-## Menus, dropdowns and flyouts
+## 菜单、下拉列表和浮出面板
 
-- **Menus and dropdown lists:** `overlay`, `r_12`, `elev_menu`, no border, `menu_inset` above
-  and below, at least `menu_min_w` wide. Rows are 30 px, inset `menu_inset`, `r_8`, no gaps; a
-  hairline separates groups.
-- **Checks:** in a dropdown (one choice of several) the chosen option has the accent check and
-  is bold; in a command menu (a setting turned on or off) the check is muted.
-- **Flyouts** (view, sort and search options, the operation center): `overlay`, `r_12`,
-  `elev_3`, `s_8` padding. The search panel is a form and keeps `s_16`.
+- 菜单及下拉列表用 `overlay`、`r_12`、`elev_menu`，无边框。上下留 `menu_inset`，最小宽度为 `menu_min_w`。行高 30，内缩 `menu_inset`，圆角 `r_8`，行间无空隙，组间用细线。
+- 单选下拉列表的当前项加粗并配强调色勾号。命令菜单中开关状态的勾号使用次要色。个人版的[桌面菜单](desktop-menu.md)复用文件夹窗口的菜单组件。
+- 视图、排序、操作中心等浮出面板用 `overlay`、`r_12`、`elev_3`，内边距 `s_8`。搜索面板按表单处理，使用 `s_16`。
 
-## Tooltips
+## 工具提示
 
-One tooltip (`workspace::tooltip`, and `tooltip_below`): `overlay`, `r_8`, `elev_tooltip`, 12
-px text, `s_8` by `s_4` padding, wrapping past `tooltip_max_w`. It shows after GPUI's delay and
-fades in over `MENU`.
+统一使用 `workspace::tooltip` 或 `tooltip_below`，背景 `overlay`，圆角 `r_8`，阴影 `elev_tooltip`，文字 12，横纵内边距为 `s_8` 和 `s_4`，超过 `tooltip_max_w` 换行。等待 GPUI 的提示延迟后按 `MENU` 时长淡入。
 
-- **Buttons in a horizontal bar** (the top bar, the sidebar's headers, a flyout's row, Quick
-  Look's title and zoom): below the button, `tooltip_gap` (8) under it.
-- **Everything else** (rows, items, vertical rails): at the pointer, `POINTER_CLEARANCE` (20)
-  below it, past the arrow.
+横排按钮的提示在按钮正下方，间隔 `tooltip_gap`（8），适用于顶部栏、侧边栏标题、浮出面板行以及快速预览的标题和缩放按钮。列表行和竖栏等其他位置跟随指针，向下留 `POINTER_CLEARANCE`（20）。
 
-## Motion
+## 动效
 
-| Token | Time | For |
+| 名称 | 时长 | 适用场景 |
 | --- | --- | --- |
-| `FAST` | 120 ms | A control changing state in place: a switch's thumb, a chevron turning |
-| `MENU` | 80 ms | A menu, submenu, dropdown list or tooltip appearing: a fade where it is |
-| `BASE` | 180 ms | A surface entering or moving: flyouts (with `NUDGE`), dialogs (a fade with the veil), toasts, Quick Look and the preview pane (`SLIDE_LG`), the palette (`SLIDE`) |
-| `EXIT` | 120 ms | A dismissed surface leaving |
-| `FLASH` | 1600 ms | A one-off highlight fading out |
+| `FAST` | 120 毫秒 | 原地变化，如开关滑块和箭头旋转 |
+| `MENU` | 80 毫秒 | 菜单、子菜单、下拉和工具提示原地淡入 |
+| `BASE` | 180 毫秒 | 浮出面板配 `NUDGE`，对话框连遮罩淡入，临时通知、快速预览和预览窗格配 `SLIDE_LG`，命令面板配 `SLIDE` |
+| `EXIT` | 120 毫秒 | 取消后表面退出 |
+| `FLASH` | 1600 毫秒 | 一次性高亮淡出 |
 
-Entering eases out; leaving fades linearly. Choosing something (a menu command, a dialog's
-action) closes at once; dismissing (Esc, a press outside, Cancel) fades out over `EXIT`, the
-surface kept as a `motion::Leaving` ghost that takes no input while the real state is already
-closed. Menus and dropdown lists don't move. Nothing that should be instant is animated: folder
-and tab switches, list navigation, selection, typing, scrolling, hover and press. With Windows'
-animation effects off, nothing moves.
+进入时减速，离开时线性淡出。选中命令或确认后立即关闭。按 Esc、点击外部或取消时，实际状态先关闭，`motion::Leaving` 只保存不接收输入的退出画面。菜单和下拉列表不位移。切换目录与标签、列表导航、选择、输入、滚动、悬停和按下应立即反馈。关闭 Windows 动画效果时禁用动效。
 
-## Focus
+## 焦点
 
-- **Controls** (buttons, toggles, switches, segments, links, a flyout's rows) show the focus
-  ring (`theme::focus_ring`: 2 px inside the edge, in the text color) while they have the
-  keyboard. A panel that keeps the focus in its own box and moves a cursor over its controls
-  (the search panel) draws the same ring on the cursor's control.
-- **The list's and tree's cursor** and a **focused text box** use `signal_line`.
-- Pages are keyboard-reachable through `keynav` (`KeyStop::key_stop`); dialogs keep Tab inside.
+按钮、切换项、开关、分段选择、链接和浮出面板行通过 `theme::focus_ring` 在边缘内侧绘制 2 像素的正文色焦点环。搜索面板等保留输入焦点并移动内部光标的控件，也要在光标所在项绘制焦点环。
 
-## Empty states
+列表、树形光标及聚焦的文本框使用 `signal_line`。页面通过 `keynav` 和 `KeyStop::key_stop` 支持键盘导航。对话框把焦点留在内部。
 
-A list or a panel with nothing to show: centered, a 32 px icon (`icon_empty`) in `text_subtle`
-(a folder in its own colors), the title at 15 px muted, a hint at 12 px subtle, and what to do
-next as buttons under it. Quick Look's previews of what can't be shown keep the hero size.
+## 空状态与拖动预览
 
-## Drag previews
+空列表和空面板居中显示 32 像素的 `icon_empty`，颜色为 `text_subtle`，文件夹图标可保留本色。标题 15 像素用次要色，说明 12 像素用弱化色，下一步按钮放在下方。快速预览无法显示内容时保留大图标。
 
-What follows the pointer in a drag is `overlay` with `elev_float` and no border. The favorite
-dragged out of the sidebar keeps the frame's color, as it morphs from a row.
+跟随指针的拖动预览用无边框的 `overlay` 和 `elev_float`。从侧边栏拖出的收藏由列表行变形而来，保留窗口外框颜色。
 
-## Copy
+## 界面文案
 
-- **Sentence case** everywhere: "Move to Recycle Bin", "Open in new tab".
-- **An ellipsis** ("…", never "...") only on a command that asks for more before it acts
-  ("Open with…", "Map network drive…"); not on one that acts at once or opens a page.
-- **Recoverable or not:** an action that can be undone does it at once and offers Undo in a
-  toast; one that can't be undone asks first, in a dialog whose action names what happens.
-- **Dialog buttons:** Cancel, then the action, named with a verb.
-- **Errors** say what happened and what to do, in the danger color only with an icon.
-- **Every string** comes from `crates/app/locales/*.yml`, in every language there.
+- 用直接的动作名称，如“移到回收站”“在新标签页中打开”。英文界面沿用句首大写。
+- 需要补充信息才执行的命令使用省略号，如“打开方式…”和“映射网络驱动器…”。立即执行或仅打开页面时不加。
+- 可撤销的操作执行后提供撤销提示。不可撤销的操作先询问，并在确认按钮上写明后果。
+- 对话框按钮顺序为“取消”、具体操作。错误信息要说明发生了什么以及下一步怎么做，危险色应配图标。
+- 所有界面文案来自 `crates/app/locales/*.yml` 等语言资源，新增文案时同步补齐支持的语言。
+
+[项目结构](architecture.md) · [键盘操作](keyboard.md) · [返回首页](../README.md)

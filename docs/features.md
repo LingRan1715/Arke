@@ -1,131 +1,64 @@
-# Features
+# 功能一览
 
-What Arke does, in more detail than the [README](../README.md). What changed when is in the
-[changelog](../CHANGELOG.md), every shortcut in the [keyboard guide](keyboard.md).
+[返回个人版首页](../README.md) · [中文更新日志](../CHANGELOG.zh-CN.md) · [键盘操作](keyboard.md)
 
-*Experimental* features are covered by automated tests and local test servers but not yet widely
-used. Feedback in [issues](https://github.com/Koimsurai/Arke/issues) is welcome.
+本页介绍个人版可以使用的功能。浏览、搜索、预览等能力来自 [Koimsurai 的原版 Arke](https://github.com/Koimsurai/Arke)。本分支扩展了[桌面菜单](desktop-menu.md)、[管理员模式](admin-preview.md)与[安装更新](lingran-release.md)。标注“实验性”的功能在不同设备、服务或扩展上可能有差异。
 
-## Browse
+## 浏览文件
 
-- Details, icons (any size up to 256 px, Ctrl+mouse wheel), columns and Photos views. In Details,
-  folders can expand in place, and you can sort by several columns, reorder columns and show link
-  targets or picture dimensions. Items can be grouped, and a click on a group's header collapses it.
-- The Photos view (Ctrl+Shift+9) lays pictures out in close columns at their own shapes, none
-  cropped, with the month on top and the years along the scrollbar.
-- Each folder remembers its view and sort.
-- Tabs you can pin, name or save as workspaces, in the sidebar, on top or in the title bar.
-  Middle-click or Ctrl+click a folder in the sidebar, on Home or in the address bar to open it in a
-  new tab (Ctrl+double-click in the file list); Ctrl+middle-click opens it and switches to it.
-- Split a tab into two panes with one shared preview, synchronized browsing and folder compare. Each
-  pane has its own row with Up, its path and its view buttons, so each side keeps its own filter.
-- Drag a tab out to give it a window of its own, or drop files on a tab to copy or move them into
-  its folder.
-- Favorites at the top of the sidebar and on Home, as tiles and a list: add a folder or a tab from
-  its menu, or drag it there. Drag them to reorder or out to remove them, and rename them without
-  renaming the folder. Folders pinned to Quick Access in File Explorer show up too.
-- A Home page with your favorites, recent files, drives and network locations, each with its own
-  right-click menu (drives get eject, Format, Disk Cleanup and Properties).
-- Spring-loaded folders, and a shelf for collecting files from different folders.
-- One window by default: folders from other apps, Win+E and starting Arke again add a tab to the
-  window you used last. Turn off "Single window" in Settings for a window each.
-- With "New windows open to: Last tabs", the windows open when you quit Arke (or Windows shuts
-  down) come back with their tabs. A window you close while others stay open isn't kept.
-- The › before the drive in the path bar jumps to Home, Documents, any drive or a network share you
-  opened; the ⌄ at its end lists the folders you visited last.
-- Swipe with two fingers on a touchpad to go back and forward, pinch to size the icons.
+- 详细信息、图标、分栏和照片视图可随时切换。按住 `Ctrl` 滚动鼠标滚轮，图标最大可调至 256 像素。每个文件夹可记住自己的视图和排序。
+- 在详细信息视图中可以就地展开文件夹、多列排序、调整列顺序、显示链接目标或图片尺寸。为文件分组后，点击组标题即可折叠。
+- `Ctrl+Shift+9` 切换到照片视图。照片按原始宽高比紧密排布，顶部标出月份，滚动条边标出年份。
+- 可以固定或命名标签页，把一组标签保存为工作区，或把标签排在侧边栏、窗口顶部和标题栏。拖出标签可独立成窗，拖文件到标签上可复制或移动到目标文件夹。
+- 在侧边栏、主页或路径栏中，中键或 `Ctrl+单击` 打开文件夹到新标签。文件列表里用 `Ctrl+双击`。`Ctrl+中键` 还会切换过去。
+- 拆分视图在一个标签内显示两个窗格。两边各有上级目录、路径、视图和筛选控件，可共享预览、同步浏览和比较目录。
+- 在主页或侧边栏上方可以用磁贴或列表管理收藏。通过菜单或拖放添加，拖动排序，拖出移除。修改显示名称不会重命名实际目录。资源管理器中固定到“快速访问”的文件夹也会显示。
+- 主页还列出最近文件、磁盘和网络位置，分别提供对应菜单。磁盘菜单包括弹出、格式化、磁盘清理和属性。拖放文件时，悬停能进入文件夹，还能先在暂存架汇集不同目录的文件。
+- 默认使用单窗口。外部请求、`Win+E` 和再次启动会在最近使用的窗口新开标签。关闭“单窗口”可以分别开窗。选择恢复上次标签时，退出或关机时仍开着的窗口会恢复，之前单独关掉的窗口不会恢复。
+- 点击路径栏盘符前的箭头可以跳到主页、文档、磁盘和访问过的网络共享。末端的下拉按钮显示最近访问的目录。触控板支持双指前进、后退及捏合缩放图标。
 
-## Arrange the window
+## 调整窗口
 
-- The layout editor, the pen beside Refresh: drag the pane bar's buttons and the sidebar's sections
-  where you want them and hide what you don't use. It works from the keyboard too, and Reset all puts
-  everything back.
-- The sidebar can be made wider by dragging its edge and collapses to a column of icons (Ctrl+B),
-  which can open over the content when you rest the pointer on it (off by default). Its sections
-  collapse with a click on their heading, and the folder tree follows the folder you're in.
-- Light, dark and dark gray themes, accent colors, and a background tint or image.
-- Interface scale from 80% to 150%, on top of Windows' own scale.
-- A command palette (Ctrl+Shift+P) for every command, and shortcuts you can change.
+- 点击刷新旁的笔形按钮打开布局编辑器。可拖动窗格栏按钮、调整侧边栏分区、隐藏不需要的内容，也可用键盘调整和全部重置。
+- 拖动侧边栏边缘可改变宽度。`Ctrl+B` 可以收成图标列。可选的悬停展开默认关闭。点击分区标题可折叠，目录树跟随当前位置。
+- 提供浅色、深色和深灰主题，可选强调色、背景色调和图片。在 Windows 缩放基础上可把界面调到 80% 至 150%。
+- 用 `Ctrl+Shift+P` 打开命令面板。常用快捷键可在设置中修改。初次使用时可选择[熟悉的布局](onboarding-presets.md)。
 
-## Preview
+## 预览
 
-- A resizable preview pane and Quick Look (Space) for images (SVG too), camera raw files, PDF, Word,
-  Excel and PowerPoint, text and code with syntax highlighting, Markdown, archives, `.gz` files and
-  folders. Quick Look also plays videos and audio files.
-- Camera raw files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 and more) show the preview they carry,
-  with the camera and exposure, without any raw codec installed.
-- Text in a preview can be selected and copied.
-- Videos show a frame, PDFs their first page and EPUB books their cover as their thumbnail.
-- Quick Look zooms text, documents and PDF pages (Ctrl+wheel), and Space can go to another preview
-  program, such as QuickLook, instead.
+- 拖动边缘调整预览窗格，或按空格快速预览。支持位图、SVG、相机原始文件、PDF、Word、Excel、PowerPoint、带高亮的文本和代码、Markdown、压缩包、`.gz` 及目录。快速预览还能播放音视频。
+- 对 CR2、CR3、NEF、ARW、DNG、RAF、ORF、RW2 等格式，读取文件内嵌的预览图、相机和曝光信息，无需另装原始图像解码器。
+- 可以选中并复制预览文字。视频缩略图取一帧，PDF 取首页，EPUB 取封面。
+- 快速预览时按 `Ctrl+滚轮` 可缩放文本、文档和 PDF。也可把空格交给 QuickLook 等外部工具。
 
-## Search
+## 搜索
 
-- As you type, in this folder, its subfolders or the whole computer, with fuzzy matching and filters
-  for type, size and date ([search syntax](search.md)).
-- Search inside files, including PDF and Office documents, in a folder and its subfolders.
-- Files and folders you open often come first in whole-computer results.
+在当前目录、子文件夹或整台电脑中边输入边查找，支持模糊匹配和类型、大小、日期筛选。目录内还能搜索 PDF、Office 等文件的正文。全盘搜索优先显示常打开的文件和目录。参见[搜索语法](search.md)和[系统索引](change-journal.md)。
 
-## Files
+## 文件操作
 
-- Copy and move through the Windows shell engine with progress, undo and redo. Jobs on the same drive
-  queue up and can be paused, with optional verify after copy or hand-off to another copy program
-  such as TeraCopy (experimental). Many small files between local SSDs are copied several at a time,
-  much faster than one by one.
-- Big folders go to the Recycle Bin at once on local drives, since Windows doesn't check every file
-  first. Restore works as usual, and anything Arke can't vouch for (network drives, OneDrive, files
-  in use, policies) is left to Windows. It can be turned off in Settings. Loose files take a few
-  milliseconds each, still two to six times faster than Windows.
-- Batch rename, "Move to new folder", and a move/copy/shortcut menu when you drag with the right mouse
-  button or drop with Alt held.
-- Pasting a picture or text makes a new file of it.
-- A Properties window of its own (Alt+Enter): sizes, where a folder's space goes, attributes, the app
-  a file opens with, SHA-256 and unblocking downloaded files. Windows' own is one click away. A whole
-  drive is counted in seconds, from the search index or, with the search service, from the drive's
-  file table the way WizTree does.
+- 使用 Windows 文件操作引擎，提供复制、移动、进度显示、撤销和重做。同一磁盘的任务可以排队和暂停。可选择复制后校验，也可试用 TeraCopy 等外部复制工具。本机固态硬盘之间可以并行复制小文件。
+- 本地大文件夹可快速移入回收站，照常从 Windows 回收站还原。网络驱动器、OneDrive、文件占用或策略限制等不确定情形交回系统处理。可在设置中关闭快速回收站。
+- 支持批量重命名和移动到新建文件夹。按右键拖放或按住 `Alt` 放下，可以选择移动、复制或创建快捷方式。粘贴图片或文字会生成文件。
+- `Alt+Enter` 打开属性。可看大小、空间分布、属性、默认应用、SHA-256 校验值和下载文件的阻止状态，也能打开系统属性。整盘统计可使用搜索索引，启用服务后也可读磁盘文件表。
 
-## Places
+## 本机以外的位置和压缩包
 
-- Network shares that fail fast when a server is offline and show the last known contents;
-  `\\server` lists its shares. SFTP and WebDAV locations (experimental; plain http only after you
-  allow it for that location). Mapped drives and network places can get names of their own, kept in
-  Arke only.
-- OneDrive and other cloud folders with sync status. Previews never download online-only files.
-- Phones and other devices connected by USB show under This PC: browse them, open files and copy them
-  to the PC (read-only for now, so nothing on the device changes).
-- Archives: preview and extract zip and 7z (password-protected ones too), tar (.gz, .xz, .bz2, .zst)
-  and RAR, compress to zip. RAR and the xz / bzip2 / zstd tars need Windows 11 (they use the
-  libarchive built into it; 23H2 and later reads them all).
+- 网络共享离线时可显示上次已知的内容。输入 `\\server` 可列出共享。SFTP 和 WebDAV 属于实验性功能，明文 HTTP 需要对该位置单独许可。映射驱动器和网络位置可以只在 Arke 内改名。
+- 支持 OneDrive 等云盘的同步状态，预览时不会主动下载仅在云端的文件。
+- 通过 USB 连接的手机等设备出现在“此电脑”。目前可浏览、打开及复制到本机，设备端只读。
+- 支持预览、解压 ZIP、7z、加密压缩包、tar 及 RAR，并可创建 ZIP。RAR 和使用 xz、bzip2、zstd 压缩的 tar 依赖 Windows 11 内置的 libarchive，较完整的支持需要 23H2 或更高版本。
 
-## Windows
+## 与 Windows 配合
 
-- A context menu of its own, with the full Windows menu under "More options" or, if you like, in the
-  main menu. Windows commands you pin (Git Bash, Windows Terminal, VS Code, 7-Zip, NanaZip...) show as
-  soon as the menu opens, and Shift+right-click adds the extended ones, as in File Explorer.
-- Optionally (experimental) open folders in Arke instead of File Explorer (folders opened from other
-  apps included), also "Show in folder" from browsers and "Open file location" from other apps. File
-  Explorer you start yourself (Win+E, the taskbar, Start) stays File Explorer unless you also turn on
-  "Win+E and the File Explorer icon open Arke too". See
-  [what it changes](system-changes.md#open-folders-in-arke).
-- Launchers and scripts (Listary, ALTRun, AutoHotkey, PowerShell) can read Arke's windows, tabs and
-  selection, search the whole computer and open folders through one JSON interface
-  ([integration](integration.md)).
-- Updates download quietly in the background and install the next time Arke restarts, never while
-  files are being copied and never over a metered connection.
-- Quiet when idle: nothing on screen changing means nothing redrawn, minimized included. Folder sizes,
-  indexing and the search service run at low priority in Windows' efficiency mode, and with only the
-  tray icon left Arke frees its caches.
-- Taskbar jump list, safe USB eject, system tray, settings backup. x64 and ARM64 builds, both tested
-  on real hardware.
+- 文件夹菜单可以在“更多选项”内列出系统命令，或直接放到主菜单。可固定 Git Bash、Windows 终端、VS Code、7-Zip 等扩展命令。在文件夹内 `Shift+右键` 会加入扩展命令，在桌面上则临时使用 Windows 菜单。
+- 可选用[文件夹接管](system-changes.md#用-arke-打开文件夹)，让外部应用“显示所在文件夹”和“打开文件所在的位置”进入 Arke。要一起接管 `Win+E` 和文件资源管理器图标，请再打开对应开关。
+- 普通会话提供 [JSON 集成接口](integration.md)，供启动器和脚本读取窗口、标签和选择，或发起搜索、打开文件夹。管理员会话禁用该接口。
+- 开启更新后，普通安装支持后台下载和空闲时安装。会避免计费连接和正在复制文件的时段。管理员安装需要确认升级，详见[构建与更新](lingran-release.md)。
+- 静止或最小化时减少重绘。目录统计和索引等工作以较低优先级运行。仅剩托盘时会释放缓存。还支持任务栏跳转列表、安全弹出设备、设置备份。
 
-## Accessibility
+## 无障碍
 
-Arke works with Windows screen readers through UI Automation, the interface Narrator and NVDA use;
-JAWS should work too. It has been checked with NVDA and with UI Automation tools. Feedback from people
-who use a screen reader every day is very welcome, other screen readers included.
+Arke 通过 Windows UI 自动化向讲述人、NVDA 等屏幕阅读器提供信息。`F6` 和 `Shift+F6` 在文件列表、侧边栏、标签、路径栏及工具栏等区域间移动。搜索、设置、菜单和属性页也可用键盘操作。
 
-What works, from the keyboard and with a screen reader: the file list, the sidebar, tabs, the path
-bar, the toolbar, search, Settings, menus and the Properties window. F6 and Shift+F6 move between the
-areas. Some dialogs haven't been checked yet. If something can't be reached or isn't announced, please
-[open an issue](https://github.com/Koimsurai/Arke/issues) and mention your screen reader and its
-version.
+原项目对 NVDA 和部分自动化场景做过检查，其他阅读器和部分对话框仍需更多验证。若焦点无法到达或控件未朗读，反馈时请附阅读器名称、版本和操作顺序，参见[问题反馈](../CONTRIBUTING.md)。

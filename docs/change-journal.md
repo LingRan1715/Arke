@@ -1,109 +1,58 @@
-# The NTFS change journal and Arke
+# 搜索索引与文件系统变更日志
 
-(Linux: see [On Linux](#on-linux).)
+Windows 在 NTFS 卷上维护 USN 变更日志，记录文件和目录的创建、重命名、修改和删除。Windows Search、备份工具、Everything 和 Arke 等程序可以读取同一份记录。相关机制见[微软的 USN 文档](https://learn.microsoft.com/zh-cn/windows-server/administration/windows-commands/fsutil-usn)。
 
-Every NTFS drive keeps a change journal (the USN journal): a running list of the files and folders
-that were created, renamed, changed or deleted on it. Windows keeps it, not Arke, and one journal is
-shared by every program that reads it, such as Windows Search, backup tools and Everything.
+## Arke 如何追上离线期间的变化
 
-## How Arke uses it
+开启“设置 → 搜索”中的实时更新后台服务后，Arke 会随索引保存上次读取的位置。再次启动时，服务从该位置继续读取，把应用关闭期间的变化补回索引。
 
-Only with the optional search service (Settings › Search › Live updates (background service)). Arke stores how far it
-had read along with its index; when it starts again, it reads what changed while it was closed and
-the index is current at once. Without the service, Arke doesn't read the journal at all and keeps
-the index current with folder watching instead.
+未启用服务时，Arke 通过监听文件夹维持索引，不读取 USN 日志。当前版本只读取现有日志，不扩大或删除它。
 
-Arke only reads the journal. It never changes its size and never deletes it.
+## 为什么有时要重建索引
 
-## When the journal doesn't reach back far enough
+日志容量有限，旧记录会滚动淘汰。上游在部分驱动器上观察到默认容量约为 32 MB，能覆盖多久取决于文件变化频率。以下情况可能让 Arke 无法从上次位置继续读取。
 
-The journal has a maximum size, 32 MB by default on most drives: roughly a day of normal use, a few
-hours on a very busy drive. Once it is full, the oldest entries are dropped. If Arke was closed
-longer than that, or the journal was deleted or replaced, Arke can't tell what changed and rebuilds
-that index instead: with the search service it reads the drive's file table directly, which takes
-about 10 to 40 seconds for a few million files. The previous index keeps answering searches
-meanwhile. This is expected and not an error; the log says why it happened
-(`global search: rebuilding C:\: ...`).
+- 程序关闭期间的改动太多，所需记录已被覆盖。
+- 日志被移除或重建，原来的读取位置已经失效。
 
-Leaving Arke running in the tray (Settings › General › Keep running after closing windows) means it
-keeps reading as changes happen, so this rarely comes up.
+此时 Arke 会重新扫描相应卷。启用服务后可直接读取主文件表。重建期间原索引仍能响应搜索。日志里以 `global search: rebuilding` 开头的条目说明原因。偶尔重建属于正常情况。若希望减少重建，可在 **设置 → 常规** 开启 **关闭窗口后继续在后台运行**。
 
-## Why Arke no longer offers to make the journal larger
+## 为什么没有调整日志容量的开关
 
-Earlier versions let you raise the journal size in Settings. Windows can make an existing journal
-larger, but it never makes one smaller again: asked for a smaller size, it keeps the current one
-and still reports success. This was checked on Windows 11 by asking for 32 MB on a 128 MB journal,
-waiting, filling the journal until Windows trimmed it, and remounting the drive; the journal stayed
-at its larger size every time (see [#150](https://github.com/Koimsurai/Arke/issues/150)).
+早期原版允许扩大日志。根据[原项目问题 150](https://github.com/Koimsurai/Arke/issues/150)中的实测，在所测 Windows 11 系统上，把 128 MB 改为 32 MB 的请求即使返回成功，等待、填满并重新挂载后容量仍未缩小。因为该记录由多个程序共用，Arke 已取消修改容量的选项。
 
-Since the journal is shared, a larger one is a change to your system that other programs see too,
-and since rebuilding Arke's index takes seconds, Arke doesn't need it.
+### 查看当前大小
 
-## Going back to the default size
+如果只是查看状态，可在有相应权限的终端中运行查询命令，把盘符换为目标卷。
 
-A larger journal does no harm besides the disk space it takes. If you want that space back, the
-only way is to delete the journal and let a new one be created, which needs an administrator
-command prompt:
-
-```bat
+```powershell
 fsutil usn queryjournal C:
-fsutil usn deletejournal /n C:
 ```
 
-On the system drive (usually `C:`), Windows creates a new journal of the default size within a few
-seconds. On other drives, create it yourself; `m=0 a=0` means "the default size for this drive":
+已有较大日志通常只会多占一些磁盘空间。为恢复默认容量而重建系统日志会影响所有读取者，Windows Search、备份工具和 Arke 等可能需要完整扫描。正在使用 DFS 复制的服务器还可能触发重新同步。日常排查 Arke 搜索问题无须清除系统日志。涉及系统维护时，请先阅读[微软对复制与索引的警示](https://learn.microsoft.com/zh-cn/windows-server/administration/windows-commands/fsutil-usn)。
 
-```bat
-fsutil usn createjournal m=0 a=0 D:
+## 上游 Linux 实现
+
+这一节介绍仓库保留的 Linux 源码。个人版发布的是 Windows x64 安装包。
+
+- **监听策略**　Linux 版可选的 `arke-indexd.service` 由 systemd 在启动时运行，通过 fanotify 按整个文件系统监听。未安装服务时使用 inotify，每个文件夹都需要监听额度。达到上限后，部分文件夹会改为每日检查。
+- **记录内容**　服务把有变更的路径保存在 `/var/lib/arke-indexd`，不保存文件内容。每块磁盘最多保留最近 262,144 次变化，超出时重新扫描该盘。
+- **用户可见范围**　每位启用服务的用户都需要登记。服务只返回该用户有权打开的目录中的变化。
+- **btrfs**　服务在自身可见的环境中只读挂载文件系统顶层，以便跟踪 Fedora、openSUSE 等系统的 `/`、`/home` 子卷。
+- **停止与恢复**　正常停止会保存日志，下次启动接续。异常断电、崩溃、卸载磁盘后可能从头开始。服务未运行期间的变化由每日检查补齐。
+- **程序位置**　有包管理器安装的 `/usr/bin/arke` 时使用该副本。其他位置的程序会先复制到 `/usr/local/sbin/arke-indexd`，保证以系统权限运行的文件由系统管理员管理，并满足相关 SELinux 路径要求。
+- **临时挂载**　USB、`nofail` 和自动挂载的卷在 Arke 第一次查询时先扫描再跟踪。挂载点被卸载或替换后，相关文件夹会重新检查。网络与 FUSE 文件系统由应用自行监听。
+
+NixOS 的 `/etc` 来自系统配置，需在配置中导入上游软件包模块。下例属于上游打包方式。
+
+```nix
+# flake.nix 中的依赖项
+# inputs.arke-packages.url = "github:Koimsurai/arke-packages";
+imports = [ inputs.arke-packages.nixosModules.default ];
+programs.arke.enable = true;
+programs.arke.searchService.enable = true;  # 对普通用户启用，也可通过 .users 指定用户
 ```
 
-What this does to other programs: every program that reads the journal sees a new one and has to
-look through the drive again to know what changed. Windows Search re-indexes the folders it
-covers, backup tools that use the journal may compare files on their next run instead of using the
-journal, and Everything and Arke rebuild their indexes. Your files and settings are not touched.
-Don't do this on a server that uses DFS Replication: it resynchronizes the replicated folders.
+移除普通 Linux 软件包前可关闭实时更新开关，或在明确需要卸载服务时使用 `sudo arke --indexd uninstall`。仅移除程序包可能遗留无法启动的服务。详见[Linux 打包说明](../packaging/linux/README.md)。
 
-## On Linux
-
-Linux file systems keep no such journal, so on Linux the search service keeps one itself. It's
-the same switch (Settings › Search › Live updates (background service)), approved with your
-administrator password.
-
-- **What it is.** A systemd service, `arke-indexd.service`, that starts at boot and follows each
-  disk Arke indexes as a whole with fanotify: one mark per file system, however many folders it
-  has. Without it Arke watches folders with inotify, which needs one watch per folder and runs out
-  on large disks (Arke then says some folders update only daily).
-- **What it records.** Only the paths that changed, never what's in the files, in
-  `/var/lib/arke-indexd`. The newest 262,144 changes per disk are kept, about a day of a busy
-  disk; when Arke was closed longer than that, it walks that disk again, as on Windows.
-- **Who sees what.** It answers only the users who installed it (each user who turns it on is
-  added), and each of them hears only of changes in folders they can open themselves: another
-  user's private home folder stays private.
-- **btrfs.** Subvolumes (Fedora's and openSUSE's `/` and `/home`) are followed through the file
-  system's top level, which the service mounts read-only where only it sees it.
-- **When it starts over.** A disk's journal is saved when the service stops and taken up at the
-  next start. After a crash or power loss, or for a disk that was unmounted, the journal starts
-  anew and Arke walks that disk once. Changes made while the service isn't running (the last
-  moments of a shutdown, another system on the same disk) aren't recorded; Arke's daily check
-  catches them.
-- **Which program it runs.** A package's `/usr/bin/arke`, where it is, so updating the package
-  updates the service. Arke run from anywhere else (the tarball in a home folder, `/opt`) is
-  copied to `/usr/local/sbin/arke-indexd` first: what runs as root must be something only root
-  can change, and under SELinux (Fedora, RHEL) only a program in a folder of programs may run
-  unconfined, as the service needs to follow whole file systems.
-- **Disks mounted later** (USB drives, `nofail` and automounted disks) are followed from the
-  first time Arke asks about them: Arke walks such a disk once, then follows it. When a disk at a
-  folder Arke indexes is unmounted, or another is mounted there, Arke walks that folder again.
-- **Network and FUSE file systems** aren't followed: Arke watches those itself.
-- **NixOS** builds `/etc` from its configuration, so the switch can't add the service there.
-  Import the NixOS module of Arke's flake and turn it on in the configuration instead:
-
-  ```nix
-  # flake.nix: inputs.arke-packages.url = "github:Koimsurai/arke-packages";
-  imports = [ inputs.arke-packages.nixosModules.default ];
-  programs.arke.enable = true;
-  programs.arke.searchService.enable = true;  # every normal user; or set .users
-  ```
-- **Removing it.** Turn the switch off again, or run `sudo arke --indexd uninstall`. Removing
-  Arke's package without doing so leaves a service that no longer starts; the command above, run
-  with a copy of Arke, removes it.
+[搜索语法](search.md) · [Windows 系统改动](system-changes.md) · [返回首页](../README.md)

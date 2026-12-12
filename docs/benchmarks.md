@@ -1,23 +1,25 @@
-# How the numbers were measured
+# 原版性能数据与测量方法
 
-The table is in the [README](../README.md#performance). One PC: Intel i9-13900, 64 GB RAM, Samsung 990
-PRO NVMe, Windows 11 (build 26200), with real-time antivirus scanning on, which slows every program
-down. File system caches were warm.
+以下数据来自 Koimsurai 发布的 [Arke v0.13.0-rc.1 自述](https://github.com/Koimsurai/Arke/blob/3f40e8d707e8379b17cb75acae7b71041bde3f3f/README.zh-CN.md#性能)和[原始测试说明](https://github.com/Koimsurai/Arke/blob/3f40e8d707e8379b17cb75acae7b71041bde3f3f/docs/benchmarks.md)。它们只描述当时的原版。个人版新增的桌面菜单、管理员模式没有参与这组测试。
 
-- **Index**: Arke's search service reading the NTFS master file table, in a fresh profile; Everything
-  1.4.1 Lite with its service, file size and date modified indexed (the defaults), after deleting its
-  database. Arke's numbers come from `arke --bench index`, Everything's from its debug log; memory is
-  the working set once indexing finished.
-- **Search**: each program started in `C:\` and searched for the same file name; the timer starts when
-  typing starts. File Explorer and Files rely on Windows Search for indexed folders and scan the disk
-  elsewhere. The file was outside the folders Windows Search indexes; inside them, File Explorer finds
-  files much faster.
-- **Folder**: a folder of 100,000 generated files (`cargo run -p genfiles -- 100000`), opened from a
-  cold start of each program; median of three runs after a warm-up, timed until the window stopped
-  changing. File Pilot (free beta) is only in this test: it has no whole-disk search yet.
-- **Recycle Bin**: the same folder (20,000 files in 20 folders, 2.48 GB) sent to the Recycle Bin from
-  each program in one take, timed from Delete until the folder left the list. Arke uses its fast
-  Recycle Bin (on by default for local drives); both restore from the Windows Recycle Bin as usual.
+## 测试环境与结果
 
-Your numbers will differ. Arke logs its own timings in `%LOCALAPPDATA%\Arke\arke.log`, and
-`arke --bench index` measures the index on your machine.
+同一台电脑，Intel i9-13900、64 GB 内存、三星 990 PRO NVMe 固态硬盘、Windows 11 内部版本 26200。实时防病毒扫描开启，文件系统缓存已经预热。
+
+| 测试任务 | 当时的原版 Arke | 当时的对照程序 |
+| --- | --- | --- |
+| 从头索引约 400 万个文件 | 约 10 秒，完成后约占 130 MB 内存 | Everything 1.4.1 约 21 秒、400 MB |
+| 在整个 C 盘搜索指定文件 | 输入时显示结果 | Files 4.3 约 26 秒，文件资源管理器在 30 秒内未显示结果 |
+| 打开包含 10 万个文件的目录 | 约 0.7 秒、128 MB | File Pilot 0.8.5 约 1.0 至 1.4 秒、563 MB，文件资源管理器约 2 至 3 秒 |
+| 将 2 万个文件共 2.48 GB 移入回收站 | 约 0.2 秒 | 文件资源管理器约 47.3 秒 |
+
+## 测量条件
+
+- **索引**　Arke 用新配置和搜索服务读取 NTFS 主文件表。Everything 1.4.1 Lite 从空数据库起步，启用服务以及默认的大小和修改日期索引。耗时分别来自 `arke --bench index` 和 Everything 调试日志，内存取建好索引后的工作集。
+- **搜索**　均从 `C:\` 开始，输入相同文件名，从第一个字符开始计时。目标文件位于 Windows Search 索引范围之外，文件资源管理器和 Files 需要扫描磁盘。在已建索引的目录中，结果可能明显不同。
+- **目录**　上游用 `cargo run -p genfiles -- 100000` 生成测试文件，预热后每次重新启动程序，计时到画面稳定，三次取中位数。当时参与的 File Pilot 免费测试版只测了此项。
+- **回收站**　各程序分别处理同一组 20 个文件夹中的 2 万个文件，从按下删除键到项目从列表消失。Arke 启用本地快速回收站。两组都可以从 Windows 回收站还原。
+
+若自己比较，请使用专用测试目录和可丢弃的样本，记录硬件、程序版本、索引状态和缓存条件。日志位于 `%LOCALAPPDATA%\Arke\arke.log`。机器上的磁盘、策略和后台任务都会影响结果。
+
+[返回个人版首页](../README.md) · [搜索索引说明](change-journal.md)

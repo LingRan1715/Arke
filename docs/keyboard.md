@@ -1,331 +1,301 @@
-# Keyboard guide
+# 键盘操作与屏幕阅读器
 
-Everything in Arke can be reached from the keyboard. This page lists the default keys, grouped by
-the part of the window you are in. It is written to be read with a screen reader.
+本页按焦点所在区域列出默认按键。可在 **设置 → 键盘快捷键** 中按名称或按键搜索、调整绑定。按 `Ctrl+Shift+P` 打开命令面板，输入命令名称的一部分后按 `Enter`。即使没有默认快捷键，仍可在这里查找。安装时选用的[初始布局](onboarding-presets.md)可能带有不同的绑定。
 
-- Every shortcut below can be changed in **Settings › Keyboard shortcuts**. The page also lets you
-  search for a command or a key.
-- **Ctrl+Shift+P** opens the command palette: type part of a command's name and press Enter to run
-  it. Each row shows its current key. This also works for commands that have no key by default.
-- Where this guide says "Enter", a screen reader's default action (the key that clicks the item
-  under the screen reader cursor) does the same. That is how a screen reader opens menus and
-  dropdowns, and expands or collapses sections in Settings.
+[文件列表](#文件列表) · [标签和窗口](#标签和窗口) · [搜索和筛选](#搜索和筛选) · [右键菜单](#右键菜单和其他菜单) · [双栏视图](#双栏视图) · [设置](#设置)
 
-## Screen readers
+## 屏幕阅读器
 
-Arke exposes its window through Windows UI Automation, which is what Narrator and NVDA use (JAWS
-reads the same interface). So far it has been checked with UI Automation tools only; nobody has
-used it with a screen reader day to day yet. If you try it, please tell us what works and what
-does not (see the end of this page).
+Arke 通过 Windows UI 自动化提供控件信息，讲述人、NVDA 和 JAWS 等阅读器可使用这一接口。不同版本和对话框的支持程度可能不同。默认快捷键避开了 NVDA 和 JAWS 常用的 `Insert` 与 `Caps Lock` 修饰键。
 
-Arke's default shortcuts do not use Insert or Caps Lock, the modifier keys of NVDA and JAWS.
+下文中的 `Enter` 通常也可用屏幕阅读器的默认操作代替，例如点击光标下的控件、打开菜单与下拉列表、展开或收起设置分组。表中的“上、下、左、右”指方向键。组合键里列出多个方向时，按住相同修饰键再按其中一个方向即可。
 
-## Moving between areas
+## 在区域间移动
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| F6 | Go to the next area: file list, sidebar, path bar, toolbar, search box, an error message's buttons while one is shown, then back to the list |
-| Shift+F6 | Go to the previous area |
-| Tab · Shift+Tab | Go to the next · previous stop: each pane's file list (the other pane of a split view is the next stop), the sidebar, the path bar, each button of the toolbar, the search box and its panel, then back to the list. On the Home page each section (favorites, drives, network, recent files) is a stop. Menus, dialogs, rename and the Settings pages keep their own Tab |
-| Ctrl+B | Show or hide the sidebar (F6 skips the sidebar while it is hidden) |
-| Ctrl+L or Alt+D | Go straight to the path bar |
-| Ctrl+F | Go straight to the search box |
-| Esc | In the sidebar, the toolbar or the search panel: go back toward the file list |
+| F6 | 进入下一区域，依次为文件列表、侧边栏、路径栏、工具栏、搜索框和当前错误消息的按钮，再回到列表 |
+| Shift+F6 | 返回上一区域 |
+| Tab · Shift+Tab | 按焦点顺序前进或后退。双栏会依次经过两个窗格，再到侧边栏、路径栏、工具按钮和搜索区域。主页按收藏、磁盘、网络和最近文件分区。菜单、对话框、重命名和设置页使用自己的焦点顺序 |
+| Ctrl+B | 显示或隐藏侧边栏。隐藏时 F6 跳过它 |
+| Ctrl+L 或 Alt+D | 直接进入路径栏 |
+| Ctrl+F | 直接进入搜索框 |
+| Esc | 从侧边栏、工具栏或搜索面板返回文件列表 |
 
-## File list
+## 文件列表
 
-Moving and selecting:
+### 移动与选择
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Up, Down | Previous or next item |
-| Left, Right | In icon views: one item sideways. In details view with "Expand folders in the list" on: collapse or expand a folder |
-| Page Up, Page Down | Move a page up or down |
-| Home, End | First or last item |
-| Shift+Up, Down, Page Up, Page Down, Home, End | Extend the selection |
-| Ctrl+Up, Ctrl+Down, Ctrl+Home, Ctrl+End | Move the cursor only, without changing what is selected. Then Ctrl+Space adds or removes the item under it, so items that aren't next to each other can be picked from the keyboard. In icon views Ctrl+Left and Ctrl+Right move sideways too. A screen reader announces the item under the cursor and whether it is selected |
-| Ctrl+A | Select all |
-| Ctrl+Space or Ctrl+Alt+Space | Add or remove the item under the cursor from the selection. Use Ctrl+Alt+Space where Ctrl+Space turns a Chinese input method on and off |
-| Type letters | Jump to the next item whose name starts with what you typed (type-to-jump). Space is part of the name while you are typing. With a Chinese, Japanese or Korean input method, the jump comes when you commit what you composed; the composition shows in a small box under the selected item |
-| Esc | Close Quick look if it is open, otherwise clear the filter, otherwise clear the selection |
+| 上、下 | 上一项或下一项 |
+| 左、右 | 图标视图中横向移动。详细信息视图开启就地展开时，收起或展开文件夹 |
+| Page Up、Page Down | 向上或向下翻一页 |
+| Home、End | 移到第一项或最后一项 |
+| Shift+上、下、Page Up、Page Down、Home、End | 从当前选择开始扩展选区 |
+| Ctrl+上、Ctrl+下、Ctrl+Home、Ctrl+End | 只移动光标，保留原有选择。用 Ctrl+空格逐个选择不相邻的项目。图标视图也支持 Ctrl+左、右。屏幕阅读器会读出当前项目和选中状态 |
+| Ctrl+A | 全选 |
+| Ctrl+空格 或 Ctrl+Alt+空格 | 切换光标下项目的选中状态。如果 Ctrl+空格与输入法冲突，使用 Ctrl+Alt+空格 |
+| 输入文字 | 跳到下一个名称以所输文字开头的项目。连续输入时空格算文件名的一部分。中日韩输入法提交组合文字后才跳转，输入中的文字显示在所选项下方 |
+| Esc | 依次关闭快速预览、清除筛选、取消选择 |
 
-Opening and navigating:
+### 打开、导航与预览
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Enter | Open the item (a folder opens in the same tab) |
-| Ctrl+Enter | Open the folder in a new tab |
-| Shift+Enter | Open file location (from search results, go to the folder that holds the item) |
-| Alt+Enter | Properties |
-| Backspace or Alt+Up | Go up to the parent folder |
-| Alt+Left, Alt+Right · Browser Back, Browser Forward | Back, forward (the keys of a keyboard or gesture software) |
-| F5 or Ctrl+R | Refresh |
-| Space | Quick look (preview) of the selected item; press it again or Esc to close |
-| K | In Quick Look on a video: play or pause |
-| Left, Right | In Quick Look on a video: back or forward 5 seconds (on a PDF or slides: turn pages) |
-| F | In Quick Look on a video: full screen and back (so does a double-click on the picture); Esc leaves full screen first, a second Esc closes Quick Look |
-| Ctrl+Shift+Enter | In Quick Look on a file: choose the app to open it with (the Open with button) |
-| Shift+F10 or the Menu key | Open the context menu for the selection |
-| Shift+Menu key | The same; like Shift+F10 and Shift+right-click, it also lists the extra commands Windows shows only with Shift |
+| Enter | 打开项目。文件夹在当前标签打开 |
+| Ctrl+Enter | 在新标签中打开文件夹 |
+| Shift+Enter | 打开文件所在的位置，可从搜索结果定位到父目录 |
+| Alt+Enter | 查看属性 |
+| Backspace 或 Alt+上 | 返回上级目录 |
+| Alt+左、Alt+右 · 浏览器后退键、浏览器前进键 | 后退或前进，也支持键盘或手势软件发出的浏览器导航键 |
+| F5 或 Ctrl+R | 刷新 |
+| 空格 | 快速预览所选项目。再次按空格或 Esc 可关闭 |
+| K | 预览视频时播放或暂停 |
+| 左、右 | 预览视频时后退或前进 5 秒。预览 PDF 或幻灯片时翻页 |
+| F | 切换视频全屏，也可以双击画面。第一次按 Esc 退出全屏，再按一次关闭预览 |
+| Ctrl+Shift+Enter | 在快速预览中选择打开该文件的应用 |
+| Shift+F10 或 菜单键 | 打开所选项的右键菜单 |
+| Shift+菜单键 | 在文件夹内显示带 Windows 扩展命令的菜单，效果与 Shift+F10 或 Shift+右键相同 |
 
-Changing files:
+### 修改文件
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| F2 | Rename (with several items selected, rename them all; Tab and Shift+Tab move between names) |
-| Delete, Ctrl+D | Move to the Recycle Bin |
-| Shift+Delete | Delete permanently |
-| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
-| Ctrl+Shift+C | Copy the path |
-| Ctrl+Shift+N | New folder |
-| Ctrl+Z | Undo the last file operation |
-| Ctrl+Y or Ctrl+Shift+Z | Redo |
-| Ctrl+Shift+A | Add to shelf |
-| Ctrl+H | Show or hide hidden items |
+| F2 | 重命名。多选时批量重命名，Tab 和 Shift+Tab 在名称间切换 |
+| Delete、Ctrl+D | 移到回收站 |
+| Shift+Delete | 永久删除，跳过回收站 |
+| Ctrl+C、Ctrl+X、Ctrl+V | 复制、剪切、粘贴 |
+| Ctrl+Shift+C | 复制路径 |
+| Ctrl+Shift+N | 新建文件夹 |
+| Ctrl+Z | 撤销上一次文件操作 |
+| Ctrl+Y 或 Ctrl+Shift+Z | 重做 |
+| Ctrl+Shift+A | 添加到暂存架 |
+| Ctrl+H | 显示或隐藏隐藏项目 |
 
-In confirmation dialogs (before deleting, on an extension change, and the Recycle Bin's), the
-keyboard starts on the confirm button:
+### 确认对话框
 
-| Keys | Action |
+删除、更改扩展名及回收站的确认对话框会先聚焦确认按钮。操作前请核对提示内容。
+
+| 按键 | 操作 |
 | --- | --- |
-| Left · Right · Tab · Shift+Tab | Move between the buttons |
-| Enter · Space | Press the button the keyboard is on |
-| Y | Confirm |
-| N · Esc | Cancel |
+| 左 · 右 · Tab · Shift+Tab | 在可选按钮之间移动 |
+| Enter · 空格 | 按下当前按钮 |
+| Y | 确认 |
+| N · Esc | 取消 |
 
-When a copy or move meets names that are already taken, Arke lists them in one dialog. The
-keyboard starts on Continue:
+### 复制或移动时重名
 
-| Keys | Action |
+多个重名项目会集中显示在同一个对话框中。初始焦点位于“继续”。
+
+| 按键 | 操作 |
 | --- | --- |
-| Up · Down · Home · End | Move between the items |
-| Left · Right | The item's previous · next choice (Keep both, Replace, Skip) |
-| 1 · 2 · 3 | Keep both · Replace · Skip for the item |
-| Ctrl+1 · Ctrl+2 · Ctrl+3 | Keep both · Replace · Skip for every item (Replace only where it is offered) |
-| Tab · Shift+Tab | Move between the buttons, each item's choices included |
-| Enter · Space | Press the button the keyboard is on (Enter elsewhere: go on with the choices shown) |
-| Esc | Cancel: nothing is copied or moved |
+| 上 · 下 · Home · End | 在冲突项目之间移动，或跳到首尾 |
+| 左 · 右 | 切换当前项目的处理方式 |
+| 1 · 2 · 3 | 当前项目依次对应保留两者、替换、跳过 |
+| Ctrl+1 · Ctrl+2 · Ctrl+3 | 对所有项目应用保留两者、替换或跳过。只有允许替换的项目才会替换 |
+| Tab · Shift+Tab | 在所有按钮和各项目的选项之间移动 |
+| Enter · 空格 | 按下焦点所在按钮。在其他位置按 Enter 则按当前选择继续 |
+| Esc | 取消本次复制或移动 |
 
-## Views
+## 视图
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+Shift+6 | Details view |
-| Ctrl+Shift+1, 2, 3, 4 | Icons: extra large, large, medium, small |
-| Ctrl+Shift+9 | Photos: the photo wall |
-| Ctrl+= , Ctrl+- , Ctrl+0 | Zoom the list in, out, reset |
+| Ctrl+Shift+6 | 详细信息视图 |
+| Ctrl+Shift+1、2、3、4 | 依次切换到超大、大、中、小图标 |
+| Ctrl+Shift+9 | 照片墙视图 |
+| Ctrl+=、Ctrl+-、Ctrl+0 | 放大列表、缩小列表、恢复默认比例 |
 
-On the photo wall, Up and Down move within a column of pictures, Left and Right to the previous
-and next item in the folder's order, Page Up and Page Down a screen within the column, and
-Ctrl+mouse wheel changes the pictures' size.
+在照片墙中，上下键沿当前图片列移动，左右键按文件夹顺序前后移动。Page Up 和 Page Down 在当前列翻屏。按住 Ctrl 滚动鼠标滚轮可调整图片大小。分栏视图和列表内展开文件夹默认没有快捷键，可使用命令面板或在设置里绑定。
 
-Columns view and "Expand folders in the list" have no key by default; use the command palette or
-assign a key in Settings.
+## 侧边栏
 
-## Sidebar
+按 F6 移入侧边栏。初始光标在当前文件夹所在行，屏幕阅读器会读出这行内容。
 
-Press F6 to move into the sidebar. A cursor starts on the row for the folder you are in, and a
-screen reader announces the row under it.
-
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Up, Down | Previous or next row (favorites, Recycle Bin, section headings, folder tree) |
-| Home, End | First or last row |
-| Right | Expand a folder, or step into it when it is already expanded |
-| Left | Collapse a folder, or go up to its parent |
-| Enter or Space | Open the row; the keyboard then goes to the file list |
-| Shift+F10 or the Menu key | The row's menu, the one its right click opens |
-| Shift+Alt+Up, Down, Left, Right | Move the favorite under the cursor one place, among the tiles or in the list, as dragging it does |
-| Shift+Alt+Home, End | Move the favorite under the cursor to the first or last place |
-| Esc | Go back to the file list without opening anything |
+| 上、下 | 移动到上一行或下一行，包括收藏、回收站、分区标题和文件夹树 |
+| Home、End | 第一行或最后一行 |
+| 右 | 展开目录，已展开时进入下级 |
+| 左 | 收起目录，已收起时返回上级 |
+| Enter 或 空格 | 打开当前行，焦点回到文件列表 |
+| Shift+F10 或 菜单键 | 打开当前行的右键菜单 |
+| Shift+Alt+上、下、左、右 | 在磁贴或列表中将当前收藏移动一格 |
+| Shift+Alt+Home、End | 将当前收藏移至首位或末位 |
+| Esc | 不打开项目，直接返回文件列表 |
 
-## Toolbar
+## 工具栏
 
-The toolbar is the row of buttons beside the path bar (Up, New folder, Sort, the views, Preview
-pane, Split and the selection's actions). Press F6 until it is reached; it is one stop, and the
-keyboard starts on its first button, which a screen reader announces.
+工具栏位于路径栏旁，包含向上、新建文件夹、排序、视图、预览窗格、拆分及选择相关操作。反复按 F6 进入工具栏，屏幕阅读器会读出首个按钮。
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Left, Right | Previous or next button |
-| Home, End | First or last button |
-| Space or Enter | Press the button |
-| Tab, Shift+Tab | In an open Sort or View options panel: the next or previous choice, round the ends |
-| Esc | Close the Sort or View options panel if it is open, otherwise go back to the file list |
+| 左、右 | 上一个或下一个按钮 |
+| Home、End | 第一个或最后一个按钮 |
+| 空格 或 Enter | 按下当前按钮 |
+| Tab、Shift+Tab | 在打开的排序或视图选项面板中循环切换 |
+| Esc | 先关闭面板，面板已关闭时回到文件列表 |
 
-## Layout editor
+## 布局编辑器
 
-"Edit layout" in the command palette (a key can be given to it in Settings › Keyboard shortcuts),
-the pen beside Back and Forward, or "Edit layout…" in a toolbar button's menu opens it. It is one
-stop; a screen reader announces the item the keyboard is on, and what moved.
+从命令面板执行“编辑布局”，也可点击导航区的笔形按钮，或从工具按钮的菜单进入。屏幕阅读器会读出当前项和移动结果。
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Tab, Shift+Tab | Next or previous item, then the hidden items, Cancel and Done |
-| Shift+Alt+Left, Right, Up, Down · Shift+Alt+Home, End | Move the item one place · to the first or last place; the navigation buttons go between the sidebar and the toolbar, the tabs on top between their row and the title bar |
-| Delete | Hide the item (it goes to the hidden items) |
-| Enter | Show the hidden item again; press Cancel or Done |
-| Esc | Close the editor and put everything back as it was |
+| Tab、Shift+Tab | 依次移动到相邻项目、隐藏项目、取消和完成，或反向移动 |
+| Shift+Alt+左、右、上、下 · Shift+Alt+Home、End | 移动一格或移至首尾。导航按钮可在侧边栏与工具栏之间移动，顶部标签可在独立行与标题栏之间移动 |
+| Delete | 隐藏当前项目，移入隐藏项目区 |
+| Enter | 重新显示隐藏项，或执行当前的取消、完成按钮 |
+| Esc | 退出并恢复编辑前的布局 |
 
-## Error messages
+## 错误消息
 
-When a file operation fails while the keyboard is in the file list (deleting a file that is in
-use, for example), the keyboard moves to the error message at the bottom right, on Retry (or Sign
-in) when it offers one and on Close otherwise, and a screen reader reads the message. Anywhere
-else, such as a text box or a menu, the keyboard stays where it is. F6 reaches any error message
-that is shown.
+文件列表中的操作失败时，焦点会移到右下角消息的“重试”“登录”或“关闭”，屏幕阅读器会读出错误。焦点原本在文本框或菜单等其他区域时会留在原位，可按 F6 找到消息。
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Tab, Shift+Tab, Left, Right | Next or previous button of the message |
-| Space or Enter | Press the button |
-| Esc | Go back to the file list; the message stays |
+| Tab、Shift+Tab、左、右 | 切换到消息中的前一个或后一个按钮 |
+| 空格 或 Enter | 按下当前按钮 |
+| Esc | 回到文件列表，保留消息 |
 
-On the Recycle Bin page, a restore or permanent delete that fails while the keyboard is on the
-items puts it on the message's Close the same way: Space or Enter closes the message, Esc goes
-back to the items and leaves it.
+回收站还原或永久删除失败时，若焦点在列表，会移到消息的关闭按钮。空格或 Enter 关闭消息，Esc 返回列表并保留提示。
 
-When a folder can't be opened and there is no folder to stay on (a new tab opened on a share you
-are not signed in to, for example), a page that says why takes the place of the file list, with
-the keyboard on its first button: Retry, or Sign in.
+如果新标签打开未登录的共享等位置失败，没有可继续显示的目录，文件列表会被说明页替代。焦点先落在“重试”或“登录”。
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Tab, Shift+Tab, Left, Right | Next or previous button: Retry or Sign in, Up, Edit path |
-| Space or Enter | Press the button |
+| Tab、Shift+Tab、左、右 | 在重试或登录、上一级、编辑路径之间移动 |
+| 空格 或 Enter | 按下当前按钮 |
 
-## Tabs and windows
+## 标签和窗口
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+T | Go to folder: a box with recent places, known locations and open tabs; Enter opens the choice in a new tab (or switches to the tab that already has it) |
-| Ctrl+N | New window |
-| Ctrl+W or Ctrl+F4 | Close the tab (in split view, the active side) |
-| Ctrl+Shift+T | Reopen the closed tab |
-| Ctrl+Tab or Ctrl+Page Down | Next tab |
-| Ctrl+Shift+Tab or Ctrl+Page Up | Previous tab |
-| Ctrl+1 … Ctrl+8 | Tab 1 to 8 |
-| Ctrl+9 | Last tab |
+| Ctrl+T | 打开“转到文件夹”。可选最近位置、常用目录和已有标签。Enter 在新标签中打开或切换到已有标签 |
+| Ctrl+N | 新建窗口 |
+| Ctrl+W 或 Ctrl+F4 | 关闭标签。双栏视图中关闭活动一侧 |
+| Ctrl+Shift+T | 重新打开刚关闭的标签 |
+| Ctrl+Tab 或 Ctrl+Page Down | 下一个标签 |
+| Ctrl+Shift+Tab 或 Ctrl+Page Up | 上一个标签 |
+| Ctrl+1 … Ctrl+8 | 切换到第 1 至第 8 个标签 |
+| Ctrl+9 | 切换到最后一个标签 |
 
-"New tab", "Workspaces" and "Welcome page" have no key by default; use the command palette.
+“新建标签页”“工作区”“欢迎页”默认没有快捷键，可从命令面板调用。
 
-## Path bar
+## 路径栏
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+L or Alt+D | Edit the path |
-| Type a path | Suggestions appear below |
-| Up, Down | Move through the suggestions |
-| Tab | Accept the highlighted suggestion |
-| Enter | Go to the path (or to the highlighted suggestion) |
-| Alt+Down or F4 | In the box: the recent locations, the last 20 folders visited or typed, newest first. Up, Down and Enter choose; the last row clears them. The ⌄ button at the bar's end opens the same list |
-| Esc | Close the suggestions or leave the path bar |
+| Ctrl+L 或 Alt+D | 编辑路径 |
+| 输入路径 | 在输入框下方显示建议 |
+| 上、下 | 在建议之间移动 |
+| Tab | 接受高亮的建议 |
+| Enter | 进入输入的位置或选中的建议 |
+| Alt+下 或 F4 | 在路径框中打开最近访问或输入的 20 个目录，最新的在前。用上下键选择，Enter 确认。最后一行可清空记录。栏末的下拉按钮也能打开这个列表 |
+| Esc | 关闭建议或退出路径栏 |
 
-The Home page has the path bar too: Ctrl+L there (or a click on the bar) gives an empty box, Enter
-opens the path in the same tab, and Esc goes back to Home.
+主页也有路径栏。按 Ctrl+L 或点击路径栏可以得到空输入框。Enter 在当前标签打开目标，Esc 返回主页。
 
-## Search and filter
+## 搜索和筛选
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+F | Filter or search this folder |
-| Ctrl+Shift+F | Search this folder and its subfolders |
-| Ctrl+K | Search this PC |
-| (none by default) | Bring Arke forward from any program, with the cursor in Search this PC: set it in Settings › Keyboard shortcuts (needs Ctrl, Alt or Win in the key) |
-| Alt+S | Switch search mode |
-| Down | From the box, move into the results |
-| Backspace | At the start of the box, remove the last filter token (type, size, date) |
-| Space | After a filter typed in the box (`ext:pdf`, `size:>1mb`...), make it a token |
-| Esc | In the box, clear the text and its filter tokens |
-| Tab | From the box on to the file list, past the search panel |
-| Alt+Down, or Enter in the empty box | Into the search panel (scope and filters) |
-| Tab, Shift+Tab | In the search panel: on to the file list, back to the box |
-| Up, Down, Left, Right, Home, End | Move inside the panel; the scopes are a radio group, Left and Right choose one |
-| Enter or Space | Use the row under the cursor |
-| Delete or Backspace | Remove the filter under the cursor |
-| Esc | Close an open menu, then the panel |
+| Ctrl+F | 筛选或搜索当前文件夹 |
+| Ctrl+Shift+F | 搜索当前文件夹和子文件夹 |
+| Ctrl+K | 搜索此电脑 |
+| 默认未绑定 | 从任意应用唤起 Arke 并聚焦全盘搜索。在“设置 → 键盘快捷键”中绑定，组合键需要 Ctrl、Alt 或 Win |
+| Alt+S | 切换搜索模式 |
+| 下 | 从输入框移入结果 |
+| Backspace | 光标在输入框开头时，删除最后一个类型、大小或日期等筛选条件 |
+| 空格 | 把刚输入的 ext:pdf、size:>1mb 等转换为筛选条件 |
+| Esc | 在输入框中清空文字和筛选条件 |
+| Tab | 从搜索框跳过搜索面板，进入文件列表 |
+| Alt+下，或在空搜索框按 Enter | 进入搜索面板，选择范围和条件 |
+| Tab、Shift+Tab | 在面板内向前到文件列表，或向后回到输入框 |
+| 上、下、左、右、Home、End | 在面板中移动。搜索范围是单选组，用左右方向键选择 |
+| Enter 或 空格 | 使用光标所在行 |
+| Delete 或 Backspace | 移除当前筛选条件 |
+| Esc | 先关闭打开的菜单，再关闭面板 |
 
-The search box shows the filters as tokens before the text and the scope on its right; a box too narrow for every token shows one counting them. The [search syntax](search.md) has its own page.
+筛选条件显示在文字前，范围显示在右侧。输入框宽度不足时会合并显示条件数量。更多例子见[搜索语法](search.md)。
 
-## Go to folder and the command palette
+## 转到文件夹和命令面板
 
-Both open the same box.
+这两个入口共用同一个输入框。
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+T | Go to folder |
-| Ctrl+Shift+P | Commands: the box starts with ">" and lists commands |
-| Up, Down | Move through the rows |
-| Enter | Open the folder, or run the command |
-| Shift+Enter | Open the folder in a split beside the current tab |
-| Esc | Close |
+| Ctrl+T | 转到文件夹 |
+| Ctrl+Shift+P | 打开命令面板，输入框以大于号开头 |
+| 上、下 | 在候选行之间移动 |
+| Enter | 打开文件夹或执行命令 |
+| Shift+Enter | 在当前标签旁拆分并打开文件夹 |
+| Esc | 关闭面板 |
 
-## Context menus and other menus
+## 右键菜单和其他菜单
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Up, Down | Move through the items. The row of buttons (Cut, Copy, Rename, Delete) is at the top of a menu that opens downward: Up from the first item goes to it, and Up again to the last item. When the menu opens upward it is at the bottom: Down from the last item goes to it, and Down again back to the first item |
-| Right | Open a submenu; on the row of buttons, the next button |
-| Left | Close the submenu; on the row of buttons, the button before |
-| A letter or digit | Run the item with that underlined letter (access key); a letter two items share goes to the next of them first. The underlines show once a key is pressed, or from the start when the menu was opened with the keyboard |
-| Enter | Run the item |
-| Esc | Close the menu (or the submenu) |
+| 上、下 | 在菜单项之间移动。菜单向下展开时，剪切、复制等按钮在顶部，从首项向上经过按钮行再回到末项。向上展开时按钮在底部，从末项向下经过按钮行再到首项 |
+| 右 | 展开子菜单。在按钮行内移动到下一个按钮 |
+| 左 | 收起子菜单。在按钮行内移动到上一个按钮 |
+| 字母或数字 | 执行对应的下划线访问键。多个项目共用按键时先在这些项目间切换。按键后显示下划线，用键盘打开时直接显示 |
+| Enter | 执行当前项目 |
+| Esc | 逐层关闭子菜单和菜单 |
 
-Text boxes have a context menu too; open it with Shift+F10 or the Menu key and use the same keys.
+文本框也可以用 Shift+F10 或菜单键打开右键菜单。标签、侧边栏、前进和后退历史、主页卡片等菜单沿用相同按键，Home 和 End 跳到首尾。菜单打开时保留焦点，关闭后返回原位置。单独按 Ctrl、Shift 或 Alt 不会关掉菜单。主页收藏可以用 F2 改名。
 
-The menus of a tab, a sidebar row, the Back and Forward history and the cards on Home take the same keys, access keys included (Home and End go to the first and last item). The keyboard is in the menu while it is open, and goes back to where it was when the menu closes. Ctrl, Shift or Alt pressed on its own leaves a menu open. F2 on a favorite on Home renames it, as Rename in its menu does.
+个人版启用[桌面右键菜单](desktop-menu.md)后，在 Windows 桌面按住 `Shift` 再点击鼠标右键可以临时使用系统菜单。
 
-## Split view
+## 双栏视图
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Tab · Shift+Tab | The other pane's file list is the next stop after this one's: Tab goes to it from the left pane, Shift+Tab from the right |
-| Alt+C | Copy the selection to the other pane |
-| Alt+M | Move the selection to the other pane |
-| Ctrl+Shift+S | Synchronized browsing |
-| Ctrl+Shift+D | Compare folders |
+| Tab · Shift+Tab | 从左侧列表按 Tab 到右侧列表，从右侧按 Shift+Tab 返回左侧 |
+| Alt+C | 把所选项目复制到另一侧 |
+| Alt+M | 把所选项目移动到另一侧 |
+| Ctrl+Shift+S | 同步浏览 |
+| Ctrl+Shift+D | 比较文件夹 |
 
-Open a folder in a split from Go to folder with Shift+Enter.
+在“转到文件夹”面板按 Shift+Enter 也可以在另一侧打开目录。
 
-## Settings
+## 设置
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+, | Open Settings |
-| Ctrl+F | Find a setting (the search box at the top) |
-| Up, Down, Enter | In an open dropdown or the settings found: move and choose |
-| Delete | Context menu: remove the pinned command or "Open with" program the keyboard is on |
-| Shift+Alt+Up, Down · Shift+Alt+Home, End | Context menu: move the pinned command the keyboard is on one place · to the first or last place |
-| Esc | Clear the search box, or close Settings |
+| Ctrl+, | 打开设置 |
+| Ctrl+F | 聚焦顶部的设置搜索框 |
+| 上、下、Enter | 在打开的下拉列表或搜索结果中移动并选择 |
+| Delete | 在右键菜单设置中移除聚焦的固定命令或“打开方式”程序 |
+| Shift+Alt+上、下 · Shift+Alt+Home、End | 在右键菜单设置中将固定命令移动一格或移到首尾 |
+| Esc | 清除搜索内容或关闭设置 |
 
-Sections that expand and dropdowns open with Enter, or with the screen reader's default action.
+Enter 和屏幕阅读器的默认操作都可以展开分组或打开下拉列表。
 
-## Recycle Bin, Properties and other pages
+## 回收站、属性和其他页面
 
-| Keys | Action |
+| 按键 | 操作 |
 | --- | --- |
-| Ctrl+F | Filter the Recycle Bin by name or original location; on Home, search this PC |
-| Down, Enter | From the page's search box, into the list (Recycle Bin) |
-| Up, Down, Page Up, Page Down, Home, End | Move through the items (Recycle Bin) |
-| Shift+Alt+Left, Right · Shift+Alt+Up, Down · Shift+Alt+Home, End | Move the favorite card the keyboard is on one place · a row up or down, where Up or Down goes · to the first or last place (Home) |
-| Ctrl+A | Select all the items shown (Recycle Bin) |
-| Enter | Confirm the highlighted choice |
-| Tab · Shift+Tab | Move between the controls of the Properties window: the name, the actions, the links, the check boxes and the buttons |
-| Space | Press the button or toggle the check box the keyboard is on (Properties) |
-| Delete, Shift+Delete | Delete the selected items permanently, after the confirmation (Recycle Bin) |
-| Enter, Shift+F10 or the Menu key | The menu of the item the keyboard is on (Recycle Bin): Restore, Open original location, Delete permanently, with access keys as in a folder's menu |
-| F5 | Reload (Recycle Bin) |
-| Esc | Close the dialog, clear the selection, then the Recycle Bin's filter, then close the page (also the Properties window and the network connection dialog) |
+| Ctrl+F | 按名称或原位置筛选回收站。在主页搜索此电脑 |
+| 下、Enter | 从回收站搜索框进入列表 |
+| 上、下、Page Up、Page Down、Home、End | 在回收站项目间移动、翻页或跳到首尾 |
+| Shift+Alt+左、右 · Shift+Alt+上、下 · Shift+Alt+Home、End | 在主页把收藏卡片向左右移一格、向上下移一行或移到首尾 |
+| Ctrl+A | 全选回收站中当前显示的项目 |
+| Enter | 确认高亮选项 |
+| Tab · Shift+Tab | 在属性窗口的名称、操作、链接、复选框和按钮之间切换 |
+| 空格 | 在属性窗口按下当前按钮或切换复选框 |
+| Delete、Shift+Delete | 在回收站确认后永久删除所选项目 |
+| Enter、Shift+F10 或 菜单键 | 打开当前回收站项目的菜单，可还原、打开原位置或永久删除。支持和文件夹菜单相同的访问键 |
+| F5 | 刷新回收站 |
+| Esc | 依次关闭对话框、清除选择和回收站筛选，再关闭页面。属性窗口和网络连接对话框也可用此键关闭 |
 
-## Text boxes
+## 文本框
 
-The path bar, search box, rename box and other text boxes use the usual Windows keys: Left and
-Right, Ctrl+Left and Ctrl+Right by word, Home and End, Shift to select, Ctrl+A, Ctrl+C, Ctrl+X,
-Ctrl+V (or Ctrl+Shift+V, which pastes plain text the same way), Ctrl+Z, Backspace, Delete, and Ctrl+Backspace or Ctrl+Delete by word. Enter confirms and
-Esc cancels.
+路径栏、搜索、重命名等输入框支持常用按键。左右键移动一个字符，加 Ctrl 按词移动。Home 和 End 到行首行尾。按住 Shift 选择。Ctrl+A 全选，Ctrl+C 复制，Ctrl+X 剪切，Ctrl+V 和 Ctrl+Shift+V 都可粘贴纯文字。Ctrl+Z 撤销。Backspace 和 Delete 删除字符，加 Ctrl 按词删除。Enter 确认，Esc 取消。
 
-## Reporting a problem
+## 反馈键盘和朗读问题
 
-If something cannot be reached or is not announced, open an
-[issue](https://github.com/Koimsurai/Arke/issues) and say which screen reader and which version you
-use, what you pressed and what you expected.
+如果无法到达控件或听不到提示，请记录所用屏幕阅读器及版本、当前焦点位置、按键顺序、实际朗读内容和期望结果。请先去掉私人路径和文件名，再参照[反馈指南](../CONTRIBUTING.md)处理。
+
+[返回首页](../README.md) · [功能一览](features.md)

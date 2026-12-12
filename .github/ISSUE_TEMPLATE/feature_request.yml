@@ -1,44 +1,43 @@
-name: Feature request
-description: Suggest something Arke should do.
+name: 功能建议
+description: 说明你使用 Arke 个人适配版时想完成的任务。
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        **One request per issue.** Got several ideas? Open an issue for each, so each one can be discussed, planned and closed on its own.
-
-        **Interface or design idea?** Please read [About UI and design suggestions](https://github.com/Koimsurai/Arke/discussions/620) first.
+        一条建议描述一个需求。请先阅读[个人版的功能边界](https://github.com/LingRan1715/Arke/blob/lingran/docs/what-arke-wont-do.md)。若与桌面菜单或管理员模式有关，请说明当时的设置。
   - type: textarea
     id: problem
     attributes:
-      label: What are you trying to do?
-      description: The problem you run into, not only the fix you have in mind. For example, "I can't paste a path into a new tab" helps more than "put the address bar on the Home page".
+      label: 你想完成什么任务？
+      description: 请先说遇到的困难。例如，打开新标签后无法直接粘贴路径。
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: How could Arke help?
+      label: 希望 Arke 怎样帮助你？
+      description: 可以写出期望的操作步骤、入口和结果。
   - type: textarea
     id: elsewhere
     attributes:
-      label: Seen it elsewhere?
-      description: Another file manager or app that does this well, and what you like about it.
+      label: 是否见过类似做法？
+      description: 如果其他文件管理器或应用有值得参考的功能，请说说你喜欢哪一点。
   - type: dropdown
     id: platform
     attributes:
-      label: Platform
-      description: Leave it empty if it's for both.
+      label: 平台
+      description: 多个平台都适用时可以留空。
       options:
         - Windows
         - Linux
   - type: checkboxes
     id: searched
     attributes:
-      label: Before you submit
+      label: 提交前确认
       options:
-        - label: I searched the existing issues and this one isn't there yet.
+        - label: 我已查阅现有建议，没有找到相同需求。
           required: true
-        - label: I read [What Arke won't do](https://github.com/Koimsurai/Arke#what-arke-wont-do).
+        - label: 我已阅读[个人版的功能边界](https://github.com/LingRan1715/Arke/blob/lingran/docs/what-arke-wont-do.md)。
           required: true
-        - label: If it was already suggested, I added my situation there instead of opening a new issue.
+        - label: 如果已经有人提出，我会在现有讨论中补充自己的使用场景。

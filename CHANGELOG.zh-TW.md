@@ -1,6 +1,10 @@
-# 更新紀錄
+# Arke 桌面增強版更新紀錄
 
-由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
+[個人版首頁](README.md) · [簡體中文完整紀錄](CHANGELOG.zh-CN.md) · [下載與對應原始碼](https://github.com/LingRan1715/Arke/releases) · [原作者 Koimsurai 的專案](https://github.com/Koimsurai/Arke)
+
+**1.0.0 起為 LingRan1715 獨立維護的 Windows x64 個人版。** 0.13.0-rc.1 與更早的項目保留原作者的發行紀錄，其中的平台、發行管道和問題編號屬於原專案。
+
+本頁同時提供程式繁體中文介面的更新資料。維護方式請參閱[更新項目說明](.changeset/README.md)。
 
 ## 1.0.1 (2026-12-13)
 

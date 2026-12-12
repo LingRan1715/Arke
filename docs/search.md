@@ -1,22 +1,30 @@
-# Search syntax
+# 搜索语法
 
-Type in the search box (Ctrl+F). The panel below it picks the scope (this folder, subfolders or the
-whole computer) and the filters; Tab moves into it. This folder is filtered fuzzily, so `rprt` finds
-`report`. Subfolders and the whole computer list the names that contain the words as typed; names
-that only have their letters in order wait under "Similar results" until it is opened, and show right
-away when nothing matches as typed. Start with `'` (`'report`) for exact matches only. Filters can
-also be typed and combined:
+按 `Ctrl+F` 输入关键词。按 `Tab` 进入下方的搜索面板，选择当前文件夹、子文件夹或整台电脑，再按需组合筛选条件。
 
-| Filter | Example | Meaning |
+当前目录支持模糊筛选，例如 `rprt` 可以找到 `report`。搜索子目录或全盘时优先列出包含输入词的文件名，仅按字母顺序匹配的项目放在“相似结果”中。没有直接匹配时会自动展开。要只查直接匹配，在最前面输入单引号，如 `'report`。
+
+## 组合示例
+
+| 输入 | 查找内容 |
+| --- | --- |
+| `ext:pdf dm:7d` | 最近七天改过的 PDF，按修改时间从新到旧排列 |
+| `type:image;video size:>10mb` | 大于 10 MB 的图片或视频 |
+| `docs\report` | 在名称匹配 docs 的文件夹内查找 report |
+| `content:"项目计划"` | 在本目录及子文件夹中查找正文含“项目计划”的文件 |
+
+## 筛选条件
+
+| 写法 | 示例 | 含义 |
 | --- | --- | --- |
-| `type:` | `type:image;video`, `type:folder` | Kind of file: folder, document, image, audio, video, archive, code, app |
-| `ext:` or `*.` | `ext:pdf;docx`, `*.png` | File extension |
-| `size:` | `size:>10mb`, `size:1mb..10mb`, `size:large` | File size (`empty`, `tiny`, `small`, `medium`, `large`, `huge`, `gigantic` as in Everything) |
-| `dm:` | `dm:today`, `dm:7d`, `dm:2026-11`, `dm:>2026-01-01` | Date modified: a keyword, the last N hours/days/weeks, or a date range |
-| `file:` / `folder:` | `folder: photos` | Only files or only folders |
-| `folder\name` | `docs\report` | Name inside a folder whose name matches `docs` |
-| `content:` | `content:"due date"` | Text inside files, including PDF and Office documents (this folder and subfolders) |
+| `type:` | `type:folder`、`type:image;video` | 文件种类。可用 `folder`、`document`、`image`、`audio`、`video`、`archive`、`code`、`app` |
+| `ext:` 或 `*.` | `ext:pdf;docx`、`*.png` | 文件扩展名 |
+| `size:` | `size:>10mb`、`size:1mb..10mb`、`size:large` | 大小或区间。支持 Everything 的分级 `empty`、`tiny`、`small`、`medium`、`large`、`huge`、`gigantic` |
+| `dm:` | `dm:today`、`dm:7d`、`dm:2026-11`、`dm:>2026-01-01` | 修改时间。可填日期、区间、最近若干小时、天或周，也可使用界面语言中的“今天”“本周”等关键词 |
+| `file:`、`folder:` | `folder: photos` | 仅查文件或仅查文件夹 |
+| `目录\名称` | `docs\report` | 同时限定所在文件夹和名称 |
+| `content:` | `content:"due date"` | 搜索文件内容，包括 PDF 和 Office 文档。范围限于本目录及其子文件夹 |
 
-With filters but no name (`ext:pdf dm:7d`), results are listed newest first. Date keywords also work
-in the interface language (今天, 本周, 本週…). On the whole computer, what you open often ranks higher;
-turn it off or clear it in Settings › Search.
+只输入条件、没有名称时，结果按最新优先排列。全盘搜索会提高常用项目的排序，可到 **设置 → 搜索** 关闭或清除记录。
+
+[键盘操作](keyboard.md) · [索引如何更新](change-journal.md) · [返回首页](../README.md)

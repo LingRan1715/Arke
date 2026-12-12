@@ -1,8 +1,6 @@
-# Changesets
+# 编写更新条目
 
-One file per user-visible change (the changesets and knope format), in English with a
-Traditional and a Simplified Chinese translation, since Arke shows the notes in the user's
-language (Settings › About › What's new):
+每项用户看得见的变化单独写一个文件。条目采用 changesets 和 knope 的格式，在默认语言后补充繁体中文和简体中文。它们会生成“设置 → 关于与更新 → 此版新功能”使用的多语言数据，请保留三段正文与语言标记。
 
 ```md
 ---
@@ -18,21 +16,19 @@ Tabs can be reordered by dragging
 标签页可以拖动排序
 ```
 
-A change that only Linux users see starts with `Linux: ` (`Linux：` in the translations), so
-Windows users can pass over it in What's new.
+`default` 对应版本变化级别。修复用 `patch`，新增功能用 `minor`，不兼容改动用 `major`。仅影响 Linux 的条目在英文前写 `Linux: `，中文前写 `Linux：`，方便 Windows 用户识别。
 
-`default` is `patch` (fix), `minor` (feature) or `major` (breaking). Create one with
-`cargo xtask change minor "..." --zh-TW "..." --zh-CN "..."`; `cargo xtask status` lists the ones
-still missing a translation, and `cargo xtask version` (which needs them all) writes them into
-`CHANGELOG.md`, `CHANGELOG.zh-TW.md` and `CHANGELOG.zh-CN.md` and deletes them.
+| 操作 | 效果 |
+| --- | --- |
+| `cargo xtask change minor "..." --zh-TW "..." --zh-CN "..."` | 创建条目，按顺序填入三种语言的内容 |
+| `cargo xtask status` | 检查条目、缺少的译文、重点卡片和图片 |
+| `cargo xtask version` | 要求翻译齐全，更新版本和三份日志，移除已经收录的条目 |
 
-## Highlights
+生成文件为[简体中文日志](../CHANGELOG.zh-CN.md)、[繁体中文日志](../CHANGELOG.zh-TW.md)和[程序的英文更新数据](../CHANGELOG.md)。个人版有独立版本号，请在发版前确认条目适用的版本和平台。完整流程见[个人版构建说明](../docs/lingran-release.md)。
 
-Up to four changes of a feature release are its highlights: cards at the top of What's new, the
-first one large and the others under it. `highlight` is the card's place (1 to 4), `media` the
-name of its picture, and each language starts with the card's title as a `# Title` line (the
-changelog lists the text alone, as usual). Keep the text to a sentence or two, as it is drawn on
-the picture; details go in a changeset of their own:
+## 重点卡片
+
+一次功能更新最多突出四项变化。`highlight` 取 1 到 4，决定卡片位置。`media` 可选，对应背景图名称。每个语言段落以一级标题开头，正文控制在一两句，详细说明可另写普通条目。普通的更新列表只显示条目内容。
 
 ```md
 ---
@@ -53,14 +49,12 @@ Choose how the top of the window looks: Arke's own, like File Explorer, or compa
 窗口顶部可以选三种排法：Arke 默认、像文件资源管理器、精简 (#388)
 ```
 
-The picture is two files in `.changeset/media/`, `top-layout.webp` for the light theme and
-`top-layout-dark.webp` for the dark, each at most 500 KB. It is the whole card's background, drawn
-at 1.5x: 1426 x 630 for the first card, 702 x 668 for the second, 700 x 322 for the third and
-fourth. The card's text goes on the left 34% of the first and 41% of the third and fourth, so leave
-that calm, and on a plate along the bottom of the second. In a small window the left side is cut
-off and the text goes under the picture. `media` is optional. `cargo xtask change minor "..." --highlight 1 --media top-layout` writes the front
-matter; `cargo xtask status` checks the titles, the pictures and that there are at most four,
-and `cargo xtask version` adds a `### Highlights` section to the version in the changelogs and
-moves the pictures into `crates/app/assets/whats_new/` in place of the last ones. A version
-without highlights keeps them: someone who updates past the feature release to a fix release
-still gets its cards.
+同一张卡片需要浅色和深色两张 WebP 图。例如 `.changeset/media/top-layout.webp` 和 `.changeset/media/top-layout-dark.webp`，每张最多 500 KB。下表是按 1.5 倍绘制时的尺寸。
+
+| 位置 | 宽 × 高（像素） | 留给文字的区域 |
+| --- | --- | --- |
+| 第一张 | 1426 × 630 | 左侧 34% 保持简洁 |
+| 第二张 | 702 × 668 | 底部使用文字底板 |
+| 第三、四张 | 700 × 322 | 左侧 41% 保持简洁 |
+
+小窗口会裁掉图片左侧，把文字移到图片下方。可在创建条目时追加 `--highlight 1 --media top-layout`。生成版本时，工具会将重点写入日志，图片放入 `crates/app/assets/whats_new/` 并替换上一组。没有新卡片的补丁版会保留上次的图片，让跨版本更新的人也能看到。

@@ -4,6 +4,8 @@
 
 从[增强版发布页](https://github.com/LingRan1715/Arke/releases)下载以 `-setup.exe` 结尾的 Windows x64 安装包。已有整合版可选择原目录直接升级。请勿同时启用原版和增强版的系统接管功能，两者共用设置和搜索服务。发布页同时提供相应版本的源码、构建说明、校验值和更新签名。
 
+![桌面右键菜单的“更多选项”子菜单示意](../.github/assets/lingran-desktop.svg)
+
 ## 启用和关闭
 
 1. 如果此前启用了独立试用版，先退出旧的 `ArkeDesktopMenu.exe`，再通过托盘退出原版 Arke。已有的常驻进程会接收新启动的窗口请求。
@@ -26,13 +28,13 @@
 在 Windows x64 上使用 Rust 1.100.0 的 MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK，在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
-$env:ARKE_VERSION = '1.0.0'
+$env:ARKE_VERSION = '1.0.1'
 $env:ARKE_CHANNEL = 'dev'
 $env:ARKE_RELEASES_REPO = ''
 cargo build --locked --profile release-fast --bin arke
 ```
 
-上述开发构建关闭在线更新，默认输出是 `target\release-fast\arke.exe`。如需隔离测试，可先在测试程序旁创建 `data` 文件夹，再启动测试程序。便携模式不接管文件夹和 Win+E。正式安装包的构建方法见[增强版发行说明](https://github.com/LingRan1715/Arke/blob/lingran/docs/lingran-release.md)。
+上述开发构建关闭在线更新，默认输出是 `target\release-fast\arke.exe`。如需隔离测试，可先在测试程序旁创建 `data` 文件夹，再启动测试程序。便携模式不接管文件夹和 Win+E。正式安装包的构建方法见[增强版发行说明](lingran-release.md)。
 
 ```powershell
 cargo test --locked -p arke-app --lib -- desktop_menu_ tests::context_menu:: tests::popup_menus:: explorer::menu:: workspace::settings_panel:: settings::tests:: tests::source_checks:: --test-threads=1
@@ -45,4 +47,4 @@ cargo clippy --locked -p arke-app --lib --tests --no-deps -- -D warnings
 - `crates/app/src/platform/windows/desktop.rs` 只接管系统桌面列表上的普通右键。通过 Windows 无障碍接口和 Shell 视图识别选择，右键拖动交还桌面处理。关闭开关会卸载鼠标钩子。
 - `crates/app/src/explorer/menu/desktop.rs` 使用 Arke 的菜单组件。“更多选项”复用文件夹窗口的加载、去重、展开和执行逻辑，第三方扩展由 Arke 原有的隔离进程读取。桌面空白处使用实际桌面目录，图标使用所选项目。具体命令取决于所选内容、已安装的扩展和 Arke 菜单偏好。
 - 新建支持文件夹和文本文档，同名时会自动编号。无法定位的混合选择和超大选择只提供安全可用的命令。第三方桌面整理工具可能会先收到右键事件。
-- 这是非官方构建，不会自动更新到上游发行版。需要回到原版时，先退出整合版，再启动保留的原版程序。
+- 这是非官方构建，不会自动更新到上游发行版。需要回到原版时，先关闭个人版的系统接管并退出，再按[安装指南](../README.zh-CN.md)切换。

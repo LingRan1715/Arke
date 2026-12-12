@@ -1,116 +1,82 @@
-# Integration API
+# 程序集成接口
 
-Launchers, dialog helpers and scripts (ALTRun, Listary, AutoHotkey, PowerShell...) can read what
-Arke shows and ask it to open a folder or run a command. This page is the whole interface: one
-JSON format, reachable two ways.
+启动器、对话框助手和脚本可以读取普通 Arke 窗口的状态、打开目录或执行允许的命令。两种调用方式共用一套 JSON 数据格式。
 
-## Principles
+> [!IMPORTANT]
+> **个人版的[管理员会话](admin-preview.md)关闭了本页的自动化接口。** 管理员窗口不注册 `WM_COPYDATA` 请求处理器。转交给管理员会话的 `--api` 请求会收到 `unavailable`。系统的本地文件夹打开请求、`Win+E` 和“打开文件所在的位置”另走文件导航流程。需要本页接口时，请使用普通模式。
 
-- There is only this one interface. Arke has no code for any single tool.
-- Two things are guaranteed: the JSON format (version 1) and the command ids, which are the same
-  ids Settings › Keyboard shortcuts stores, so they don't change anyway.
-- Additions only: later versions add fields, location kinds, commands and error codes, never
-  change or remove them. Ignore fields you don't know. Only a change that can't be made that way
-  gets a version 2, and version 1 keeps working alongside it for a while.
-- Nothing that changes files is available: no delete, move, paste, new folder, undo or redo.
-- Local only: no network, no settings to turn it on.
+## 兼容约定
 
-## Finding Arke's windows
+- 所有调用方使用相同接口。第 1 版保留 JSON 格式与命令标识符，后者与“设置 → 键盘快捷键”使用的标识符一致。
+- 新字段、位置类型、命令和错误码可以增加，调用方应忽略不认识的可选字段。遇到不兼容变更时才需要新的协议版本。
+- 接口只在本机通信。普通模式无须额外打开开关。修改文件的操作不通过 `run` 暴露。
 
-- Every Arke window has the window class `ArkeWindow`. Menus, tooltips and other popups have a
-  different class (`ArkeWindow.Popup`), so a search for `ArkeWindow` never finds one.
-- Windows are in Windows' Z-order. The Arke window used last is the frontmost `ArkeWindow`
-  (`WinExist("ahk_class ArkeWindow")` in AutoHotkey, `FindWindow(L"ArkeWindow", NULL)` in C).
+## 找到目标窗口
 
-## Two channels, the same JSON
+主窗口的窗口类为 `ArkeWindow`，菜单和工具提示等弹窗使用 `ArkeWindow.Popup`。按窗口前后顺序查找时，最靠前的 `ArkeWindow` 是最近使用的 Arke 窗口。
 
-### 1. `WM_COPYDATA` (fast, for dialog jumps and hotkeys)
+- AutoHotkey 可以使用 `WinExist("ahk_class ArkeWindow")`。
+- C 语言可以使用 `FindWindow(L"ArkeWindow", NULL)`。
 
-- Request: send `WM_COPYDATA` to an Arke window, with `wParam` = your own window and
-  `COPYDATASTRUCT`:
-  - `dwData` = `0x454B5241` ("ARKE")
-  - `lpData` / `cbData` = the request, UTF-8 JSON (a terminating NUL is optional)
-- Reply: while it handles the message, Arke sends a `WM_COPYDATA` back to your window (the
-  `wParam` you passed), with `dwData` = `0x454B5241` and the UTF-8 JSON reply (no terminating
-  NUL), then returns `TRUE`. It is the way Total Commander answers; no process is started.
-- Use `SendMessageTimeout` with `SMTO_ABORTIFHUNG`, so a busy Arke never holds you up.
-- `WM_COPYDATA` with any other `dwData` is not answered (the message returns `FALSE`).
-- `open` and `run` act on the window the message was sent to. A message sent to a window that
-  isn't one of Arke's main windows (Properties) acts on the window used last.
-- Windows doesn't let a program send `WM_COPYDATA` to a program running as administrator unless
-  it runs as administrator too.
+## 两种调用方式
 
-### 2. The command line (for scripts)
+### 窗口消息
 
-```
+适用于快捷键和文件对话框跳转。向目标窗口发送 `WM_COPYDATA`，把调用方自己的窗口句柄放入 `wParam`。`COPYDATASTRUCT` 中的字段如下。
+
+| 字段 | 内容 |
+| --- | --- |
+| `dwData` | `0x454B5241`，即 ARKE 标识 |
+| `lpData` | 请求的 UTF-8 JSON 字节，可选结尾空字符 |
+| `cbData` | 数据字节数 |
+
+处理请求时 Arke 向所传窗口发回同一标识的 `WM_COPYDATA`，内容为没有结尾空字符的 UTF-8 JSON，再返回 `TRUE`。其他标识不回复，返回 `FALSE`。这一方式无需启动额外进程。建议用 `SendMessageTimeout` 配合 `SMTO_ABORTIFHUNG` 限定等待时间。
+
+`open` 和 `run` 作用于收到消息的主窗口。如果目标为属性页等非主窗口，则使用最近的主窗口。普通程序不能借这个接口控制管理员窗口。
+
+### 命令行
+
+以下写法适用于 Windows 命令提示符。使用 PowerShell 时，请看[文末示例](#powershell)。
+
+```cmd
 arke.exe --api "{\"v\":1,\"cmd\":\"state\"}"
 echo {"v":1,"cmd":"state"} | arke.exe --api -
 ```
 
-- `--api -` reads the request from standard input (cmd and most shells), which avoids quoting it
-  on the command line.
-- The reply is printed to standard output as one line of UTF-8 JSON. The exit code is 0, or 1
-  for an error reply.
-- When Arke is already running, the command asks it through Arke's single instance pipe.
-- When no Arke is running, `state` replies `{"v":1,"windows":[]}` and `commands` is answered
-  without starting Arke. `open` and `run` start Arke in the background first, and then do what
-  was asked. `search` needs the index of a running Arke and replies `unavailable` when there is
-  none; it doesn't start Arke.
-- `open` and `run` act on the Arke window used last.
-- A relative `path` is taken from the folder the command runs in.
-- `arke.exe "D:\Folder"` keeps working as before (in single window mode it opens a tab in the
-  window used last).
-- `arke.exe --search "text"` opens a new window that searches the whole computer for `text`
-  (the same as Ctrl+K and typing it). It starts Arke when none is running.
+- `--api -` 从标准输入读取 JSON，避免处理命令行里的引号。标准输出为一行 UTF-8 JSON。成功时退出码为 0，错误回复为 1。
+- 程序已运行时，请求通过单实例管道交给它。`open` 和 `run` 默认作用于最近使用的主窗口。命令行中的相对路径以调用目录为基准。
+- 普通模式未运行时，`state` 返回 `{"v":1,"windows":[]}`。`commands` 可以直接回答。`open` 和 `run` 会先启动 Arke。`search` 需要现成索引，不能用时返回 `unavailable`，不会主动启动程序。
+- 直接运行 `arke.exe "D:\Folder"` 仍可打开目录。单窗口模式下通常会在最近窗口新建标签。`arke.exe --search "text"` 直接打开全盘搜索窗口，必要时启动应用。它与只返回结果的 JSON 搜索请求用途不同。
 
-## Requests
+## 请求
 
-Every request is one JSON object: `{"v":1,"cmd":"...", ...parameters}`. Unknown fields are
-ignored.
+每次发送一个对象，如 `{"v":1,"cmd":"state","selection":false}`。下面的参数与 `v`、`cmd` 放在同一层。
 
-| `cmd` | Parameters | What it does |
+| `cmd` | 参数 | 功能 |
 | --- | --- | --- |
-| `state` | `selection` (default `true`) | Replies with every window, its tabs and panes, what each shows and what is selected; `"selection": false` leaves the selected items out |
-| `open` | `path` (required), `new_tab` (default `false`), `select` (array of names, optional) | Shows `path` in the active pane of the window (or in a new tab with `new_tab`) and brings the window to the front; `select` selects those items once the folder is listed |
-| `run` | `id` (a command id) | Runs a command palette command in the window's active pane |
-| `commands` | none | Lists the ids and names `run` takes, so tools don't have to hard-code them |
-| `search` | `query` (required), `limit` (default `50`, at most `1000`), `scope` (default and only value `"computer"`) | Searches the whole computer's index, as the This PC search does, and replies with the best matches |
+| `state` | `selection` 默认 `true` | 列出窗口、标签页、窗格、位置和选中项。设为 `false` 时省略选中项 |
+| `open` | 必填 `path`，可选 `new_tab`（默认 `false`）及 `select` 名称数组 | 在当前窗格或新标签中显示位置，前置窗口，目录加载后选中指定项目 |
+| `run` | `id` | 在活动窗格执行允许的命令面板命令 |
+| `commands` | 无 | 取得 `run` 支持的标识符和本地化名称 |
+| `search` | 必填 `query`，可选 `limit` 和 `scope` | 从“此电脑”搜索索引中返回最匹配的项目 |
 
-`search` details:
+### 搜索限制
 
-- `query` is Arke's own search syntax, the one the search box takes for This PC search: words for
-  names, and filters such as `ext:pdf`, `size:>10mb` or `dm:today`. Only the English keywords
-  (`ext:`, `size:`, `dm:today`...) are guaranteed to stay as they are. Date words of other
-  languages are a convenience for people typing in their own language, and a tool should not
-  rely on them.
-- `limit` is the most hits returned. A larger value than `1000` is cut to `1000`; `0`, a negative
-  or a non-integer value is a `bad_request`.
-- `scope` accepts `"computer"` only for now; any other value is a `bad_request`. More scopes may
-  be added later.
-- The hits come in the order the This PC search lists them. The index holds names only, so a
-  `content:` filter is ignored, and it leaves out what Settings › Search leaves out (excluded
-  drives and folders, hidden and system items).
-- Only the command line (`arke.exe --api`, which uses Arke's pipe) searches. A `search` sent as
-  `WM_COPYDATA` is answered `unavailable` without running: that message is handled on the
-  window's own thread, which a query must not hold up.
-- Only exact name matches are returned (the similar, fuzzy names the This PC search adds when
-  nothing matches are left out). While the first index is still being built the reply is
-  `unavailable`, even though some items are already known.
-- The query runs inside the running Arke, off the window's thread, against the index it already
-  has loaded: the command line never reads the index file. Without a running Arke, or while
-  This PC search is off or its first index is still being built, the reply is `unavailable`.
+1. `query` 使用[搜索框语法](search.md)，支持名称、`ext:pdf`、`size:>10mb`、`dm:today` 等。脚本应使用稳定的英文关键词。其他语言的日期词适合用户手动输入。
+2. `limit` 默认为 50，超过 1000 时按 1000 处理。零、负数或非整数返回 `bad_request`。`scope` 当前只接受默认值 `"computer"`。
+3. 只返回直接匹配名称的结果，顺序同“此电脑”搜索，不包含相似名称。索引只包含名称等元数据，忽略 `content:` 条件。排除的磁盘、文件夹、隐藏项和系统项以搜索设置为准。
+4. 只有命令行管道支持 `search`。窗口消息在界面线程处理，收到这种请求只回复 `unavailable`。查询由现有进程的后台线程在内存索引中执行，命令行端不会直接读取索引文件。
+5. 没有运行实例、关闭全盘索引、首次索引尚未建成或查询超时，都可能返回 `unavailable`。
 
-`open` details:
+### 路径和选择
 
-- `path` is a full path: a folder, a drive (`D:\`), a share (`\\server\share`) or a server
-  location Arke can open (`sftp://...`).
-- A file's path opens its folder with the file selected.
-- `select` holds names of items in that folder (`"report.docx"`); a full path counts as its name.
-- With no window open (only the notification area icon), a window opens on `path`.
+`open` 的协议字段 `path` 使用完整路径，可以是目录、驱动器（`D:\`）、共享（`\\server\share`）或普通模式能打开的远程地址（如 `sftp://...`）。如果传入文件路径，Arke 会打开父目录并选中该文件。
 
-## Replies
+`select` 可以列出当前目录的文件名，如 `report.docx`。给出完整路径时按文件名处理。若程序只在托盘中运行，会为目标打开一个窗口。
 
-### `state`
+## 回复
+
+### 窗口状态
 
 ```json
 {
@@ -147,52 +113,40 @@ ignored.
 }
 ```
 
-- The structure is Arke's own: windows, their tabs, and each tab's panes (two in split view).
-- Each level has exactly one `active: true`. `windows` are front to back (Z-order), so the first,
-  active window is the one used last.
-- `hwnd` is the window's handle in hex, for sending it `WM_COPYDATA` or activating it.
-- `selection` holds full paths (URLs on a server), in list order. In search results it is the
-  result under the cursor, also as a full path.
-- With `"selection": false` in the request the panes have no `selection` field. A tool that only
-  needs the folders (dialog jumps, a folder list) should ask this way: with thousands of items
-  selected the full reply runs to megabytes, built while Arke's window waits.
-- Keys may come in any order.
+数据由 `windows`、`tabs`、`panes` 三层组成。拆分视图有两个窗格。每组非空列表中有一个 `active: true`。窗口按从前到后排列，`hwnd` 是十六进制窗口句柄。字段顺序不固定。
 
-`location.kind` (more kinds may be added):
+`selection` 按列表顺序保存完整路径，远程位置用网址。搜索结果中返回光标所在项的完整路径。只需目录时建议请求 `"selection": false`，窗格将省略该字段，避免大量选择造成体积很大的回复。
 
-| `kind` | Other fields | Meaning |
+| `location.kind` | 其他字段 | 含义 |
 | --- | --- | --- |
-| `folder` | `path` | A folder, drive or network share (`\\server\share`) |
-| `remote` | `url` | An SFTP or WebDAV location |
-| `search` | `query`, and `path` (what is searched; absent when searching the whole PC) | Search results |
-| `home` | none | Home |
-| `recycle_bin` | none | The Recycle Bin |
-| `other` | none | Settings, What's new and other pages |
+| `folder` | `path` | 文件夹、驱动器或网络共享 |
+| `remote` | `url` | SFTP 或 WebDAV 位置 |
+| `search` | `query`，限定范围时还有 `path` | 搜索结果。全盘搜索省略路径 |
+| `home` | 无 | 主页 |
+| `recycle_bin` | 无 | 回收站 |
+| `other` | 无 | 设置、此版新功能等页面 |
 
-A tool that needs "a folder path to use" (a dialog jump, say) takes the active pane's `path` when
-its `kind` is `folder` and treats every other kind as no folder.
+要取得能交给文件对话框的目录，只在活动窗格的类型为 `folder` 时读取 `path`。其他类型按没有可用目录处理。
 
-### `open`, `run`
+### 打开位置与执行命令
 
 ```json
 { "v": 1, "ok": true }
 ```
 
-`ok` means the request was accepted: the path exists (or couldn't be checked in time, a share
-that doesn't answer, say) and the command is known and allowed. Opening and running then happen
-right after the reply. A `run` of a command that moves keyboard focus into Arke (the command
-palette, the path bar, the search boxes, Settings...) also brings the window to the front; other
-commands leave the foreground alone.
+`ok` 表示已接受请求。路径存在或暂时来不及验证，命令已知且被允许。具体操作在回复后执行。会把键盘焦点移到命令面板、路径栏、搜索框或设置等位置的 `run` 请求还会激活窗口，其他命令通常保持原有前台状态。
 
-### `commands`
+### 命令列表
 
 ```json
-{ "v": 1, "commands": [ { "id": "new_tab", "name": "New tab" }, { "id": "refresh", "name": "Refresh" } ] }
+{ "v": 1, "commands": [ { "id": "new_tab", "name": "新建标签页" }, { "id": "refresh", "name": "刷新" } ] }
 ```
 
-`name` is in Arke's interface language.
+`name` 随界面语言变化，脚本应按 `id` 匹配。
 
-### `search`
+### 搜索结果
+
+请求示例为 `{"v":1,"cmd":"search","query":"report","limit":50,"scope":"computer"}`。
 
 ```json
 {
@@ -204,46 +158,41 @@ commands leave the foreground alone.
 }
 ```
 
-For the request `{"v":1,"cmd":"search","query":"report ext:pdf","limit":50,"scope":"computer"}`.
-There is no `ok` field (as in `state` and `commands`). `path` is a full path, `size` is in bytes
-and `null` for a folder, or when the index doesn't know it. No match is an empty `hits` list.
+`path` 为完整路径，`is_dir` 表示目录，`size` 以字节计。目录或大小未知时为 `null`。没有匹配项时 `hits` 是空列表。和 `state`、`commands` 一样，成功的回复里没有 `ok` 字段。
 
-### Errors
+### 错误回复
 
 ```json
 { "v": 1, "error": { "code": "unknown_command", "message": "no command has the id \"x\"" } }
 ```
 
-| `code` | When |
+`message` 是便于排查的英文信息。调用方应读取 `code`，避免依赖具体措辞。
+
+| `code` | 可能原因 |
 | --- | --- |
-| `bad_request` | Not valid JSON, not an object, a field missing or of the wrong type, an `open` path that isn't a full path, or a `search` with an empty `query`, a `limit` below 1 or a `scope` other than `"computer"` |
-| `unknown_command` | An unknown `cmd`, or a `run` id no command has |
-| `unsupported_version` | `v` is not `1` |
-| `not_allowed` | `run` of a command that changes files |
-| `not_found` | `open` of a path that doesn't exist |
-| `unavailable` | Command line: Arke is running but didn't answer in time. `search`: sent as `WM_COPYDATA`, no Arke is running, the This PC index is off or not built yet, or the search didn't finish in time |
+| `bad_request` | JSON 错误、非对象、字段缺失或类型错误、路径无效、查询为空、条数不合法或范围不支持 |
+| `unknown_command` | `cmd` 未知或 `run` 的 `id` 不存在 |
+| `unsupported_version` | `v` 不等于 1 |
+| `not_allowed` | `run` 尝试执行会修改文件的命令 |
+| `not_found` | `open` 指向不存在的路径 |
+| `unavailable` | 实例未响应、管理员会话禁用接口、索引不可用、搜索超时或通过窗口消息请求搜索 |
 
-`message` is English text for people; tools should look at `code`.
+## 不能通过接口执行的命令
 
-## Commands `run` doesn't take
+`paste`、`delete`、`delete_permanently`、`new_folder`、`undo`、`redo`、`copy_to_peer`、`move_to_peer` 都会修改文件，因此 `run` 返回 `not_allowed`，`commands` 不列出它们。新增的文件修改命令也应遵循这个约束。
 
-`paste`, `delete`, `delete_permanently`, `new_folder`, `undo`, `redo`, `copy_to_peer`,
-`move_to_peer`. They change files, so `run` replies `not_allowed` and `commands` doesn't list
-them. Commands added later that change files are left out the same way.
-
-## Examples
+## 脚本示例
 
 ### AutoHotkey v2
 
-The current folder of the Arke window used last (`JSON.Load` is from any JSON library for
-AutoHotkey v2):
+获取最近使用的窗口中的活动文件夹。示例需要自行引入提供 `JSON.Load` 的 AutoHotkey v2 库。
 
 ```ahk
 ArkeFolder() {
     hwnd := WinExist("ahk_class ArkeWindow")
     if !hwnd
         return ""
-    state := JSON.Load(ArkeAsk(hwnd, '{"v":1,"cmd":"state"}'))
+    state := JSON.Load(ArkeAsk(hwnd, '{"v":1,"cmd":"state","selection":false}'))
     for w in state["windows"]
         if w["active"]
             for t in w["tabs"]
@@ -254,7 +203,7 @@ ArkeFolder() {
     return ""
 }
 
-; Sends a request and returns the reply, as with Total Commander.
+; 向目标窗口发送请求并读取回复。
 ArkeAsk(hwnd, request) {
     global ArkeReplyText := ""
     size := StrPut(request, "UTF-8") - 1
@@ -265,7 +214,7 @@ ArkeAsk(hwnd, request) {
     NumPut("UInt", size, cds, A_PtrSize)
     NumPut("Ptr", data.Ptr, cds, A_PtrSize * 2)
     OnMessage(0x4A, ArkeReply)
-    ; SMTO_ABORTIFHUNG, at most 5 seconds
+    ; SMTO_ABORTIFHUNG，最多等待 5 秒
     DllCall("SendMessageTimeoutW", "Ptr", hwnd, "UInt", 0x4A, "Ptr", A_ScriptHwnd
         , "Ptr", cds.Ptr, "UInt", 0x2, "UInt", 5000, "Ptr*", &result := 0)
     OnMessage(0x4A, ArkeReply, 0)
@@ -282,7 +231,7 @@ ArkeReply(wParam, lParam, msg, hwnd) {
 }
 ```
 
-Open a folder in Arke with two files selected:
+打开目录并选中其中两个文件的示例。
 
 ```ahk
 ArkeAsk(WinExist("ahk_class ArkeWindow")
@@ -291,21 +240,21 @@ ArkeAsk(WinExist("ahk_class ArkeWindow")
 
 ### PowerShell
 
-Write the JSON as it is, in Windows PowerShell 5.1 and PowerShell 7 alike. (5.1 drops the
-quotes inside an argument it passes to a program; Arke then reads the request from its raw
-command line, where it is intact.)
+Windows PowerShell 5.1 与 PowerShell 7 都可以直接写 JSON。旧版 PowerShell 向程序传递参数时可能丢失引号，Arke 会尝试读取原始命令行。以下命令假定 `arke.exe` 可以在当前终端中找到。
 
-The folders of every tab:
+读取各个标签页的目录时，可以省略选中项。
 
 ```powershell
-[Console]::OutputEncoding = [Text.Encoding]::UTF8   # non-ASCII paths
-$state = arke.exe --api '{"v":1,"cmd":"state"}' | ConvertFrom-Json
+[Console]::OutputEncoding = [Text.Encoding]::UTF8   # 让终端正确显示中文路径
+$state = arke.exe --api '{"v":1,"cmd":"state","selection":false}' | ConvertFrom-Json
 $state.windows.tabs.panes.location | Where-Object kind -eq 'folder' | Select-Object -ExpandProperty path
 ```
 
-Build requests with `ConvertTo-Json` to get paths escaped right:
+要在新标签中打开目录，可以先用 `ConvertTo-Json` 生成请求，自动处理路径转义。
 
 ```powershell
 $request = @{ v = 1; cmd = 'open'; path = 'D:\Work'; new_tab = $true } | ConvertTo-Json -Compress
 arke.exe --api $request
 ```
+
+[返回首页](../README.md) · [普通模式和管理员模式](admin-preview.md) · [更多开发说明](../CONTRIBUTING.md)

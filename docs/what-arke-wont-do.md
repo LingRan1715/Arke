@@ -1,71 +1,35 @@
-# What Arke won't do
+# 功能边界与替代方法
 
-Some requests come up again and again, and the answer to them is settled. Here is what Arke won't do,
-why, and what to use instead, so you don't have to open an issue and wait for the same reply. Issues
-that ask for these are closed with a link to the [short list](../README.md#what-arke-wont-do).
+本页根据 [Koimsurai 的原版设计说明](https://github.com/Koimsurai/Arke/blob/3f40e8d707e8379b17cb75acae7b71041bde3f3f/docs/what-arke-wont-do.md)整理。个人版在桌面菜单和管理员运行方式上做了调整。具体功能以[个人版更新记录](../CHANGELOG.zh-CN.md)为准。
 
-## Plugins or extensions that run inside Arke
+## 桌面接管到哪里为止
 
-Arke replaces a program you open hundreds of times a day. When code inside it misbehaves, freezes or
-crashes, it's Arke that feels broken, and you can't tell whose code it was. A plugin API would also
-have to stay compatible for years, and with one maintainer it would hold back every change to Arke's
-own code. That's why even the context-menu extensions Windows itself loads run in a separate process,
-never in Arke. A sandbox doesn't change this: a plugin's commands, panels and settings still live in
-Arke's menus, sidebar and file operations.
+Windows 继续负责桌面、任务栏和系统外壳。启用[桌面右键](desktop-menu.md)后，Arke 只处理桌面列表上的指定操作。其他应用的“打开”“另存为”对话框仍由各自的进程管理，Arke 不向这些进程注入代码。按住 `Shift` 再右键桌面即可临时使用系统菜单。
 
-**Instead:** other programs work with Arke from the outside, through the [integration
-API](integration.md) (read what Arke shows, search the whole computer, open a folder, run a command),
-the way launchers and scripts work with Everything. Planned additions: notifications when the folder
-or selection changes, and custom commands that run a program of your choice on the selected files from
-the context menu or toolbar. Around 1.0 there will also be a place that collects community tools built
-on it.
+## 哪些情况使用管理员权限
 
-## Putting code into other programs
+原版和个人版的普通安装都以普通权限为主。向受保护目录写入等操作可以单独请求 Windows 授权。个人版从 1.0.1 开始允许用户在安装时选择[管理员常驻](admin-preview.md)。这个选项默认关闭，仅对授权的账户生效。
 
-Arke doesn't inject code into other processes and doesn't override Windows' own components. So it
-won't replace the Open and Save dialogs of other apps: those dialogs run inside each app, and Windows
-has no supported way to swap them for another program. Every tool that does it registers its own DLL
-in place of the system one, and security software treats that as hijacking.
+管理员窗口打开的程序可能继承相同权限。此模式关闭外部命令接口，普通程序可以请求显示本地路径或定位文件。要处理网络位置，请从 Arke 窗口内打开。
 
-## Running as administrator on its own
+## 插件和其他程序
 
-Arke doesn't elevate itself: it runs with normal rights, and even when something starts it as
-administrator it starts again with normal rights. A program running as administrator, and every shell
-extension it loads, can change anything on your PC, and a file manager is open all day. When an
-operation needs administrator rights (pasting into Program Files, say), Arke asks Windows (UAC) for
-that operation only, and it runs outside Arke.
+在文件管理器内执行第三方插件会让插件的停顿或崩溃影响整个窗口，还需要长期维持菜单、侧边栏和设置接口。Arke 将第三方右键扩展的菜单处理放在独立进程中。若需要与启动器、脚本或其他程序协作，可在普通会话使用[集成接口](integration.md)，查询所选文件、搜索或打开目录。
 
-## Special support for a single program
+不同启动器和同步工具共用公开的接口及系统机制。原版曾讨论选择变化通知、自定义命令等方向，本文不把上游计划列为个人版已支持的功能。
 
-Arke has no code written for one particular app, launcher or sync client. Every tool gets the same
-integration API and the same Windows mechanisms, so one tool's update can't break Arke and every tool
-is treated the same.
+## 网络与网页
 
-## Network access you didn't ask for
+程序通过 GitHub 检查和下载更新，也会访问用户打开的共享目录、SFTP、WebDAV 等位置。可在设置中关闭自动更新。详见[网络访问](system-changes.md#网络访问)。
 
-Arke connects only to the places you add (network shares, SFTP, WebDAV) and to GitHub to check for
-updates, which you can turn off (see [network access](system-changes.md#network-access)). Downloads
-are checked against their signature. There's no telemetry, and anything that would send data to a
-third-party service is off until you turn it on.
+地址栏用于文件位置。预览不会像浏览器一样执行网页中的脚本，避免给每个文件窗口附带额外的浏览器引擎。
 
-## A web browser
+## 设置与性能
 
-No embedded browser: no web pages in the address bar, and no HTML previews that run the page. A
-browser engine would add a lot of size, memory and attack surface to every Arke window.
+布局编辑器和可自定义快捷键已覆盖一部分偏好。提出其他选项时，请说明具体任务、现有操作遇到的问题以及不同用法的差别。原作者的取舍见[上游界面设计讨论](https://github.com/Koimsurai/Arke/discussions/620)。
 
-## A setting for every preference
+目录切换、右键菜单和启动都是高频操作。可延后的工作尽量放到后台。对日常响应速度有影响的改动，应记录使用场景与[测量条件](benchmarks.md)。
 
-Settings are added when people's habits clearly split and there's no other way, not to turn every
-detail into an option. How I weigh interface and design suggestions is in
-[About UI and design suggestions](https://github.com/Koimsurai/Arke/discussions/620).
+## 参与开发
 
-## Anything that makes Arke slower
-
-Speed is the reason Arke exists. A feature that costs time on every folder, every right-click or every
-startup doesn't go in, even behind a setting. Work that can wait runs in the background.
-
-## Pull requests (for now)
-
-Arke doesn't take pull requests yet (see [CONTRIBUTING](../CONTRIBUTING.md)); I plan to open them
-around 1.0. Until then, an issue that describes the problem, or where in the code you found its cause,
-helps more.
+本分支按个人需求维护。反馈、源码结构、测试和发布说明见[参与指南](../CONTRIBUTING.md)。原作者的开发节奏和版本号与个人版分别管理。

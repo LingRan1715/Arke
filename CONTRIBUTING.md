@@ -1,143 +1,55 @@
-# Contributing
+# 问题反馈与开发指南
 
-Bug reports, ideas and feedback are very welcome as
-[issues](https://github.com/Koimsurai/Arke/issues). The notes below are for building Arke yourself
-or working on a fork.
+这是 [LingRan1715 维护的个人适配版](README.md)，基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。开发和发布使用 `lingran` 分支，`main` 用于对照上游。个人版的版本号、发布流程和反馈入口独立于原版。
 
-## Pull requests
+## 遇到问题时
 
-I'm not accepting pull requests right now; they are closed automatically. Arke is a one-person
-project, and I want to be able to stand behind every line in it: understand it, test it on my own
-machine, and keep the same standard everywhere. Reviewing outside code properly takes me longer
-than writing it, and it's hard to tell whether a contributor understands the code they're sending.
-I plan to open them around 1.0.
+先在 **设置 → 关于与更新** 查看版本、源码链接和更新渠道，确认使用的是哪个分支。个人版仓库当前未开启公开问题区。可以在 **反馈问题** 中生成本地报告，按下面的清单整理，等有合适的反馈渠道再分享。
 
-What helps most is an issue: a bug with the steps to reproduce it (Settings › About › Report a
-problem copies the version and the recent log for you), or an idea with what you are trying to do.
-If you have found the cause in the code, say where in the issue; that is often most of the fix.
+- **程序异常**　写清版本、系统、安装方式、管理员盾牌状态、复现步骤、实际结果和期望结果。涉及桌面菜单时，请区分桌面空白处、图标、文件夹窗口和任务栏。可参考[问题模板](.github/ISSUE_TEMPLATE/bug_report.yml)。
+- **功能建议**　描述希望完成的任务、现有操作的困难和能复现该场景的最小示例。可参考[建议模板](.github/ISSUE_TEMPLATE/feature_request.yml)和[功能边界](docs/what-arke-wont-do.md)。
+- **安全问题**　请走[安全说明](SECURITY.md)中的私密渠道。即使报告已经自动隐藏了部分名称，也请再次检查路径、服务器、账户、日志和截图。
 
-## Development
+独有改动请留在个人版范围内。确实能在原版复现的问题，再按[原作者的参与指南](https://github.com/Koimsurai/Arke/blob/main/CONTRIBUTING.md)处理。仓库继承的工作流可能自动关闭外部合并请求，请先核对接收方式。本文不代表原作者作出支持承诺。
 
-```bash
-cargo arke                     # run
-cargo nextest run --workspace  # tests (GPUI UI tests run headless)
-cargo lint                     # clippy with -D warnings
-cargo fmt --all
+## 本地开发
+
+完整工具链和个人版打包方法见[构建与更新](docs/lingran-release.md)。在运行开发程序前，先考虑是否需要隔离配置；普通运行可能复用当前用户的 Arke 数据或把请求交给已打开的窗口。桌面菜单的隔离方法见[构建与测试](docs/desktop-menu.md#构建与测试)。
+
+```powershell
+cargo arke                      # 启动开发版
+cargo nextest run --workspace   # 运行工作区测试，界面测试使用无窗口环境
+cargo lint                      # 用 Clippy 检查并把警告视为错误
+cargo fmt --all -- --check      # 检查格式，不写入文件
 ```
 
-Tests run with [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest --locked`).
-CI runs on pushes to `main` and on pull requests: fmt, [typos](https://github.com/crate-ci/typos)
-(spelling), [cargo-shear](https://github.com/Boshen/cargo-shear) (unused dependencies), clippy,
-tests and `cargo deny`. Run the same checks locally with `typos` and `cargo shear`
-(`cargo install typos-cli cargo-shear --locked`).
+测试使用 [cargo-nextest](https://nexte.st)。可按需安装 `cargo-nextest`、[typos](https://github.com/crate-ci/typos) 和 [cargo-shear](https://github.com/Boshen/cargo-shear)。当前 [CI 配置](.github/workflows/ci.yml)对 `main` 的推送、合并请求、定时及手动运行有各自的触发条件。单独推送 `lingran` 不代表已经在远端跑过测试。提交前根据改动运行格式、拼写、无用依赖、Clippy、测试和 `cargo deny` 检查。
 
-Lints are set once in the workspace `Cargo.toml` (`clippy::pedantic` on, with a short list of
-documented exceptions) and the rest of clippy's configuration in `clippy.toml` (std's locks are
-disallowed in favor of `parking_lot`). `todo!`, `dbg!`, `println!`, `mod.rs` files and unsafe
-blocks without a `// SAFETY:` comment or with more than one unsafe operation fail the build. A lint exception in code is `#[expect(..., reason = "...")]`,
-not `#[allow]`, so one the code no longer needs is reported. Comments explain why, not what.
+### 代码约定
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
-`feat(search): add size filter`, `fix(dnd): keep selection after drop`. Keep the subject under
-72 characters; use the body, if needed, for why. To check them locally, run
-`git config core.hooksPath .githooks` once.
+- 工作区 [Cargo.toml](Cargo.toml) 集中设置检查规则，项目还使用 [clippy.toml](clippy.toml)。优先使用 `parking_lot`。检查会拦截遗留的 `todo!`、`dbg!`、`println!`、`mod.rs` 以及缺少安全说明或包含多项操作的 `unsafe` 代码块。确有例外时用 `#[expect(..., reason = "...")]` 写明原因。注释解释选择依据。
+- 提交说明沿用[约定式提交](https://www.conventionalcommits.org/zh-hans/)，例如 `feat(search)`、`fix(dnd)` 或 `docs`，标题控制在 72 个字符内。项目提供 [.githooks](.githooks) 供本地检查。源代码、代码注释、日志和测试沿用项目现有命名及语言，仓库阅读文档使用中文。
+- 文件系统、系统外壳和网络调用放在后台。`render` 只做绘制，禁止系统调用和写文件，也不要为逐帧比较复制完整状态。
+- 依赖关系、公共函数和组件约束见[项目结构](docs/architecture.md)。跨平台调用放在 `crates/platform`，依赖应用状态的衔接代码放在 `crates/app/src/platform/`。平台层不依赖应用或 GPUI。用户数据路径统一由 `crates/platform/src/paths.rs` 解析。
+- 按钮、菜单、卡片、下拉框和对话框使用 `arke_ui::components`。需要新样式时给共享组件加变体。颜色、尺寸、动效、焦点和界面文案遵循[设计规范](docs/design.md)。
+- 界面文字位于 `crates/app/locales/*.yml`、`crates/core/locales/core.yml` 和 `crates/remote/locales/remote.yml`。新键要补齐已有语言，保留格式占位符。GPUI 的本地修改还要维护 `third_party/patches/`，按[补丁说明](third_party/README.md)导出并检查。
 
-Ground rules for the code:
+### 集成和测试边界
 
-- Nothing slow on the UI thread: file system, shell and network calls run on background
-  threads and report back.
-- The registry is only written by the opt-in "Open folders in Arke" setting, only under
-  `HKEY_CURRENT_USER\Software\Classes`, through `arke_core::folder_handler` (previous values
-  backed up and restored exactly when the setting is turned off). The one exception is Arke's
-  COM class for programs running as administrator, under `HKEY_LOCAL_MACHINE\Software\Classes`
-  (`arke_core::folder_handler::machine`), written and removed only by a short elevated run of the
-  exe the user approved (`--register-elevated`, `--unregister-elevated`). Tests use the in-memory
-  registry, never the real one. The optional index service is installed only when the user asks,
-  with administrator approval (the Service Control Manager then records it under
-  `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services`).
-- Third-party shell extensions are never loaded into the Arke process; the Windows context
-  menu is read in a separate `--shell-host` process.
-- UI text lives in `crates/app/locales/*.yml` (split by topic: settings, menus, operations,
-  browse, workspace, first_run, network), `crates/core/locales/core.yml` and
-  `crates/remote/locales/remote.yml`, every key in every language Arke ships.
-- Anything Arke leaves on the system outside its own folders (a shortcut, a Credential Manager
-  entry, the jump list, the search service) must also be undone by "Remove Arke from this PC"
-  (`crates/app/src/uninstall.rs`). Try `arke --uninstall` only on a copy of the exe with
-  `APPDATA` and `LOCALAPPDATA` pointing into `%TEMP%` and `ARKE_UNINSTALL_SANDBOX=1`, which leaves
-  out the service, saved passwords and the jump list; `--dry-run` only lists the steps.
-- "Report a problem" passes the log through `arke_core::scrub`, which hides the profile folder,
-  account, computer and server names. Still never log passwords or file contents.
-- Tests must not touch real user files; use `FakeFs` or a temp directory made with the `tempfile` crate (`tempfile::tempdir()`, deleted on drop, also when a test panics), not a name of your own under `%TEMP%`.
-- Files under `%APPDATA%\Arke` and `%LOCALAPPDATA%\Arke` (and their XDG counterparts) are located only through `crates/platform/src/paths.rs`.
-- Calls into the operating system go in `crates/platform` (arke-platform), one module per system
-  (`windows` so far). It never depends on arke-app or GPUI: what it needs of the app (settings,
-  translated words, the version) is passed in, and the text users see for its errors is the app's
-  (`crates/app/src/shell.rs`). Only the glue that needs the app stays in
-  `crates/app/src/platform/`.
-- `render` only draws: no system calls, no file writes, and no copy of the state built only to
-  compare it with the last frame's (compare a revision or the fields in place).
-- Buttons, switches, checkboxes, links, cards, menu rows, dropdown lists and dialogs come from
-  `arke_ui::components`, not a local copy in the module that needs one; a look they don't have
-  yet is added there as a variant ([docs/architecture.md](docs/architecture.md#components)).
-- Colors, sizes, type, motion, focus and copy follow the design rules in
-  [docs/design.md](docs/design.md).
-- How the crates depend on each other, the shared helpers to use instead of a new copy, and what
-  the source checks enforce: [docs/architecture.md](docs/architecture.md).
-- GPUI's code in `third_party/` changes only with a patch in `third_party/patches/`
-  (`cargo xtask gpui-patches export`, then `check`; see
-  [third_party/README.md](third_party/README.md)).
-- Code, comments, log messages and tests are in English.
+- 文件夹接管通过 `arke_core::folder_handler` 备份和恢复当前账户的 `HKEY_CURRENT_USER\Software\Classes`。管理员程序所需的 COM 登记在 `HKEY_LOCAL_MACHINE\Software\Classes`，由经用户同意的安装或修复流程处理。测试使用内存注册表。
+- 可选搜索服务需用户授权，系统服务管理器在 `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services` 下登记。桌面监听仅在用户开启时运行。管理员登录任务只针对当前账户和指定的受保护目录。修改这些功能时同时验证关闭、升级和卸载。
+- 和右键菜单相关的第三方扩展通过 `--shell-host` 独立处理。报告经过 `arke_core::scrub` 清理。不要记录密码、文件内容或其他敏感信息。
+- 测试使用 `FakeFs` 或 `tempfile::tempdir()` 提供的临时目录，不碰真实用户文件。要测试卸载，使用程序副本并把 `APPDATA` 和 `LOCALAPPDATA` 指向隔离的临时目录，设置 `ARKE_UNINSTALL_SANDBOX=1`。先用 `--uninstall --dry-run` 检查范围。隔离测试跳过搜索服务、保存的密码和跳转列表。
+- 凡是新增的系统改动都要考虑[卸载流程](crates/app/src/uninstall.rs)，包括应用目录外的快捷方式、凭据、跳转列表、搜索服务和计划任务。具体清单见[系统改动](docs/system-changes.md)。
 
-## Releases
+## 更新说明与发布
 
-Arke ships as a single executable. There are three channels:
+个人版使用[专用构建流程](docs/lingran-release.md)，当前发行 Windows x64。构建脚本为 [tools/build-lingran.ps1](tools/build-lingran.ps1)。发布前核对 [release.toml](release.toml)、项目版本、更新公钥、修改声明和对应源码。不要把本地配置、凭据或私钥放进仓库。
 
-| Channel | Version | When |
-| --- | --- | --- |
-| Nightly | `0.2.0-nightly.20261110` | by hand (Actions › nightly › Run workflow) |
-| RC | `0.2.0-rc.1` | before a stable release |
-| Stable | `0.2.0` | after the RC |
+原版工具还支持每日构建（`nightly`）、候选版（`rc`）和正式版（`stable`），并有 ARM64 和 Linux 的构建路径。这些属于上游工具能力。推送代码或打标签不会自动完成本个人版的签名和发布。
 
-The nightly workflow's daily schedule is off for now, so the releases page isn't flooded with
-prereleases; it still has a dry-run option that builds both exes without publishing.
+用户可见的变化可以用[变更条目](.changeset/README.md)记录。`cargo xtask status` 检查条目，`cargo xtask version` 会更新版本、生成三份日志并消耗待发布条目，执行前请分清上游条目和个人版条目。程序的“此版新功能”会按界面语言读取这些数据。
 
-Record user-visible changes as changesets:
+依赖变更后，按 [about.toml](about.toml) 和 [deny.toml](deny.toml) 的许可配置使用 [cargo-about](https://github.com/EmbarkStudios/cargo-about) 与 `cargo xtask licenses` 更新 [第三方许可证](THIRD_PARTY_LICENSES.md)。检查生成的差异后再提交。程序的“关于与更新”会使用这份许可文本。
 
-```bash
-cargo xtask change minor "Tabs can be reordered by dragging" --zh-TW "分頁可以拖曳排序" --zh-CN "标签页可以拖动排序"
-cargo xtask status
-```
-
-`patch` is a fix, `minor` a feature, `major` a breaking change. The files in `.changeset/` use
-the same format as changesets and knope, with the two translations added (see
-`.changeset/README.md`): Arke shows each version's notes in the user's language, from the three
-changelogs built into the exe.
-
-Stable release:
-
-```bash
-cargo xtask version            # consume changesets, bump Cargo.toml, update CHANGELOG.md
-cargo xtask licenses           # refresh THIRD_PARTY_LICENSES.md (git add it if it is new)
-git commit -am "chore(release): 0.2.0"
-git tag v0.2.0
-git push --follow-tags         # the release workflow tests, builds and publishes
-```
-
-The release workflow fails if the tag isn't the version xtask would publish (the `Cargo.toml`
-version for stable, the next version plus `-rc.N` for an RC). Tests and the build run with a
-read-only token; only the final job, which uploads what was built, can write to the repo.
-
-`cargo xtask build <nightly|rc|stable>` packages locally into `dist/` (`arke-<version>.exe` for
-x64 and `arke-<version>-arm64.exe`, each with a `.sha256` used by the updater, release notes and
-`THIRD_PARTY_LICENSES.md`). It first regenerates `THIRD_PARTY_LICENSES.md`, the full license texts
-of everything in the exe, with [cargo-about](https://github.com/EmbarkStudios/cargo-about)
-(`cargo install cargo-about --locked --features cli`; `about.toml` mirrors the `deny.toml`
-allowlist); the exe embeds it for Settings › About › Licenses. `cargo xtask licenses` does only
-that step; commit the file when dependencies change.
-ARM64 needs the MSVC ARM64 build tools; `--arch x64` builds only x64. `cargo xtask publish <channel>` uploads to the repo in
-`release.toml` and needs `GITHUB_TOKEN`; with `--prebuilt` it uploads what is already in `dist/`
-instead of building. Each published file has a `.sha256` and a minisign `.minisig` (signed with
-`MINISIGN_SECRET_KEY`; the public key is in `crates/app/src/update_sig.rs`), and a stable release's
-copies under names without the version (`arke.exe`, `arke-arm64.exe`, `arke-setup.exe`,
-`arke-arm64-setup.exe`, the README's download links) have their own `.sha256` and `.minisig`, so a
-download through those links can be verified too (`minisign -Vm arke.exe -P <public key>`).
+[返回首页](README.md) · [程序接口](docs/integration.md) · [Windows 构建与验证](docs/lingran-release.md) · [Linux 打包参考](packaging/linux/README.md)

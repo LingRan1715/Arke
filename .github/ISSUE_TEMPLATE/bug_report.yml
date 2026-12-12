@@ -1,61 +1,63 @@
-name: Bug report
-description: Something in Arke doesn't work as it should.
+name: 程序问题
+description: 报告 Arke 个人适配版中出现的异常。
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        The quickest way to report a bug is from Arke itself: **Settings › About › Report a problem › Open an issue on GitHub**. It opens this form with your version, system, settings and recent log already filled in, with your account, computer, server and file names taken out. Fill it in yourself if Arke won't start.
+        请先确认“设置 → 关于与更新”中的源码链接指向 LingRan1715/Arke。每次只报告一个问题。涉及管理员权限、桌面菜单或打开文件所在位置时，请注明集成开关和窗口盾牌状态。
 
-        **One problem per issue.** Unrelated problems go in separate issues, so each one can be fixed and closed on its own.
+        可以从“设置 → 关于与更新 → 反馈问题”生成报告。公开提交前，请检查并移除私人路径、服务器地址、账户和敏感文件名。安全漏洞请先阅读[安全说明](https://github.com/LingRan1715/Arke/blob/lingran/SECURITY.md)。
   - type: textarea
     id: what-happened
     attributes:
-      label: What happened?
+      label: 发生了什么？
+      description: 请描述实际结果。如有错误提示，请附不含个人信息的原文。
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
+      label: 如何复现？
       placeholder: |
-        1. Open a folder with ...
-        2. Press ...
-        3. ...
+        1. 在“设置 → 集成”启用桌面右键菜单。
+        2. 在桌面空白处点击鼠标右键。
+        3. 将指针移到“更多选项”。
   - type: textarea
     id: expected
     attributes:
-      label: What did you expect?
+      label: 你希望看到什么结果？
   - type: input
     id: version
     attributes:
-      label: Arke version
-      description: Shown in Settings › About.
-      placeholder: "0.1.0"
+      label: Arke 版本
+      description: 可在“设置 → 关于与更新”中查看。开发版请补充提交号。
+      placeholder: "1.0.1"
     validations:
       required: true
   - type: dropdown
     id: platform
     attributes:
-      label: Platform
+      label: 平台
+      description: 个人版目前发布 Windows x64。其他构建请说明来源。
       options:
         - Windows
         - Linux
     validations:
       required: true
-  # The id stays `windows`: Arke's "Report a problem" fills this field in by that name.
+  # 应用按 windows 这个字段标识自动填入系统信息。
   - type: input
     id: windows
     attributes:
-      label: System version
-      description: On Windows, run `winver` to see it. On Linux, the distribution, kernel and desktop.
-      placeholder: "Windows 11 24H2 (26100.2033), or Ubuntu 24.04, kernel 6.8, GNOME on Wayland"
+      label: 系统版本
+      description: 在 Windows 中运行 `winver` 可查看版本。使用 Linux 自行构建时，请填写发行版、内核和桌面环境。
+      placeholder: "例如 Windows 11 24H2（26100.2033）"
     validations:
       required: true
   - type: dropdown
     id: arch
     attributes:
-      label: Build
+      label: 程序架构
       options:
         - x64
         - ARM64
@@ -64,13 +66,13 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Log
-      description: Filled in when you report from Arke (Settings › About › Report a problem), with names taken out. Otherwise the last lines of `%LOCALAPPDATA%\Arke\arke.log` (Windows) or `~/.local/state/arke/arke.log` (Linux); check them for names you'd rather not share.
+      label: 相关日志
+      description: 只粘贴问题发生前后的必要片段。Windows 日志在 `%LOCALAPPDATA%\Arke\arke.log`，Linux 日志在 `~/.local/state/arke/arke.log`。请先检查并删除敏感内容。
       render: text
   - type: checkboxes
     id: searched
     attributes:
-      label: Before you submit
+      label: 提交前确认
       options:
-        - label: I searched the existing issues and this one isn't there yet.
+        - label: 我已经检索过现有问题，没有找到相同报告。
           required: true
