@@ -348,6 +348,15 @@ impl Explorer {
         menu.extended = extended;
         // A server's "New" has Arke's own rows only, and keeps them.
         menu.new_list = new_list.filter(|_| !on_server);
+        self.with_more_options(menu, cx)
+    }
+
+    /// Tabs and the desktop share the row, loading policy, pins and inline expansion.
+    pub(super) fn with_more_options(
+        &self,
+        mut menu: ContextMenu,
+        cx: &mut Context<Self>,
+    ) -> ContextMenu {
         menu.shell_slot = menu
             .entries
             .iter()
@@ -1246,7 +1255,7 @@ fn add_cloud_items(entries: &mut Vec<MenuEntry>, kept: bool) {
     entries.splice(at..at, [keep, free, MenuEntry::Separator]);
 }
 
-fn more_options() -> MenuEntry {
+pub(super) fn more_options() -> MenuEntry {
     let label = t!("menu.more_options");
     let access = own_access("more", &label, None);
     MenuEntry::Submenu {

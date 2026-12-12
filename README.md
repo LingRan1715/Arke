@@ -2,8 +2,8 @@
 
 <h1 align="center">Arke</h1>
 
-> **Unofficial Windows desktop menu experiment** · [How to build, try and exit](docs/desktop-menu.md)
-> This branch adds desktop right-click menus in Simplified Chinese. The downloads below are upstream builds and do not include this experiment.
+> **Unofficial Windows build with desktop context menus** · [Setup and build instructions](docs/desktop-menu.md)
+> Enable the desktop menu in Settings → Integration. It runs inside Arke and shares the file manager’s More options submenu. The downloads below are upstream builds without this change.
 
 <p align="center"><b>A file explorer for Windows that never freezes.</b><br>
 GPU-rendered, written in Rust, one small exe.</p>

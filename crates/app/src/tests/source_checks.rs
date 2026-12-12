@@ -921,6 +921,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "COM server start time; never drawn",
     ),
     (
+        "platform/windows/desktop.rs DOWN",
+        "pending right press on the desktop hook thread, used to recognize a drag",
+    ),
+    (
+        "platform/windows/desktop.rs QUEUE",
+        "the desktop hook thread's click sender, never drawn",
+    ),
+    (
         "platform/windows/remote_clip.rs FORMATS",
         "clipboard format ids, registered once",
     ),

@@ -1201,6 +1201,16 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(win_e_opens_arke)),
     Row::new(
+        (P::Integration, G::WindowsShell, 25),
+        "desktop-menu",
+        "settings.desktop_menu",
+        startup::desktop_menu,
+    )
+    .words(&["desktop", "context menu", "right click"])
+    .windows()
+    .when(|_| cfg!(windows))
+    .holds(on_off!(desktop_menu)),
+    Row::new(
         (P::Integration, G::WindowsShell, 30),
         "start-menu",
         startup::START_MENU_TITLE,
@@ -1571,14 +1581,15 @@ mod tests {
         );
     }
 
-    /// "Reset all" leaves what changes Windows (opening folders in Arke, Win+E, the Start menu,
-    /// starting at sign-in, running in the background); "Reset this page" on their page doesn't.
+    /// "Reset all" keeps the Windows integration choices, including the desktop menu.
+    /// "Reset this page" can still reset those choices directly.
     #[test]
     fn reset_all_leaves_windows_integration() {
         let defaults = Settings::default();
         let s = Settings {
             open_folders_in_arke: !defaults.open_folders_in_arke,
             win_e_opens_arke: !defaults.win_e_opens_arke,
+            desktop_menu: !defaults.desktop_menu,
             start_menu: !defaults.start_menu,
             autostart: !defaults.autostart,
             keep_running: !defaults.keep_running,
@@ -1589,7 +1600,7 @@ mod tests {
         assert_eq!(keys(changed(&s, None)), ["show-hidden"]);
         assert_eq!(
             keys(changed(&s, Some(PageId::Integration))),
-            ["takeover", "win-e", "start-menu"]
+            ["takeover", "win-e", "desktop-menu", "start-menu"]
         );
     }
 

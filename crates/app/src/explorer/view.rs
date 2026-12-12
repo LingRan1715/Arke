@@ -268,14 +268,15 @@ impl Explorer {
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::a11y::sync(window);
         #[cfg(windows)]
-        if crate::desktop::active() {
+        if self.desktop_root.is_some() {
             return div()
                 .id("desktop-menu-owner")
+                .size_full()
                 .children(self.render_context_menu(cx));
         }
         crate::redraw::drawing(cx.entity_id());
-        crate::a11y::sync(window);
         #[cfg(test)]
         {
             self.renders += 1;

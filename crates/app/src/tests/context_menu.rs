@@ -2,6 +2,76 @@
 
 use super::*;
 
+/// Desktop popups have no navigated tab. Verify the folder passed for empty space,
+/// the selected item's real path and the session used by a command in the flyout.
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_more_options_uses_desktop_and_selected_file(cx: &mut TestAppContext) {
+    use crate::platform::desktop::Selection;
+    arke_core::fs::mark_ui_thread();
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        crate::text_input::bind_keys(cx);
+        crate::explorer::bind_keys(cx);
+        crate::workspace::bind_keys(cx);
+    });
+    let shell = Arc::new(FakeShell::default());
+    let services = Services {
+        fs: FakeFs::new(),
+        shell: Arc::<FakeShell>::clone(&shell),
+        remotes: crate::remote_shell::test_remotes(),
+    };
+    let desktop = PathBuf::from(r"D:\Redirected\Desktop");
+    let root = desktop.clone();
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| Explorer::new_desktop(services, root, window, cx));
+    let open = |cx: &mut VisualTestContext, targets| {
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.desktop_menu(
+                    (320, 200),
+                    Selection {
+                        targets,
+                        virtual_items: false,
+                        size: 48,
+                    },
+                    window,
+                    cx,
+                );
+            });
+        });
+        wait_until(cx, &view, "desktop shell menu", |v| {
+            v.context_menu
+                .open
+                .as_ref()
+                .is_some_and(|m| m.shell_state().1.is_some())
+        });
+        super::popup_menus::highlight_row(cx, &t!("menu.more_options"));
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        view.update(cx, |v, _| {
+            let menu = v.context_menu.open.as_ref().unwrap();
+            assert_eq!(menu.depth(), 1);
+            assert!(menu.labels_at(1).iter().any(|s| s == "Compress with 7-Zip"));
+            menu.shell_state().1.unwrap()
+        })
+    };
+    let first = open(cx, Vec::new());
+    assert_eq!(*shell.background_menus.lock(), [vec![desktop]]);
+    cx.simulate_keystrokes("escape");
+    assert!(menu_labels(&view, cx).is_some());
+    let file = PathBuf::from(r"C:\Users\Public\Desktop\file.txt");
+    let second = open(cx, vec![(file.clone(), false)]);
+    assert_eq!(*shell.system_menus.lock(), [vec![file]]);
+    assert!(shell.shell_released.lock().contains(&first));
+    super::popup_menus::highlight_row(cx, "Compress with 7-Zip");
+    cx.simulate_keystrokes("enter");
+    wait_shell("desktop extension command", || {
+        !shell.shell_invoked.lock().is_empty()
+    });
+    assert_eq!(*shell.shell_invoked.lock(), [(second, 1)]);
+}
+
 /// Background menu: "New text document" picks a unique name (number before the extension) and
 /// starts renaming. "Show more options" reads this folder's background menu.
 #[gpui::test]

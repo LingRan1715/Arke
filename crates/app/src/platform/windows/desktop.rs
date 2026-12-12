@@ -2,26 +2,19 @@
 //! control, stationary releases use the desktop's accessibility and shell view interfaces.
 use crate::shell::WindowRef;
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     path::PathBuf,
-    sync::{
-        OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
     time::{Duration, Instant},
 };
 use windows::Win32::{
-    Foundation::{
-        ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0,
-        WPARAM,
-    },
+    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
     Storage::EnhancedStorage::{
         PKEY_DateModified, PKEY_ItemNameDisplay, PKEY_ItemTypeText, PKEY_Size,
     },
     System::{
         Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IServiceProvider},
         LibraryLoader::GetModuleHandleW,
-        Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+        Threading::GetCurrentThreadId,
         Variant::VARIANT,
     },
     UI::{
@@ -31,7 +24,16 @@ use windows::Win32::{
             SID_STopLevelBrowser, SIGDN_FILESYSPATH, SORT_ASCENDING, SORTCOLUMN, SVGIO_SELECTION,
             SVSI_EDIT, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellExecuteW, ShellWindows,
         },
-        WindowsAndMessaging::*,
+        WindowsAndMessaging::{
+            CallNextHookEx, DispatchMessageW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetMessageW,
+            GetParent, GetShellWindow, GetWindowLongW, GetWindowThreadProcessId,
+            MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MSG, MSLLHOOKSTRUCT, MessageBoxW,
+            OBJID_CLIENT, PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW,
+            SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
+            SetWindowLongW, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL,
+            WM_CONTEXTMENU, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_APPWINDOW,
+            WS_EX_TOOLWINDOW, WindowFromPoint,
+        },
     },
 };
 use windows::core::{Interface, PCWSTR, Result, w};
@@ -47,33 +49,10 @@ pub(crate) fn info(msg: &str) {
         MessageBoxW(
             None,
             PCWSTR(s.as_ptr()),
-            w!("Arke · 桌面菜单"),
+            w!("Arke"),
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
         );
     }
-}
-
-pub(crate) fn start_or_stop(stop_only: bool) -> Result<Option<isize>> {
-    // SAFETY: per-session event, no persistent state. The process holds its handle until exit.
-    let event = unsafe {
-        CreateEventW(
-            None,
-            true,
-            false,
-            w!("Local\\Arke.DesktopMenu.Trial.3f40e8d"),
-        )
-    }?;
-    // SAFETY: immediately follows CreateEventW.
-    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        // SAFETY: the event is live for the whole process.
-        unsafe { SetEvent(event) }?;
-        return Ok(None);
-    }
-    Ok((!stop_only).then_some(event.0 as isize))
-}
-pub(crate) fn stopping(event: isize) -> bool {
-    // SAFETY: the process holds the handle for its lifetime.
-    (unsafe { WaitForSingleObject(HANDLE(event as *mut _), 0) }) == WAIT_OBJECT_0
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -82,11 +61,11 @@ pub(crate) struct Click {
     list: isize,
     pub when: Instant,
 }
-static QUEUE: OnceLock<flume::Sender<Click>> = OnceLock::new();
-static READY: AtomicBool = AtomicBool::new(false);
-thread_local! {static DOWN:Cell<Option<Click>>=const {Cell::new(None)};}
-pub(crate) fn ready() {
-    READY.store(true, Ordering::Release);
+// Windows delivers low-level callbacks to the installing thread. Each time the
+// setting is turned on it gets a fresh queue, independent of any earlier listener.
+thread_local! {
+    static QUEUE: OnceCell<flume::Sender<Click>> = const { OnceCell::new() };
+    static DOWN: Cell<Option<Click>> = const { Cell::new(None) };
 }
 
 fn desktop_list(p: POINT) -> Option<isize> {
@@ -120,6 +99,13 @@ fn modified() -> bool {
         (unsafe { GetAsyncKeyState(i32::from(v.0)) }) < 0
     })
 }
+/// Both WM_CONTEXTMENU and WM_RBUTTONDOWN pack two signed screen coordinates.
+fn packed_point(x: i32, y: i32) -> LPARAM {
+    let [x0, x1, ..] = x.to_le_bytes();
+    let [y0, y1, ..] = y.to_le_bytes();
+    LPARAM(i32::from_le_bytes([x0, x1, y0, y1]) as isize)
+}
+
 fn stationary(start: (i32, i32), end: (i32, i32)) -> bool {
     start.0.abs_diff(end.0) < 4 && start.1.abs_diff(end.1) < 4
 }
@@ -133,7 +119,7 @@ fn begin_drag(c: Click) {
     };
     // SAFETY: give the original press back to the same desktop control on a right drag.
     if desktop_list(p) == Some(c.list) && unsafe { ScreenToClient(hwnd, &raw mut p) }.as_bool() {
-        let pos = LPARAM(((p.x as u32 & 0xffff) | ((p.y as u32) << 16)) as i32 as isize);
+        let pos = packed_point(p.x, p.y);
         // SAFETY: WM_RBUTTONDOWN has two integers, never cross-process pointers.
         let _ = unsafe {
             PostMessageW(
@@ -158,8 +144,10 @@ fn handle(msg: u32, p: POINT) -> bool {
     }
     if msg == WM_RBUTTONDOWN {
         DOWN.set(None);
-        if READY.load(Ordering::Acquire)
-            && !modified()
+        if QUEUE.with(|q| {
+            q.get()
+                .is_some_and(|tx| !tx.is_disconnected() && !tx.is_full())
+        }) && !modified()
             && let Some(list) = desktop_list(p)
         {
             DOWN.set(Some(Click {
@@ -185,11 +173,7 @@ fn handle(msg: u32, p: POINT) -> bool {
         when: Instant::now(),
         ..down
     };
-    if READY.swap(false, Ordering::AcqRel) && QUEUE.get().is_some_and(|q| q.try_send(click).is_ok())
-    {
-        return true;
-    }
-    false
+    QUEUE.with(|q| q.get().is_some_and(|tx| tx.try_send(click).is_ok()))
 }
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == 0 && matches!(w.0 as u32, WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MOUSEMOVE) {
@@ -202,14 +186,29 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: forward every unhandled event unchanged.
     unsafe { CallNextHookEx(None, code, w, l) }
 }
-pub(crate) fn install(sender: flume::Sender<Click>) -> bool {
-    if QUEUE.set(sender).is_err() {
-        return false;
+/// Held by the resident task only while the desktop menu is enabled.
+pub(crate) struct Hook(u32);
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        // SAFETY: the thread made its message queue before handing us its id.
+        let _ = unsafe { PostThreadMessageW(self.0, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
+}
+
+pub(crate) fn install(sender: flume::Sender<Click>) -> Option<Hook> {
     let (tx, rx) = flume::bounded(1);
-    let started = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("desktop-right-click".into())
         .spawn(move || {
+            QUEUE.with(|q| {
+                let _ = q.set(sender);
+            });
+            let mut msg = MSG::default();
+            // SAFETY: create this thread's message queue before it can be asked to stop.
+            unsafe {
+                let _ = PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE);
+            }
             // SAFETY: a low-level hook runs on this thread, never in the target application.
             let module = unsafe { GetModuleHandleW(None) }.ok();
             // SAFETY: callback code remains live while this thread pumps messages.
@@ -218,33 +217,35 @@ pub(crate) fn install(sender: flume::Sender<Click>) -> bool {
             else {
                 return;
             };
-            let _ = tx.send(());
-            let mut msg = MSG::default();
-            // SAFETY: GetMessageW writes to a stack MSG. No windows are created on this thread.
-            while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
-                // SAFETY: the message came from GetMessageW.
-                unsafe { DispatchMessageW(&raw const msg) };
+            // SAFETY: this is the thread that owns the hook.
+            if tx.send(Hook(unsafe { GetCurrentThreadId() })).is_ok() {
+                // SAFETY: GetMessageW writes to a stack MSG. No windows are created on this thread.
+                while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+                    // SAFETY: the message came from GetMessageW.
+                    unsafe { DispatchMessageW(&raw const msg) };
+                }
             }
             // SAFETY: our own live hook.
             let _ = unsafe { UnhookWindowsHookEx(h) };
-        });
-    started.is_ok() && rx.recv_timeout(Duration::from_secs(2)).is_ok()
+        })
+        .ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok()
 }
 
-pub(crate) fn show_owner(owner: WindowRef) {
+pub(crate) fn show_owner(owner: WindowRef) -> bool {
     let hwnd = HWND(owner.raw() as *mut _);
     // SAFETY: the menu's own invisible focus owner, never the Explorer window.
-    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) };
     // SAFETY: use tool window semantics to exclude this owner from Alt+Tab and the taskbar.
     unsafe {
-        SetWindowLongPtrW(
+        SetWindowLongW(
             hwnd,
             GWL_EXSTYLE,
-            (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize),
+            (style | WS_EX_TOOLWINDOW.0.cast_signed()) & !WS_EX_APPWINDOW.0.cast_signed(),
         )
     };
     // SAFETY: offscreen focus owner. Arke places each visible popup at its own screen anchor.
-    let _ = unsafe {
+    let placed = unsafe {
         SetWindowPos(
             hwnd,
             None,
@@ -255,7 +256,7 @@ pub(crate) fn show_owner(owner: WindowRef) {
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
         )
     };
-    super::bring_to_front(owner, None);
+    placed.is_ok() && super::raise(owner.raw(), None)
 }
 pub(crate) fn native(at: (i32, i32)) {
     let Some(id) = desktop_list(POINT { x: at.0, y: at.1 }) else {
@@ -266,7 +267,7 @@ pub(crate) fn native(at: (i32, i32)) {
     let root = unsafe { GetAncestor(list, GA_ROOT) };
     // SAFETY: bringing the user's desktop forward after they request the original menu.
     let _ = unsafe { SetForegroundWindow(root) };
-    let point = LPARAM(((at.0 as u32 & 0xffff) | ((at.1 as u32) << 16)) as i32 as isize);
+    let point = packed_point(at.0, at.1);
     // SAFETY: WM_CONTEXTMENU takes the source window and packed screen coordinates, no pointers.
     let _ = unsafe { PostMessageW(Some(list), WM_CONTEXTMENU, WPARAM(id as usize), point) };
 }
@@ -361,10 +362,6 @@ pub(crate) fn select_at(click: Click) -> Result<Selection> {
     Ok(sel)
 }
 
-pub(crate) fn hide_owner(owner: WindowRef) {
-    // SAFETY: hide only this process's offscreen helper, letting Windows restore the previous focus.
-    let _ = unsafe { ShowWindowAsync(HWND(owner.raw() as *mut _), SW_HIDE) };
-}
 pub(crate) fn selection() -> Result<Selection> {
     let folder: IFolderView2 = view()?.cast()?;
     // SAFETY: read the desktop's actual selection, including public and redirected desktop items.
@@ -392,29 +389,26 @@ pub(crate) fn selection() -> Result<Selection> {
         // SAFETY: i is in bounds.
         let item = unsafe { items.GetItemAt(i) }?;
         // SAFETY: the returned string is owned by this call, freed below.
-        let name = match unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) } {
-            Ok(name) => name,
-            Err(_) => {
-                current.targets.clear();
-                current.virtual_items = true;
-                if n != 1 {
-                    break;
-                }
-                // SAFETY: a namespace item (e.g. Recycle Bin) is identified by its parsing name.
-                let name = unsafe {
-                    item.GetDisplayName(windows::Win32::UI::Shell::SIGDN_DESKTOPABSOLUTEPARSING)
-                }?;
-                // SAFETY: the shell owns the NUL-terminated allocation until we release it below.
-                let key = unsafe { name.to_string() };
-                // SAFETY: free the returned buffer exactly once.
-                unsafe { CoTaskMemFree(Some(name.0.cast())) };
-                if let Ok(key) = key
-                    && key.starts_with("::{")
-                {
-                    current.targets.push((key.into(), false));
-                }
+        let Ok(name) = (unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }) else {
+            current.targets.clear();
+            current.virtual_items = true;
+            if n != 1 {
                 break;
             }
+            // SAFETY: a namespace item (e.g. Recycle Bin) is identified by its parsing name.
+            let name = unsafe {
+                item.GetDisplayName(windows::Win32::UI::Shell::SIGDN_DESKTOPABSOLUTEPARSING)
+            }?;
+            // SAFETY: the shell owns the NUL-terminated allocation until we release it below.
+            let key = unsafe { name.to_string() };
+            // SAFETY: free the returned buffer exactly once.
+            unsafe { CoTaskMemFree(Some(name.0.cast())) };
+            if let Ok(key) = key
+                && key.starts_with("::{")
+            {
+                current.targets.push((key.into(), false));
+            }
+            break;
         };
         // SAFETY: NUL-terminated name from the Shell.
         let path = unsafe { name.to_string() }.map(PathBuf::from);
@@ -540,5 +534,7 @@ mod tests {
         assert!(!super::stationary((0, 0), (4, 0)));
         assert!(!super::stationary((0, 0), (0, -4)));
         assert!(!super::stationary((i32::MAX, 0), (i32::MIN, 0)));
+        assert_eq!(super::packed_point(-10, -1).0, -10);
+        assert_eq!(super::packed_point(-1, 2).0, 0x2ffff);
     }
 }

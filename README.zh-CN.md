@@ -2,8 +2,8 @@
 
 <h1 align="center">Arke</h1>
 
-> **非官方试用分支 · Windows 桌面右键菜单**　[编译、试用与退出](docs/desktop-menu.md)
-> 本分支复用 Arke 的菜单，在桌面空白处和图标上响应右键。下方下载链接指向原版，不含本分支功能。
+> **非官方 Windows 整合版 · 桌面右键菜单**　[启用方式、编译与测试](docs/desktop-menu.md)
+> 在“设置 → 集成”开启桌面右键菜单，直接使用 Arke 的“更多选项”子菜单。下方下载链接指向原版，不含本分支功能。
 
 <p align="center"><b>永远不卡的 Windows 文件管理器。</b><br>
 GPU 渲染，用 Rust 写成，只有一个小小的 exe。</p>

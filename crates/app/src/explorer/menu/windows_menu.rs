@@ -844,6 +844,11 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
             MenuEntry::Actions(items) => items.iter().map(|i| i.command).collect(),
             _ => Vec::new(),
         })
+        .map(|command| {
+            #[cfg(windows)]
+            let command = super::desktop::equivalent(command);
+            command
+        })
         .flat_map(|command| match command {
             C::Open => &["open", "explore"][..],
             C::OpenInNewTab => &["opennewtab"][..],

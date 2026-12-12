@@ -74,6 +74,7 @@ pub(super) fn keep_running(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
             // Taking over Explorer only works while Arke stays in the background.
             if !st.keep_running {
                 st.open_folders_in_arke = false;
+                st.desktop_menu = false;
             }
         }),
     )
@@ -178,6 +179,21 @@ pub(super) fn win_e(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
             },
         ),
     ))
+}
+
+/// Separate from opening folders or handling Win+E. No shell registration is needed.
+pub(super) fn desktop_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::ViewGrid,
+        t!("settings.desktop_menu"),
+        Some(t!("settings.desktop_menu_desc")),
+        switch("desktop-menu", p.s.desktop_menu && p.s.keep_running, |st| {
+            st.desktop_menu = !(st.desktop_menu && st.keep_running);
+            if st.desktop_menu {
+                st.keep_running = true;
+            }
+        }),
+    )
 }
 
 /// The Start menu shortcut; not shown for an installed copy, whose installer made one.

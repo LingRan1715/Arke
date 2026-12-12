@@ -8,5 +8,6 @@ See LICENSE for the full text.
 If you distribute a modified version, keep this notice and state that you changed it, as section 5
 of the license requires.
 
-Modified by LingRan1715 on 2026-12-12. This unofficial Windows build adds an optional
-desktop context menu mode. See docs/desktop-menu.md for the changes and limitations.
+Modified by LingRan1715 on 2026-12-12 and 2026-12-13. This unofficial Windows build
+integrates optional desktop context menus and the More options submenu into Arke.
+See docs/desktop-menu.md for setup, changes and limitations.

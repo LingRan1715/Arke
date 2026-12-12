@@ -991,6 +991,9 @@ pub(crate) struct Explorer {
     /// The context menu: open, made on a right press and waiting for the release, or fading
     /// out (`menu.rs` keeps it).
     pub(crate) context_menu: menu::Menus,
+    /// Only the transient owner of a desktop popup has this. Tabs are independent.
+    #[cfg(windows)]
+    desktop_root: Option<PathBuf>,
     /// This tab's archive jobs and its place in the archive queue (`menu/archive.rs` keeps them).
     pub(crate) archives: menu::Archives,
     /// What file operations wait to see in the listing (`ops.rs` keeps it).
@@ -1224,13 +1227,44 @@ pub(crate) use crate::platform::spawn_thread;
 pub(crate) const HISTORY_MENU_MAX: usize = 15;
 
 impl Explorer {
+    pub(crate) fn new(
+        services: Services,
+        start_path: PathBuf,
+        bench: Option<Bench>,
+        started_at: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::new_view(services, bench, started_at, window, cx);
+        let shell = Arc::clone(&this.services.shell);
+        let tx = this.events_tx.clone();
+        spawn_thread("places", move || {
+            let _ = tx.send(AppEvent::Places(shell.load_places()));
+        });
+        this.navigate(start_path, NavKind::New, cx);
+        this
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn new_desktop(
+        services: Services,
+        root: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::new_view(services, None, Instant::now(), window, cx);
+        this.desktop_root = Some(root);
+        // Shell commands outlive this transient window. Use the shell host's own owner.
+        this.owner = None;
+        this
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "Many fields, each needing an initial value; splitting this up would read worse"
     )]
-    pub(crate) fn new(
+    fn new_view(
         services: Services,
-        start_path: PathBuf,
         bench: Option<Bench>,
         started_at: Instant,
         window: &mut Window,
@@ -1293,7 +1327,7 @@ impl Explorer {
             (s.default_sort(), s.default_view, s.default_icon_size)
         };
 
-        let mut this = Self {
+        Self {
             services,
             events_tx,
             dir_service,
@@ -1361,6 +1395,8 @@ impl Explorer {
             renaming: None,
             rename_in_flight: None,
             context_menu: menu::Menus::default(),
+            #[cfg(windows)]
+            desktop_root: None,
             archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
             vanished_selection: None,
@@ -1411,13 +1447,7 @@ impl Explorer {
             delta_merge: None,
             _event_loop: event_loop,
             _subscriptions: subscriptions,
-        };
-        #[cfg(windows)]
-        if crate::desktop::active() {
-            return this;
         }
-        this.navigate(start_path, NavKind::New, cx);
-        this
     }
 
     /// Starts background services and the foreground task that receives their results.
@@ -1458,14 +1488,6 @@ impl Explorer {
                 }
             }
         });
-
-        {
-            let shell = Arc::clone(&services.shell);
-            let tx = events_tx.clone();
-            spawn_thread("places", move || {
-                let _ = tx.send(AppEvent::Places(shell.load_places()));
-            });
-        }
 
         (events_tx, dir_service, search, event_loop)
     }

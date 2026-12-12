@@ -1,45 +1,46 @@
 # Arke 桌面右键菜单
 
-LingRan1715 于 2026-12-12 修改，基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。这是非官方 Windows 试用分支，沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
+[LingRan1715/Arke 的 desktop-context-menu 分支](https://github.com/LingRan1715/Arke/tree/desktop-context-menu)基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
 
-## 如何试用
+## 启用和关闭
 
-先让原版 Arke 在后台运行，再启动从本分支编译的 `ArkeDesktopMenu.exe`。它在独立进程中使用 Arke 的菜单绘制、图标、子菜单和键盘导航。原版依然负责浏览文件。两个进程可以一起退出，桌面菜单也可以单独关闭。
+1. 如果此前启用了独立试用版，先退出旧的 `ArkeDesktopMenu.exe`，再通过托盘退出原版 Arke。已有的常驻进程会接收新启动的窗口请求。
+2. 启动本分支构建的 `arke.exe`，打开 **设置 → 集成 → 在桌面使用 Arke 右键菜单**。新选项默认关闭，打开时会同时启用后台运行。文件夹接管和 Win+E 可以分别设置。
+3. 右键桌面空白处或图标，悬停或点击 **更多选项**。与 Arke 文件夹窗口一样，子菜单按当前选择加载系统和第三方命令。若在右键菜单设置中启用直接展开，这些命令会列在主菜单里。
 
 | 操作 | 结果 |
 | --- | --- |
 | 右键桌面空白处 | 新建、查看、排序、刷新、显示设置、个性化等 |
-| 右键桌面文件或文件夹 | 显示适用于当前选择的命令。“在 Arke 中显示”会请求原版打开所在目录并选中项目 |
-| 选择“更多选项” | 调出 Windows 菜单，可使用系统和第三方扩展命令 |
-| 按住 Shift 再右键 | 直接使用 Windows 菜单 |
-| 右键任务栏或其他窗口 | 继续由原程序处理 |
-| 按 Esc | 收起当前层菜单 |
-| 右键桌面空白处，选择“退出 Arke 桌面菜单” | 关闭本次接管，恢复 Windows 桌面右键 |
+| 右键文件或文件夹 | 显示适用于当前选择的命令。可在 Arke 中显示文件或打开文件夹 |
+| 按 Esc | 收起当前一层，继续按可关闭主菜单 |
+| 按住 Shift 再右键 | 临时打开 Windows 菜单 |
+| 右键任务栏或其他应用 | 由原程序处理 |
+| 在集成页关闭桌面菜单 | 立即恢复 Windows 桌面右键，Arke 继续运行 |
 
-再次双击同名程序也可以关闭它。原版 Arke 的后台进程结束后，桌面菜单会自动退出。本模式不注册开机启动，不替换系统组件，不修改原有文件夹接管设置。重启电脑后需要重新启动。
+通过托盘退出 Arke 后桌面也会恢复 Windows 菜单。关闭“关闭窗口后继续在后台运行”会同时关闭桌面接管。如果希望登录后自动启用，请在 Arke 常规设置中打开登录时启动。
 
 ## 构建与测试
 
 在 Windows x64 上使用 Rust 1.100.0 的 MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK，在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
+$env:ARKE_VERSION = '0.13.0-rc.1+desktop.2'
+$env:ARKE_CHANNEL = 'dev'
+$env:ARKE_RELEASES_REPO = ''
 cargo build --locked --profile release-fast --bin arke
-Copy-Item -LiteralPath .\target\release-fast\arke.exe -Destination .\ArkeDesktopMenu.exe
-.\ArkeDesktopMenu.exe
 ```
 
-也可直接运行本分支生成的 `arke.exe --desktop-menu`。使用本分支生成的 `arke.exe --stop-desktop-menu` 可以结束桌面菜单进程。不要覆盖原版安装目录。
-
-菜单测试使用默认测试配置，GPUI 在发布配置下会省略用于查找界面控件的标记。
+默认输出是 `target\release-fast\arke.exe`。将它复制到单独的固定目录后启动。非便携模式沿用当前用户的 Arke 设置，建议切换前备份 `%APPDATA%\Arke\settings.json`。如需隔离测试，可先在测试程序旁创建 `data` 文件夹，再启动测试程序。便携模式不接管文件夹和 Win+E。
 
 ```powershell
-cargo test --locked -p arke-app --lib -- desktop_menu_ tests::context_menu:: tests::popup_menus:: --test-threads=1
+cargo test --locked -p arke-app --lib -- desktop_menu_ tests::context_menu:: tests::popup_menus:: explorer::menu:: workspace::settings_panel:: settings::tests:: tests::source_checks:: --test-threads=1
+cargo clippy --locked -p arke-app --lib --tests --no-deps -- -D warnings
 ```
 
-## 实现与限制
+## 实现和限制
 
-- 入口在 `crates/app/src/desktop.rs`。仅在桌面模式下创建独立的焦点窗口，启动时读取原版外观偏好，菜单文案使用简体中文。
-- `crates/app/src/platform/windows/desktop.rs` 使用 Windows 低级鼠标钩子判断右键按下、移动和松开。只在系统桌面列表上接管普通右键，通过无障碍接口定位图标，使用 Shell 视图识别选中项目。鼠标事件不会写入日志。
-- `crates/app/src/explorer/menu/desktop.rs` 按选择生成桌面命令，复用原有菜单界面。桌面命令和文件夹内的命令有区别。删除、压缩软件扩展等操作请使用“更多选项”。
-- 新建支持文件夹和文本文档，遇到同名项目会增加编号。系统虚拟图标、跨目录多选和超大选择的命令较少。仅普通 Windows 桌面经过验证，第三方桌面整理程序可能拦截右键。
-- 原版升级后需要重新核对进程通信和兼容性。本分支不向原项目提交改动。
+- `crates/app/src/desktop.rs` 监听常驻 Arke 的设置，按需创建和销毁弹窗。桌面菜单与普通窗口共享应用服务、语言和外观。
+- `crates/app/src/platform/windows/desktop.rs` 只接管系统桌面列表上的普通右键。通过 Windows 无障碍接口和 Shell 视图识别选择，右键拖动交还桌面处理。关闭开关会卸载鼠标钩子。
+- `crates/app/src/explorer/menu/desktop.rs` 使用 Arke 的菜单组件。“更多选项”复用文件夹窗口的加载、去重、展开和执行逻辑，第三方扩展由 Arke 原有的隔离进程读取。桌面空白处使用实际桌面目录，图标使用所选项目。具体命令取决于所选内容、已安装的扩展和 Arke 菜单偏好。
+- 新建支持文件夹和文本文档，同名时会自动编号。无法定位的混合选择和超大选择只提供安全可用的命令。第三方桌面整理工具可能会先收到右键事件。
+- 这是非官方构建，不会自动更新到上游发行版。需要回到原版时，先退出整合版，再启动保留的原版程序。

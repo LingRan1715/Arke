@@ -61,10 +61,12 @@ impl Explorer {
         match command {
             #[cfg(windows)]
             C::Desktop(action) => {
-                if let Some(owner) = crate::shell::window_ref(window) {
-                    crate::platform::windows::desktop::hide_owner(owner);
+                if let Some(root) = self.desktop_root.clone() {
+                    let services = self.services.clone();
+                    gpui::App::defer(cx, move |cx| {
+                        crate::desktop::invoke(action, targets, root, &services, cx);
+                    });
                 }
-                crate::desktop::invoke(action, menu.at, targets, cx);
             }
             C::DropMove | C::DropCopy => {
                 if let Some(drop) = pending_drop
@@ -337,6 +339,11 @@ impl Explorer {
                     }
                 }
             }
+        }
+        #[cfg(windows)]
+        if self.desktop_root.is_some() {
+            window.remove_window();
+            return;
         }
         cx.notify();
     }

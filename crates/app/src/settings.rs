@@ -993,6 +993,8 @@ pub(crate) struct Settings {
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
     /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
     pub(crate) win_e_opens_arke: bool,
+    /// Use Arke's context menu for ordinary right clicks on the Windows desktop.
+    pub(crate) desktop_menu: bool,
     /// One window: folders from other programs (#11), Win+E and Arke started again open as a tab
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
@@ -1253,6 +1255,7 @@ impl Default for Settings {
             keep_running: true,
             open_folders_in_arke: false,
             win_e_opens_arke: false,
+            desktop_menu: false,
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
@@ -1863,30 +1866,6 @@ fn switch(bytes: &[u8], key: &str) -> bool {
         .ok()
         .and_then(|v| v.get(key).and_then(serde_json::Value::as_bool))
         .unwrap_or(false)
-}
-
-/// Read only appearance fields into the desktop menu's memory-only store. No migrations
-/// or changes are saved to the installed copy's settings.
-#[cfg(windows)]
-pub(crate) fn desktop_look() -> Option<Settings> {
-    let bytes = std::fs::read(default_path()?).ok()?;
-    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
-    let mut json: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    json.as_object_mut()?.retain(|key, _| {
-        matches!(
-            key.as_str(),
-            "version"
-                | "theme"
-                | "dark_shade"
-                | "font"
-                | "accent"
-                | "tint"
-                | "ui_scale"
-                | "density"
-                | "material"
-        )
-    });
-    decode(&serde_json::to_vec(&json).ok()?).ok()
 }
 
 fn load(path: &Path) -> Option<Settings> {
@@ -3197,6 +3176,19 @@ mod tests {
         assert!(s.net_places.contains(&PathBuf::from(r"\\server9\share")));
         s.forget_share(Path::new(r"\\server9\share"));
         assert!(!s.net_places.contains(&PathBuf::from(r"\\server9\share")));
+    }
+
+    #[test]
+    fn desktop_menu_is_opt_in_and_round_trips_independently() {
+        let mut settings =
+            decode(br#"{"open_folders_in_arke":true,"win_e_opens_arke":true}"#).unwrap();
+        assert!(!settings.desktop_menu);
+        settings.desktop_menu = true;
+        settings.open_folders_in_arke = false;
+        let saved = serde_json::to_vec(&settings).unwrap();
+        let restored = decode(&saved).unwrap();
+        assert!(restored.desktop_menu);
+        assert!(!restored.open_folders_in_arke);
     }
 
     #[test]

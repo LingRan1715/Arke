@@ -146,7 +146,7 @@ impl Explorer {
         let keystroke = &event.keystroke;
         let mods = keystroke.modifiers;
         #[cfg(windows)]
-        if crate::desktop::active() && !mods.shift && !mods.platform {
+        if self.desktop_root.is_some() && !mods.shift && !mods.platform {
             use crate::desktop::Action;
             let key = match (mods.control, mods.alt, keystroke.key.as_str()) {
                 (false, false, "f5") => Some(Action::Refresh),
@@ -310,10 +310,9 @@ impl Explorer {
         self.pending_drop = None;
         if let Some(mut menu) = self.context_menu.open.take() {
             #[cfg(windows)]
-            if crate::desktop::active()
-                && let Some(owner) = crate::shell::window_ref(window)
-            {
-                crate::platform::windows::desktop::hide_owner(owner);
+            if self.desktop_root.is_some() {
+                window.remove_window();
+                return;
             }
             menu.hover_task = None;
             menu.watch.clear();

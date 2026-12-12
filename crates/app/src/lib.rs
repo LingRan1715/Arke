@@ -195,10 +195,6 @@ pub(crate) const INDEXD_ARG: &str = "--indexd";
 pub fn run() -> std::process::ExitCode {
     text_input::set_edit_labels(edit_label);
     let args = text_args();
-    #[cfg(windows)]
-    if desktop::requested(&args) {
-        return desktop::run(&args);
-    }
     // Started by the system's permission prompt (Linux's `pkexec`), the program is only the
     // helper that runs an operation as administrator, before anything else is read or started.
     #[cfg(not(windows))]
@@ -567,6 +563,8 @@ fn app_main(mut args: Args) {
         }
         if resident && bench.is_none() {
             install_tray(cx, &services, &store);
+            #[cfg(windows)]
+            desktop::follow(&store, &services, cx);
             follow_autostart_setting(&store, &services, cx);
             follow_takeover_setting(&store, &services, cx);
             follow_win_e_hook(&store, &services, cx);

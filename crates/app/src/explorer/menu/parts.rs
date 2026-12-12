@@ -516,6 +516,10 @@ impl Explorer {
     pub(super) fn menu_paths(&self, menu: &ContextMenu) -> Option<(Vec<PathBuf>, bool)> {
         let background = menu.targets.is_empty();
         let paths: Vec<PathBuf> = if background {
+            #[cfg(windows)]
+            if let Some(root) = &self.desktop_root {
+                return Some((vec![root.clone()], true));
+            }
             self.current_path().map(PathBuf::from).into_iter().collect()
         } else {
             menu.targets.iter().map(|(p, _)| p.clone()).collect()
