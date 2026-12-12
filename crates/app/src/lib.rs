@@ -77,6 +77,8 @@ mod cli;
 mod cloud_places;
 mod commands;
 mod crashlog;
+#[cfg(windows)]
+mod desktop;
 mod disk_turns;
 mod explorer;
 mod external;
@@ -193,6 +195,10 @@ pub(crate) const INDEXD_ARG: &str = "--indexd";
 pub fn run() -> std::process::ExitCode {
     text_input::set_edit_labels(edit_label);
     let args = text_args();
+    #[cfg(windows)]
+    if desktop::requested(&args) {
+        return desktop::run(&args);
+    }
     // Started by the system's permission prompt (Linux's `pkexec`), the program is only the
     // helper that runs an operation as administrator, before anything else is read or started.
     #[cfg(not(windows))]

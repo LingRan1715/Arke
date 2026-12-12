@@ -1412,6 +1412,10 @@ impl Explorer {
             _event_loop: event_loop,
             _subscriptions: subscriptions,
         };
+        #[cfg(windows)]
+        if crate::desktop::active() {
+            return this;
+        }
         this.navigate(start_path, NavKind::New, cx);
         this
     }

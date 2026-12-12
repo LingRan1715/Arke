@@ -2,6 +2,9 @@
 
 <h1 align="center">Arke</h1>
 
+> **Unofficial Windows desktop menu experiment** · [How to build, try and exit](docs/desktop-menu.md)
+> This branch adds desktop right-click menus in Simplified Chinese. The downloads below are upstream builds and do not include this experiment.
+
 <p align="center"><b>A file explorer for Windows that never freezes.</b><br>
 GPU-rendered, written in Rust, one small exe.</p>
 

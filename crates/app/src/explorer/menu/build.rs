@@ -405,7 +405,12 @@ impl Explorer {
     /// Shows `menu`, opened in `window`: its levels open in windows of their own owned by it
     /// (`render_context_menu`). Like a Windows menu, it closes when `window` stops being the active
     /// window (a click in another program, on the taskbar, Alt+Tab) or moves.
-    fn show_menu(&mut self, mut menu: ContextMenu, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_menu(
+        &mut self,
+        mut menu: ContextMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         menu.owner = Some(window.window_handle());
         // Asked once, as the menu opens.
         if crate::platform::sys::keyboard_cues_always() {

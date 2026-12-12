@@ -145,6 +145,22 @@ impl Explorer {
     ) {
         let keystroke = &event.keystroke;
         let mods = keystroke.modifiers;
+        #[cfg(windows)]
+        if crate::desktop::active() && !mods.shift && !mods.platform {
+            use crate::desktop::Action;
+            let key = match (mods.control, mods.alt, keystroke.key.as_str()) {
+                (false, false, "f5") => Some(Action::Refresh),
+                (true, false, "v") => Some(Action::Paste),
+                (false, true, "enter") => Some(Action::Properties),
+                _ => None,
+            };
+            if let Some(action)=key && self.context_menu.open.as_ref().is_some_and(|menu|
+                menu.entries.iter().any(|row|matches!(row,MenuEntry::Item(i) if i.enabled && i.command==super::MenuCommand::Desktop(action)))){
+                cx.stop_propagation();
+                self.run_menu_command(super::MenuCommand::Desktop(action),window,cx);
+                return;
+            }
+        }
         if mods.control || mods.alt || mods.platform || mods.function {
             return;
         }
@@ -293,6 +309,12 @@ impl Explorer {
         // A drop whose menu closed without an answer is cancelled.
         self.pending_drop = None;
         if let Some(mut menu) = self.context_menu.open.take() {
+            #[cfg(windows)]
+            if crate::desktop::active()
+                && let Some(owner) = crate::shell::window_ref(window)
+            {
+                crate::platform::windows::desktop::hide_owner(owner);
+            }
             menu.hover_task = None;
             menu.watch.clear();
             crate::motion::Leaving::start(self, menu, |this| &mut this.context_menu.closing, cx);

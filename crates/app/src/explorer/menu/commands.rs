@@ -59,6 +59,13 @@ impl Explorer {
         let targets = menu.targets;
         let pending_drop = self.pending_drop.take();
         match command {
+            #[cfg(windows)]
+            C::Desktop(action) => {
+                if let Some(owner) = crate::shell::window_ref(window) {
+                    crate::platform::windows::desktop::hide_owner(owner);
+                }
+                crate::desktop::invoke(action, menu.at, targets, cx);
+            }
             C::DropMove | C::DropCopy => {
                 if let Some(drop) = pending_drop
                     && let Some(dest) = drop.dest

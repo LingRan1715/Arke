@@ -45,6 +45,8 @@ mod access;
 mod archive;
 mod build;
 mod commands;
+#[cfg(windows)]
+mod desktop;
 mod drop_parts;
 mod keys;
 mod lazy;
@@ -138,6 +140,8 @@ pub(crate) fn reveal_in_file_manager_label() -> std::borrow::Cow<'static, str> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
+    #[cfg(windows)]
+    Desktop(crate::desktop::Action),
     /// The drop menu (Alt, or a right drag): on a folder move, copy, create shortcut; on the
     /// Recycle Bin recycle, delete permanently; and cancel.
     DropMove,
@@ -298,6 +302,8 @@ pub(crate) fn app_name(exe: &std::path::Path) -> String {
 const fn glyph_for(command: MenuCommand) -> Option<Icon> {
     use MenuCommand as C;
     Some(match command {
+        #[cfg(windows)]
+        C::Desktop(action) => return desktop::glyph(action),
         C::Open => Icon::Open,
         C::OpenInNewTab | C::OpenHitLocationInNewTab => Icon::TabOpen,
         C::OpenInSplit => Icon::Split,

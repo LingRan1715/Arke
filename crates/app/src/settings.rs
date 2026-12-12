@@ -1865,6 +1865,30 @@ fn switch(bytes: &[u8], key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Read only appearance fields into the desktop menu's memory-only store. No migrations
+/// or changes are saved to the installed copy's settings.
+#[cfg(windows)]
+pub(crate) fn desktop_look() -> Option<Settings> {
+    let bytes = std::fs::read(default_path()?).ok()?;
+    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
+    let mut json: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    json.as_object_mut()?.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "version"
+                | "theme"
+                | "dark_shade"
+                | "font"
+                | "accent"
+                | "tint"
+                | "ui_scale"
+                | "density"
+                | "material"
+        )
+    });
+    decode(&serde_json::to_vec(&json).ok()?).ok()
+}
+
 fn load(path: &Path) -> Option<Settings> {
     let bytes = std::fs::read(path).ok()?;
     parse_settings(&bytes, path)
