@@ -48,30 +48,37 @@ use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-/// Set while this Arke runs as administrator beside a desktop that doesn't (#955). It never
-/// becomes the resident Arke, so every folder another program opens as administrator gets a window
-/// of its own: [`admin_mark`] says so.
-pub(crate) struct AdminAlone;
+/// The normal elevated fallback (#955) exits with its window. Only the administrator
+/// preview can keep its elevated process in the tray after the last window closes.
+pub(crate) enum AdminMode {
+    Standalone,
+    Resident,
+}
 
-impl gpui::Global for AdminAlone {}
+impl gpui::Global for AdminMode {}
 
 /// Windows' shield in the title row, which says on hover that Arke runs as administrator and what
 /// that means.
-fn admin_mark() -> AnyElement {
-    let text = t!("title.admin");
-    div()
-        .id("admin-mark")
-        .debug_selector(|| "admin-mark".to_owned())
-        .a11y(gpui::Role::Image, text.to_string())
-        .relative()
-        .flex_none()
-        .size(theme::h_ctl())
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(crate::components::uac_shield(theme::icon()))
-        .tooltip_below(text.into_owned())
-        .into_any_element()
+pub(super) fn admin_mark(cx: &gpui::App) -> Option<AnyElement> {
+    let text = match cx.try_global::<AdminMode>()? {
+        AdminMode::Resident => t!("title.admin_resident"),
+        AdminMode::Standalone => t!("title.admin"),
+    };
+    Some(
+        div()
+            .id("admin-mark")
+            .debug_selector(|| "admin-mark".to_owned())
+            .a11y(gpui::Role::Image, text.to_string())
+            .relative()
+            .flex_none()
+            .size(theme::h_ctl())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::components::uac_shield(theme::icon()))
+            .tooltip_below(text.into_owned())
+            .into_any_element(),
+    )
 }
 
 /// The tab strip is drawn in the title bar (tabs on top, placed there): the window draws the
@@ -473,7 +480,6 @@ impl Explorer {
             self.render_op_center(window, cx)
                 .map(IntoElement::into_any_element),
         );
-        controls.extend(cx.has_global::<AdminAlone>().then(admin_mark));
         // The window buttons and the space after them, which the bands above and below the
         // controls leave alone (maximized, the buttons reach up to the screen edge).
         let caption_w = theme::h_ctl() * 3. + theme::s_2() * 2. + theme::s_8();
@@ -498,25 +504,9 @@ impl Explorer {
                 .debug_selector(|| "caption-lead".to_owned())
                 .w(theme::s_8()),
         )
-        .child(super::view::buttons::caption_group(window))
+        .child(super::view::buttons::caption_group(window, cx))
         .child(Self::title_drag("title-end", cx).w(theme::s_8()))
         .into_any_element()
-    }
-
-    /// The operations button (the progress ring and its list) for the window's own title row,
-    /// with the tab strip in the title bar (`workspace/title_bar.rs`), and [`admin_mark`]; none
-    /// without jobs or the mark.
-    pub(crate) fn render_title_ops(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let ops = self.render_op_center(window, cx);
-        if !cx.has_global::<AdminAlone>() {
-            return ops;
-        }
-        let both = div().flex().flex_none().items_center().gap(theme::s_2());
-        Some(both.children(ops).child(admin_mark()).into_any_element())
     }
 
     /// The search box with the pane's commands (it's drawn in the title row, outside the pane).

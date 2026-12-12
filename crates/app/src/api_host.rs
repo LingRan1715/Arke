@@ -19,9 +19,12 @@ use crate::{api, bench_index, commands, instance, platform};
 pub(crate) fn start_api(cx: &mut App, services: &Services) -> flume::Sender<api::Action> {
     let (tx, rx) = flume::unbounded::<api::Action>();
     let queue = tx.clone();
-    platform::sys::serve_window_requests(move |hwnd, request| {
-        Some(api::serve(request, api::Target::Window(hwnd), &queue))
-    });
+    // The administrator session never takes window messages from other apps.
+    if !platform::sys::admin_resident() {
+        platform::sys::serve_window_requests(move |hwnd, request| {
+            Some(api::serve(request, api::Target::Window(hwnd), &queue))
+        });
+    }
     let services = services.clone();
     cx.spawn(async move |cx| {
         while let Ok(action) = rx.recv_async().await {

@@ -15,5 +15,9 @@ See docs/desktop-menu.md for setup, changes and limitations.
 On 2026-12-13 LingRan1715 added a separate Windows installer, localized About
 page and signed update channel for the unofficial LingRan edition. Based on
 Koimsurai/Arke v0.13.0-rc.1 (3f40e8d). Released under AGPL-3.0-only.
+
+On 2026-12-13 LingRan1715 added an opt-in Windows administrator session,
+account-specific logon and restricted folder navigation in version 1.0.1.
+The portable preview remains a separate developer build.
 The matching source and build instructions accompany each release at
 https://github.com/LingRan1715/Arke/releases .

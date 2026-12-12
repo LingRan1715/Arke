@@ -2,6 +2,7 @@
 //! and the Windows code that needs the app. The rest of the Windows code is arke-platform's
 //! `windows` module, re-exported here so the app names it as before.
 
+pub(crate) mod admin_session;
 pub(crate) mod desktop;
 pub(crate) mod folder_com;
 pub(crate) mod folder_handler;
@@ -158,6 +159,11 @@ fn appdata() -> Result<PathBuf, ShellError> {
 /// Creates or removes the Startup folder shortcut. It points at this exe with `--background`
 /// (stay resident without a window). Just a file in the profile, no registry. Background thread.
 fn set_autostart(on: bool) -> Result<(), ShellError> {
+    if super::sys::installed_admin() {
+        // Never race two residents at sign-in. Only this account's trigger changes.
+        admin_session::set_logon(on)?;
+        return Ok(());
+    }
     set_shortcut(&autostart_shortcut(&appdata()?), on, "--background")
 }
 
@@ -269,6 +275,7 @@ fn only_process_flags(args: &str) -> bool {
             // The old process's pid.
             words.next_if(|pid| pid.parse::<u32>().is_ok());
         } else if word != "--background"
+            && word != "--admin-session"
             && word != crate::platform::sys::RELAUNCHED_ARG
             && word != crate::platform::sys::FROM_SETUP_ARG
             && !crate::platform::takeover::is_server_start_arg(word)

@@ -305,7 +305,7 @@ impl Properties {
         ))
     }
 
-    fn title_bar(&self, window: &Window) -> AnyElement {
+    fn title_bar(&self, window: &Window, cx: &gpui::App) -> AnyElement {
         let title = window_title(&self.targets);
         div()
             .flex_none()
@@ -338,7 +338,7 @@ impl Properties {
                             .child(title),
                     ),
             )
-            .child(div().pr(theme::s_8()).child(caption_buttons(window)))
+            .child(div().pr(theme::s_8()).child(caption_buttons(window, cx)))
             .into_any_element()
     }
 
@@ -525,7 +525,7 @@ impl Render for Properties {
             .ui_font()
             .text_size(theme::fs_13())
             .text_color(theme::text())
-            .child(self.title_bar(window))
+            .child(self.title_bar(window, cx))
             .child(
                 div()
                     .flex_1()

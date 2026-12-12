@@ -4,6 +4,8 @@
 
 > **Arke 桌面增强版**　[下载 Windows x64 安装包和对应源码](https://github.com/LingRan1715/Arke/releases/latest) · [构建与验证](docs/lingran-release.md)
 >
+> [管理员模式](docs/admin-preview.md)可选，开启后窗口显示盾牌，从中启动的程序可能继承管理员权限。
+>
 > 由 LingRan1715 维护的非官方分支，采用 AGPL-3.0-only。可在“设置 → 集成”开启[桌面右键菜单](docs/desktop-menu.md)。增强版仅从 LingRan1715/Arke 获取签名更新。下方为上游项目原文，下载链接与签名政策适用于原版。
 
 <p align="center"><b>永远不卡的 Windows 文件管理器。</b><br>

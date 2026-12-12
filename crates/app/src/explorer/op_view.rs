@@ -175,7 +175,7 @@ impl Explorer {
     }
 
     /// Top bar button plus its open list; takes no space when there are no jobs.
-    pub(super) fn render_op_center(
+    pub(crate) fn render_op_center(
         &self,
         window: &Window,
         cx: &mut Context<Self>,

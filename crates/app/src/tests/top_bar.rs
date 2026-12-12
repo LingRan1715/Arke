@@ -21,19 +21,37 @@ fn settle(cx: &mut VisualTestContext) {
     }
 }
 
-/// The title row has Windows' shield only while Arke runs as administrator on its own (#955).
+/// Both elevated modes have a shield. An ordinary window does not (#955).
 #[gpui::test]
 fn the_title_row_marks_an_administrators_arke(cx: &mut TestAppContext) {
+    use crate::explorer::AdminMode;
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     settle(cx);
     assert!(cx.debug_bounds("admin-mark").is_none());
-    cx.update(|_, cx| cx.set_global(crate::explorer::AdminAlone));
+    screen::connect(cx);
+    for (mode, label) in [
+        (AdminMode::Standalone, rust_i18n::t!("title.admin")),
+        (AdminMode::Resident, rust_i18n::t!("title.admin_resident")),
+    ] {
+        cx.update(|_, cx| cx.set_global(mode));
+        settle(cx);
+        let mark = cx.debug_bounds("admin-mark").expect("the shield");
+        let row = cx.debug_bounds("title-row").expect("the title row");
+        assert!(mark.left() > row.center().x && mark.right() <= row.right());
+        assert!(screen::Screen::read(cx).find(&label).is_some());
+    }
+    cx.dispatch_action(crate::workspace::OpenSettings);
     settle(cx);
-    let mark = cx.debug_bounds("admin-mark").expect("the shield");
-    let row = cx.debug_bounds("title-row").expect("the title row");
-    assert!(mark.left() > row.center().x && mark.right() <= row.right());
+    let settings = screen::Screen::read(cx);
+    assert!(cx.debug_bounds("settings-page-title").is_some());
+    assert!(
+        settings
+            .find(&rust_i18n::t!("title.admin_resident"))
+            .is_some()
+    );
+    assert!(cx.debug_bounds("admin-mark").is_some());
 }
 
 /// Whether a screen reader reads the pane row's button `id` as focused: the one the keyboard is

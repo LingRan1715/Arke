@@ -272,6 +272,47 @@ pub(crate) use super::port::sys::{
 pub(crate) use super::windows::elevation::{
     Plan as ElevationPlan, desktop_user_light_theme, plan as elevation_plan, start_unelevated,
 };
+
+#[cfg(windows)]
+static ADMIN_SESSION: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+pub(crate) use super::windows::admin_session::{
+    admin_command, administrator_configured, start_if_configured,
+};
+
+#[cfg(windows)]
+pub(super) fn mark_admin_session() {
+    ADMIN_SESSION.get_or_init(|| ());
+}
+
+/// Require the isolated profile and Windows consent. The decision is fixed at startup
+/// so a failed token query later can never give an elevated server an ordinary pipe.
+#[cfg(all(windows, feature = "admin-resident"))]
+pub(crate) fn admin_preview_ready() -> bool {
+    use super::windows::elevation;
+    if !crate::paths::is_portable() || !elevation::same_desktop_admin() {
+        rust_i18n::set_locale(&ui_locale());
+        super::windows::desktop::info(&rust_i18n::t!("title.admin_preview_unavailable"));
+        return false;
+    }
+    mark_admin_session();
+    true
+}
+
+pub(crate) fn admin_resident() -> bool {
+    #[cfg(windows)]
+    {
+        ADMIN_SESSION.get().is_some()
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+pub(crate) fn installed_admin() -> bool {
+    admin_resident() && !crate::paths::is_portable()
+}
+
 #[cfg(windows)]
 pub(crate) use super::windows::redirection_guard::{
     FROM_SETUP_ARG, RELAUNCHED_ARG, remembered_policy as remembered_redirection_policy,

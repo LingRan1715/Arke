@@ -4,6 +4,8 @@
 
 > **Arke · LingRan Edition** · [Windows x64 installer and matching source](https://github.com/LingRan1715/Arke/releases/latest) · [Build and verify](docs/lingran-release.md)
 >
+> [Administrator mode](docs/admin-preview.md) is optional. A shield marks elevated windows. Programs they launch can inherit administrator privileges.
+>
 > This unofficial fork is maintained by LingRan1715 under AGPL-3.0-only. Enable [desktop menus](docs/desktop-menu.md) in Settings → Integration. Updates come from LingRan1715/Arke. The original documentation below describes upstream builds, downloads and signing policies.
 
 <p align="center"><b>A file explorer for Windows that never freezes.</b><br>

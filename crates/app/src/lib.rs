@@ -10,6 +10,7 @@
 //!                                           (see `bench_list.rs`)
 //!   arke --no-resident [path]   don't use or become the resident process
 //!   arke --quit                 quit the resident process
+//!   arke --admin-session        (Windows) the fixed action of the opt-in login task
 //!   arke --api <json>           an integration API request; prints the JSON reply (see `api.rs`
 //!                               and `docs/integration.md`)
 //!   arke --home                 what Win+E runs while "Open folders in Arke" is on: opens a window
@@ -204,6 +205,14 @@ pub fn run() -> std::process::ExitCode {
     if args.get(1).map(String::as_str) == Some(cli::VERSION_ARG) {
         return cli::print_version();
     }
+    #[cfg(all(windows, feature = "admin-resident"))]
+    if !platform::sys::admin_preview_ready() {
+        return std::process::ExitCode::FAILURE;
+    }
+    #[cfg(windows)]
+    if let Some(code) = platform::sys::admin_command(&args) {
+        return code;
+    }
     #[cfg(any(windows, target_os = "linux"))]
     if args.get(1).map(String::as_str) == Some(INDEXD_ARG) {
         return arke_indexd::cli::run(args[2..].to_vec(), Some(INDEXD_ARG));
@@ -385,12 +394,26 @@ fn app_main(mut args: Args) {
         crashlog::flush(Duration::from_millis(200));
         return;
     }
-    // Started as administrator while the shell isn't (a program running elevated opened a folder,
-    // #451): hand over to the resident Arke as usual, but never become it. With none running, start
-    // again as the user through the desktop shell before anything else
-    // (`platform/src/windows/elevation.rs`). Not when COM started this copy, for the same reason as
-    // above (and COM doesn't start it elevated: its class is per user).
-    let admin = if args.embedding {
+    // A scheduled session always starts in the background, with no caller input.
+    // A normal launch can only ask it to show a window after it has its own pipe.
+    #[cfg(windows)]
+    if !args.resident && args.bench.is_none() && platform::sys::administrator_configured() {
+        args.resident = true;
+    }
+    #[cfg(windows)]
+    if !platform::sys::admin_resident()
+        && args.bench.is_none()
+        && args.resident
+        && !instance::resident_exists()
+        && !platform::sys::start_if_configured()
+    {
+        return;
+    }
+    // The administrator session has already verified its token and account.
+    // Otherwise, an elevated caller (#451) hands off or returns to the desktop's normal
+    // privileges. A COM activation must answer in the process that COM started.
+    let admin_resident = platform::sys::admin_resident();
+    let admin = if args.embedding || admin_resident {
         platform::sys::ElevationPlan::Normal
     } else {
         platform::sys::elevation_plan()
@@ -439,6 +462,11 @@ fn app_main(mut args: Args) {
                 }
                 return;
             }
+            #[cfg(windows)]
+            _ if args.bench.is_none() && platform::sys::administrator_configured() => {
+                log::warn!("administrator session did not accept the request");
+                return;
+            }
             // The resident Arke went away or doesn't answer: the copy started as the user deals
             // with it; failing that, a window here without residency.
             outcome if elevated => {
@@ -470,7 +498,8 @@ fn app_main(mut args: Args) {
     let start_search = args.search;
     let resident = listener.is_some();
     // The folder verbs may call the resident Arke over COM (#340).
-    if resident && bench.is_none() && platform::takeover::registration_allowed() {
+    if resident && !admin_resident && bench.is_none() && platform::takeover::registration_allowed()
+    {
         let _ = platform::takeover::serve();
     }
     log::info!(
@@ -488,8 +517,10 @@ fn app_main(mut args: Args) {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::Explicit);
     app.run(move |cx: &mut App| {
-        if elevated && !resident {
-            cx.set_global(explorer::AdminAlone);
+        if admin_resident && resident {
+            cx.set_global(explorer::AdminMode::Resident);
+        } else if (elevated || admin_resident) && !resident {
+            cx.set_global(explorer::AdminMode::Standalone);
         }
         start_type_names(cx);
         platform::sys::sync_ui_settings(cx);

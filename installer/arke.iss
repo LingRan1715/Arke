@@ -86,8 +86,8 @@ WizardImageBackColor=$fbfbfb
 WizardImageBackColorDynamicDark=$272727
 Compression=lzma2/max
 SolidCompression=yes
-; Arke is asked to quit first (PrepareToInstall); whatever is left is closed by Windows.
-CloseApplications=force
+; Ask the app to finish its work. Never force-close a file operation.
+CloseApplications=yes
 CloseApplicationsFilter=arke.exe
 RestartApplications=no
 
@@ -111,18 +111,25 @@ en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform
 
 [CustomMessages]
 en.EditionName=Arke (LingRan Edition)
+en.AdminMode=Run Arke as administrator for this account. Programs opened from Arke may inherit these rights.
+en.AdminFailed=Windows could not configure the Arke administrator session. Check Task Scheduler and run Setup again.
 en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?
 #if ZhTw
 zhtw.EditionName=Arke 桌面增強版
+zhtw.AdminMode=以系統管理員身分執行 Arke（僅目前帳戶）。從 Arke 開啟的程式也可能取得此權限。
+zhtw.AdminFailed=Windows 無法設定 Arke 管理員工作階段。請檢查工作排程器後重新執行安裝。
 zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
 #endif
 #if ZhCn
 zhcn.EditionName=Arke 桌面增强版
+zhcn.AdminMode=以管理员身份运行 Arke（仅当前账户）。从 Arke 打开的程序也可能获得管理员权限。
+zhcn.AdminFailed=Windows 无法配置 Arke 管理员会话。请检查任务计划程序后重新运行安装程序。
 zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "adminsession"; Description: "{cm:AdminMode}"; Flags: unchecked; Check: CanConfigureAdmin
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe"; Flags: ignoreversion
@@ -131,6 +138,7 @@ Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\desktop-menu.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\admin-preview.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The installed copy's AppUserModelID (`crates/platform/src/windows/app_id.rs`): pinned from
@@ -162,6 +170,44 @@ Filename: "{app}\arke.exe"; Parameters: "--from-setup --background"; Check: Laun
 [Code]
 var
   KeepSettings: Boolean;
+
+function ProtectedInstall: Boolean;
+begin
+  Result := IsAdmin and
+    (CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\Arke-Integrated')) = 0);
+end;
+
+function CanConfigureAdmin: Boolean;
+begin
+  Result := IsAdmin and
+    (CompareText(WizardDirValue, ExpandConstant('{commonpf64}\Arke-Integrated')) = 0);
+end;
+
+function SetAdminSession(Enable: Boolean): Boolean;
+var
+  Params: String;
+  Code, I: Integer;
+begin
+  if Enable then
+  begin
+    Params := '--admin-enable';
+    { Restore the existing search service only during an explicitly requested migration. }
+    for I := 1 to ParamCount do
+      if CompareText(ParamStr(I), '/RESTOREINDEX') = 0 then
+        Params := Params + ' --restore-index';
+  end
+  else
+    Params := '--admin-disable';
+  Result := Exec(ExpandConstant('{app}\arke.exe'), Params, ExpandConstant('{app}'),
+    SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and ProtectedInstall then
+    if not SetAdminSession(WizardIsTaskSelected('adminsession')) then
+      RaiseException(CustomMessage('AdminFailed'));
+end;
 
 function HasParam(Name: String): Boolean;
 begin
@@ -207,6 +253,9 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    if ProtectedInstall and FileExists(ExpandConstant('{app}\arke.exe')) then
+      if not SetAdminSession(False) then
+        Log(CustomMessage('AdminFailed'));
     if HasParam('/KEEPSETTINGS') then
       KeepSettings := True
     else if HasParam('/REMOVESETTINGS') then

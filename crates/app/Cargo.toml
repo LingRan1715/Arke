@@ -18,6 +18,10 @@ doctest = false
 name = "arke"
 path = "src/main.rs"
 
+[features]
+# Optional standalone preview. The installer uses the account's opt-in login task.
+admin-resident = []
+
 [dependencies]
 arke-core.workspace = true
 arke-notes.workspace = true
@@ -91,6 +95,7 @@ features = [
     # The HKEY field in SHELLEXECUTEINFOW, and the folder handler registration (folder_handler.rs)
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
+    "Win32_System_TaskScheduler",
     "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_System_Variant",

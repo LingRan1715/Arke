@@ -4,6 +4,8 @@
 
 ## 安装或升级
 
+从 1.0.1 起，可选用[管理员模式](admin-preview.md)。登录任务仅适用于 Program Files 下受保护的安装目录。普通安装仍按以下流程操作。
+
 1. 打开[增强版发布页](https://github.com/LingRan1715/Arke/releases)，下载对应版本的 `arke-版本号-setup.exe`。目前仅提供 Windows x64 版本。
 2. 退出正在运行的 Arke。选择为当前用户安装，默认目录为 `%LOCALAPPDATA%\Programs\Arke-Integrated`。旧整合版可在同一目录升级，升级前建议备份 `%APPDATA%\Arke`。原版和增强版会共用用户数据和搜索服务，请避免同时接管系统。
 3. 在“关于与更新”确认显示 LingRan1715、lingran 分支和当前版本。桌面右键由“设置 → 集成”控制。按住 Shift 再右键可使用 Windows 菜单。

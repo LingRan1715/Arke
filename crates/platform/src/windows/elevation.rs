@@ -115,30 +115,48 @@ pub fn start_unelevated(plan: Plan) -> bool {
     }
 }
 
-/// The desktop shell's state: its window, and whether the process behind it is elevated or runs as
-/// another account. A process lets only its own account (and the system) open it, so one that
-/// refuses this elevated Arke is another account's. A shell whose token can't be read otherwise
-/// counts as standard: the relaunched copy checks again.
-fn shell() -> Shell {
+/// An administrator session must not run as a different account entered in UAC.
+/// If either identity cannot be determined, decline to start it.
+pub fn same_desktop_admin() -> bool {
+    if !is_elevated() {
+        return false;
+    }
+    let Ok(shell) = shell_process() else {
+        return false;
+    };
+    // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
+    let ours = process_user(unsafe { GetCurrentProcess() });
+    ours.is_some() && ours == process_user(*shell)
+}
+
+fn shell_process() -> Result<Owned<HANDLE>, Shell> {
     use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
     // SAFETY: no arguments; it only returns a window handle, or null.
     let window = unsafe { GetShellWindow() };
     if window.is_invalid() {
-        return Shell::Missing;
+        return Err(Shell::Missing);
     }
     let mut pid = 0u32;
     // SAFETY: a window handle (a stale one only makes the call fail); pid is a valid out pointer.
     if unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) } == 0 || pid == 0 {
-        return Shell::Standard;
+        return Err(Shell::Standard);
     }
     // SAFETY: plain call; no pointers.
     let process = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
         Ok(process) => process,
-        Err(err) if err.code() == ERROR_ACCESS_DENIED.to_hresult() => return Shell::OtherUser,
-        Err(_) => return Shell::Standard,
+        Err(err) if err.code() == ERROR_ACCESS_DENIED.to_hresult() => return Err(Shell::OtherUser),
+        Err(_) => return Err(Shell::Standard),
     };
     // SAFETY: OpenProcess returned a new handle that only this function holds.
-    let process = unsafe { Owned::new(process) };
+    Ok(unsafe { Owned::new(process) })
+}
+
+/// A shell whose token can't be read counts as standard: the relaunched copy checks again.
+fn shell() -> Shell {
+    let process = match shell_process() {
+        Ok(process) => process,
+        Err(state) => return state,
+    };
     let elevated = process_elevated(*process);
     let theirs = process_user(*process);
     drop(process);

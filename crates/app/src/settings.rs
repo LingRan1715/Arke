@@ -1846,6 +1846,11 @@ pub(crate) fn home_opens_arke() -> bool {
     file_switch("win_e_opens_arke")
 }
 
+#[cfg(windows)]
+pub(crate) fn start_at_logon() -> bool {
+    file_switch("autostart")
+}
+
 /// `redirection_guard_by_policy`, read straight from the settings file like [`home_opens_arke`]:
 /// startup decides with it before the settings are loaded, and only when RedirectionGuard is on.
 pub(crate) fn redirection_guard_by_policy() -> bool {

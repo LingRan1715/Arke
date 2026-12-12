@@ -817,6 +817,10 @@ impl Host for RealHost {
 
     fn installs_silently(&self) -> bool {
         static WRITABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        // Elevated write access to Program Files is not a per-user, silent install.
+        if crate::platform::sys::installed_admin() {
+            return false;
+        }
         *WRITABLE.get_or_init(|| {
             let Some(dir) = std::env::current_exe()
                 .ok()

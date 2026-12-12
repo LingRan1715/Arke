@@ -678,6 +678,10 @@ fn every_file_drop_asks_the_drop_policy() {
 /// `path NAME`; a key covers every static of that name in the file.
 const SHARED_STATE: &[(&str, &str)] = &[
     (
+        "platform/sys.rs ADMIN_SESSION",
+        "validated once before any pipe or window opens and immutable afterwards",
+    ),
+    (
         "api.rs WINDOWS",
         "what the integration API reports of each window; never drawn",
     ),
@@ -1273,7 +1277,7 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "a quit waiting for file operations; nothing draws from it",
     ),
     (
-        "explorer/top_bar.rs AdminAlone",
+        "explorer/top_bar.rs AdminMode",
         "set before the first window opens, if at all, and never changed",
     ),
     (

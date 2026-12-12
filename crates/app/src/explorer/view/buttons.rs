@@ -103,13 +103,13 @@ fn ghost_button_inked(
 /// On Windows clicks are still handled by the system (`WindowControlArea`), so maximize gets the
 /// Windows 11 snap layouts menu; elsewhere `chrome::ChromeExt::caption_area` handles them. Maximized, they also take the screen edge above them and Close the corner
 /// (`caption.rs`).
-pub(crate) fn caption_buttons(window: &Window) -> impl IntoElement {
-    caption_group(window).pl(theme::s_8())
+pub(crate) fn caption_buttons(window: &Window, cx: &App) -> impl IntoElement + use<> {
+    caption_group(window, cx).pl(theme::s_8())
 }
 
 /// [`caption_buttons`] without the space before them (the title row makes that space a drag
 /// area).
-pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
+pub(in crate::explorer) fn caption_group(window: &Window, cx: &App) -> gpui::Div {
     let maximized = window.is_maximized();
     let gap = theme::s_2();
     let button = |id: &'static str, icon: Icon, area: WindowControlArea, close: bool| {
@@ -162,6 +162,8 @@ pub(in crate::explorer) fn caption_group(window: &Window) -> gpui::Div {
         .flex_none()
         .items_center()
         .gap(gap)
+        // All pages, including Settings and Properties, share the window controls.
+        .children(super::super::top_bar::admin_mark(cx))
         .child(button(
             "win-min",
             Icon::WinMin,
