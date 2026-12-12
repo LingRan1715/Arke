@@ -52,11 +52,16 @@ pub(super) fn update_card(
         })
         .child(summary(&state))
         .into_any_element();
+    let mut desc = t!("update.desc_short");
+    if !build_info::RELEASES_REPO.is_empty() {
+        desc.to_mut().push_str(" · ");
+        desc.to_mut().push_str(build_info::RELEASES_REPO);
+    }
     expander_spoken(
         "update",
         Icon::Update,
         t!("update.title"),
-        (t!("update.desc_short"), Some(spoken)),
+        (desc, Some(spoken)),
         summary,
         open,
         body(

@@ -2,8 +2,9 @@
 
 <h1 align="center">Arke</h1>
 
-> **Unofficial Windows build with desktop context menus** · [Setup and build instructions](docs/desktop-menu.md)
-> Enable the desktop menu in Settings → Integration. It runs inside Arke and shares the file manager’s More options submenu. The downloads below are upstream builds without this change.
+> **Arke · LingRan Edition** · [Windows x64 installer and matching source](https://github.com/LingRan1715/Arke/releases/latest) · [Build and verify](docs/lingran-release.md)
+>
+> This unofficial fork is maintained by LingRan1715 under AGPL-3.0-only. Enable [desktop menus](docs/desktop-menu.md) in Settings → Integration. Updates come from LingRan1715/Arke. The original documentation below describes upstream builds, downloads and signing policies.
 
 <p align="center"><b>A file explorer for Windows that never freezes.</b><br>
 GPU-rendered, written in Rust, one small exe.</p>

@@ -622,6 +622,8 @@ fn stays_closed_for_a_new_install_nightly_or_when_off(cx: &mut TestAppContext) {
 /// highlights: its cards are on top. The switch turns the automatic page off.
 #[gpui::test]
 fn settings_about_shows_it_and_turns_it_off(cx: &mut TestAppContext) {
+    // This test checks the full release history, not an earlier test's example changelog.
+    crate::whats_new::set_changelog_for_test(None);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
@@ -896,14 +898,17 @@ fn corner_cards_stay_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
 
 /// Picking another channel in Settings drops the old channel's answer right away; before, the
 /// page kept saying "up to date" until the next check, so switching seemed to do nothing.
-/// (Test builds have no releases repo, so this takes the no-check path.)
+/// Keep automatic checks off to exercise the no-check path even in a release build.
 #[gpui::test]
 fn switching_the_channel_drops_the_old_answer(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
-    change(cx, |st| st.update_channel_choice = Some(Channel::Stable));
+    change(cx, |st| {
+        st.update_channel_choice = Some(Channel::Stable);
+        st.update_auto = false;
+    });
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.about"));
@@ -944,7 +949,7 @@ fn switching_the_channel_drops_the_old_answer(cx: &mut TestAppContext) {
 
 /// A screen reader hears the update state (#322): the Updates card says it with its name, and
 /// the state line under it is a status that is read when it changes and that Tab reaches.
-/// (Test builds have no releases repo, so the line says there is nothing to check.)
+/// The line distinguishes a configured channel from a build without a release source.
 #[gpui::test]
 fn a_screen_reader_hears_the_update_state(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -968,9 +973,14 @@ fn a_screen_reader_hears_the_update_state(cx: &mut TestAppContext) {
         "{:?}",
         card.description()
     );
+    let expected = if crate::build_info::RELEASES_REPO.is_empty() {
+        t!("update.no_source").into_owned()
+    } else {
+        up_to_date
+    };
     let status = screen
         .with_role("Status")
-        .find(|n| n.label() == t!("update.no_source"))
+        .find(|n| n.label() == expected)
         .expect("the state line is a status");
     assert!(
         status.actions().contains(&"Focus"),

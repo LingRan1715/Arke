@@ -8,7 +8,7 @@
 //! The process takes the same ID (its jump list is the one shown on that taskbar button), and so do
 //! the shortcuts Arke and its installer make, so a pin from the Start menu groups with the windows.
 //!
-//! The installed copy (the installer's) is `Koimsurai.Arke`; any other copy (portable, winget's,
+//! The installed copy (the installer's) is `LingRan1715.Arke`; any other copy (portable, winget's,
 //! a build) gets an ID of its own from where its exe is, so two copies don't share a taskbar
 //! button or a jump list, as before when Windows derived the ID from the exe path.
 //!
@@ -40,7 +40,7 @@ use windows::core::PCWSTR;
 use crate::types::WindowRef;
 
 /// The installed copy's ID (the installer's shortcuts carry it too, `installer/arke.iss`).
-pub const INSTALLED: &str = "Koimsurai.Arke";
+pub const INSTALLED: &str = "LingRan1715.Arke";
 
 /// What a relaunch shows: Arke's name.
 const DISPLAY_NAME: &str = "Arke";
@@ -547,14 +547,14 @@ mod tests {
     fn the_installed_copy_has_the_installers_id() {
         assert_eq!(
             for_exe(Path::new(r"C:\Program Files\Arke\arke.exe"), true),
-            "Koimsurai.Arke"
+            "LingRan1715.Arke"
         );
     }
 
     #[test]
     fn another_copy_has_an_id_of_its_own_from_its_path() {
         let portable = for_exe(Path::new(r"D:\Tools\Arke\arke.exe"), false);
-        assert!(portable.starts_with("Koimsurai.Arke."), "{portable}");
+        assert!(portable.starts_with("LingRan1715.Arke."), "{portable}");
         assert_ne!(portable, INSTALLED);
         assert_eq!(
             portable,

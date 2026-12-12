@@ -150,7 +150,8 @@ impl Machine {
 }
 
 /// The installer's entry in Settings > Apps (`AppId` in `installer/arke.iss`).
-const SETUP_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3593FF9D-559F-4CAF-98F5-21A310C846D4}_is1";
+const SETUP_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{B19CB57D-B67F-427C-A48C-134CD1D8031F}_is1";
+const UPSTREAM_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3593FF9D-559F-4CAF-98F5-21A310C846D4}_is1";
 
 /// Other copies of Arke this user has: installed by the installer (for this user or for all
 /// users), by winget or by Scoop, in the usual per-user folder, or running now in this session
@@ -161,12 +162,17 @@ pub(crate) fn other_copies(exe: &Path) -> Vec<PathBuf> {
     let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
-        .filter_map(|root| {
-            crate::platform::windows::read_reg_string(root, SETUP_UNINSTALL_KEY, "InstallLocation")
+        .flat_map(|root| {
+            [SETUP_UNINSTALL_KEY, UPSTREAM_UNINSTALL_KEY]
+                .into_iter()
+                .filter_map(move |key| {
+                    crate::platform::windows::read_reg_string(root, key, "InstallLocation")
+                })
         })
         .map(|dir| PathBuf::from(dir).join("arke.exe"))
         .collect();
     if let Some(local) = env("LOCALAPPDATA") {
+        candidates.push(local.join(r"Programs\Arke-Integrated\arke.exe"));
         candidates.push(local.join(r"Programs\Arke\arke.exe"));
         // winget's portable install: Packages\Koimsurai.Arke_<source>\arke.exe
         if let Ok(dirs) = std::fs::read_dir(local.join(r"Microsoft\WinGet\Packages")) {

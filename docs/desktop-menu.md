@@ -1,6 +1,8 @@
 # Arke 桌面右键菜单
 
-[LingRan1715/Arke 的 desktop-context-menu 分支](https://github.com/LingRan1715/Arke/tree/desktop-context-menu)基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
+[LingRan1715/Arke 的 lingran 分支](https://github.com/LingRan1715/Arke/tree/lingran)基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序，并为非官方增强版加入独立安装程序和更新签名。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
+
+从[增强版发布页](https://github.com/LingRan1715/Arke/releases)下载以 `-setup.exe` 结尾的 Windows x64 安装包。已有整合版可选择原目录直接升级。请勿同时启用原版和增强版的系统接管功能，两者共用设置和搜索服务。发布页同时提供相应版本的源码、构建说明、校验值和更新签名。
 
 ## 启用和关闭
 
@@ -24,13 +26,13 @@
 在 Windows x64 上使用 Rust 1.100.0 的 MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK，在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
-$env:ARKE_VERSION = '0.13.0-rc.1+desktop.2'
+$env:ARKE_VERSION = '1.0.0'
 $env:ARKE_CHANNEL = 'dev'
 $env:ARKE_RELEASES_REPO = ''
 cargo build --locked --profile release-fast --bin arke
 ```
 
-默认输出是 `target\release-fast\arke.exe`。将它复制到单独的固定目录后启动。非便携模式沿用当前用户的 Arke 设置，建议切换前备份 `%APPDATA%\Arke\settings.json`。如需隔离测试，可先在测试程序旁创建 `data` 文件夹，再启动测试程序。便携模式不接管文件夹和 Win+E。
+上述开发构建关闭在线更新，默认输出是 `target\release-fast\arke.exe`。如需隔离测试，可先在测试程序旁创建 `data` 文件夹，再启动测试程序。便携模式不接管文件夹和 Win+E。正式安装包的构建方法见[增强版发行说明](https://github.com/LingRan1715/Arke/blob/lingran/docs/lingran-release.md)。
 
 ```powershell
 cargo test --locked -p arke-app --lib -- desktop_menu_ tests::context_menu:: tests::popup_menus:: explorer::menu:: workspace::settings_panel:: settings::tests:: tests::source_checks:: --test-threads=1

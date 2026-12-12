@@ -30,6 +30,7 @@
 //!                                                 release.toml; needs GITHUB_TOKEN; curl), each
 //!                                                 file Arke downloads signed with
 //!                                                 MINISIGN_SECRET_KEY (.minisig)
+//! cargo xtask sign-windows                        sign local x64 assets and notes without uploading
 //! cargo xtask sign-check                          check that MINISIGN_SECRET_KEY is the key whose
 //!                                                 public half Arke has, without releasing
 //! cargo xtask gpui-patches <export|apply|check> ...
@@ -1043,6 +1044,42 @@ fn write_sha256(file: &Path) -> Result<(String, u64)> {
     Ok((hash, bytes.len() as u64))
 }
 
+/// Keep signing separate from compiling and publishing. No network or GitHub access is needed.
+fn cmd_sign_windows() -> Result<()> {
+    let key = signing_key()?;
+    check_key(&key)?;
+    let version = fmt_triple(current_version()?);
+    let dist = root().join("dist");
+    let arch = ARCHES[0];
+    for asset in [
+        exe_name(&version, arch),
+        setup_name(&version, arch),
+        format!("arke-{version}-source.zip"),
+    ] {
+        let path = dist.join(&asset);
+        write_sha256(&path)?;
+        sign(&path, &asset, &version, &key)?;
+    }
+    for lang in LANGS {
+        let asset = notes_asset(&version, lang);
+        let path = dist.join(&asset);
+        let changelog = std::fs::read_to_string(root().join(notes::changelog_file(lang)))?;
+        let heading = format!("## {version} (");
+        ensure!(
+            changelog.lines().any(|line| line.starts_with(&heading)),
+            "missing {lang} release notes for {version}"
+        );
+        if lang == "en" {
+            std::fs::write(&path, release_notes("stable", &version))?;
+        } else {
+            std::fs::write(&path, changelog)?;
+        }
+        sign(&path, &asset, &version, &key)?;
+    }
+    println!("Verified local Windows signatures for Arke {version}");
+    Ok(())
+}
+
 /// The update signing key from `MINISIGN_SECRET_KEY` (an unencrypted minisign secret key, as
 /// `minisign -G -W` writes it; the release workflow passes the repository secret). The public half
 /// is built into Arke (`update_sig.rs`).
@@ -1497,9 +1534,10 @@ fn main() -> ExitCode {
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
         Some("sign-check") => cmd_sign_check(),
+        Some("sign-windows") => cmd_sign_windows(),
         Some("gpui-patches") => gpui_patches::run(&root(), rest),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|gpui-patches> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|sign-windows|gpui-patches> ..."
         )),
     };
     match result {

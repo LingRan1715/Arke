@@ -1,4 +1,4 @@
-# Pushing a v* tag publishes a release: v0.2.0-rc.1 is an RC, v0.2.0 is stable.
+# LingRan releases are signed locally. A version tag must not launch a second publisher.
 # The test job and one build job per architecture (Windows and Linux) run side by side with a
 # read-only token, the Linux builds' installs are tried on each supported distribution; only the
 # publish job can write to the repo, and it only uploads what the build jobs made.
@@ -7,8 +7,7 @@
 name: release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read

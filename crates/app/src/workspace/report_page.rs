@@ -28,8 +28,8 @@ use crate::theme;
 /// fewer, see `issue_url`). The log files hold 512 KB each.
 const LOG_BYTES: usize = 128 * 1024;
 
-/// Where a report can also be sent, for people without a GitHub account.
-const SUPPORT_EMAIL: &str = "service@koimsurai.com";
+/// The fork has no support mailbox. Do not send its reports to upstream.
+const SUPPORT_EMAIL: Option<&str> = option_env!("ARKE_SUPPORT_EMAIL");
 
 /// Result of the last action, shown in the card: a message or the error text.
 #[derive(Clone, Default)]
@@ -406,11 +406,12 @@ impl Workspace {
 
     /// Copies [`SUPPORT_EMAIL`] to the clipboard.
     fn copy_support_email(&mut self, cx: &mut Context<Self>) {
+        let Some(address) = SUPPORT_EMAIL else { return };
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
         let (tx, rx) = flume::bounded::<Result<String, ReportError>>(1);
         crate::explorer::spawn_thread("report-email", move || {
             let result = shell
-                .set_clipboard_text(SUPPORT_EMAIL)
+                .set_clipboard_text(address)
                 .map(|()| t!("report.email_copied").into_owned())
                 .map_err(ReportError::from);
             let _ = tx.send(result);
@@ -497,7 +498,8 @@ pub(super) fn report_card(
     scrollbar: &crate::scrollbar::ScrollbarDrag,
     cx: &mut Context<SettingsPanel>,
 ) -> gpui::AnyElement {
-    let repo = build_info::RELEASES_REPO;
+    // A fork can publish releases without enabling GitHub Issues.
+    let repo = option_env!("ARKE_ISSUES_REPO").unwrap_or_default();
     let note = cx.try_global::<ReportNote>().cloned().unwrap_or_default().0;
     let mut actions = div().flex().flex_wrap().gap(theme::s_8());
     if !repo.is_empty() {
@@ -549,7 +551,9 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(t!("report.email", address = SUPPORT_EMAIL).into_owned()),
+                .child(
+                    t!("report.email", address = SUPPORT_EMAIL.unwrap_or_default()).into_owned(),
+                ),
         )
         .child(button(
             "report-email-copy",
@@ -633,7 +637,7 @@ pub(super) fn report_card(
             Rc::clone(scrollbar),
         ))
         .child(actions)
-        .child(email)
+        .when(SUPPORT_EMAIL.is_some(), |el| el.child(email))
         .children(note.map(|note| {
             let (icon, color, text) = match note {
                 Ok(text) => (Icon::Check, theme::signal(), text),

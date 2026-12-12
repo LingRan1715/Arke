@@ -3,7 +3,7 @@
 ;   iscc /DAppVersion=0.4.0 /DArch=x64 /DSourceExe=..\dist\arke-0.4.0.exe /O..\dist installer\arke.iss
 ;
 ; `cargo xtask build` runs this when Inno Setup is installed. It installs for the current user by
-; default (%LOCALAPPDATA%\Programs\Arke, no administrator approval); the first dialog also offers
+; default (%LOCALAPPDATA%\Programs\Arke-Integrated, no administrator approval); the first dialog also offers
 ; "all users" (Program Files). Besides the files it only writes the uninstall entry Windows lists
 ; under Settings > Apps, and for all users Arke's COM class (see [Registry]).
 ;
@@ -50,29 +50,29 @@
 #endif
 
 [Setup]
-AppId={{3593FF9D-559F-4CAF-98F5-21A310C846D4}
+AppId={{B19CB57D-B67F-427C-A48C-134CD1D8031F}
 AppName=Arke
 AppVersion={#AppVersion}
-AppVerName=Arke {#AppVersion}
-AppPublisher=Arke contributors
-AppPublisherURL=https://github.com/Koimsurai/Arke
-AppSupportURL=https://github.com/Koimsurai/Arke/issues
-AppUpdatesURL=https://github.com/Koimsurai/Arke/releases
+AppVerName={cm:EditionName} {#AppVersion}
+AppPublisher=LingRan1715
+AppPublisherURL=https://github.com/LingRan1715/Arke/tree/lingran
+AppSupportURL=https://github.com/LingRan1715/Arke/blob/lingran/docs/desktop-menu.md
+AppUpdatesURL=https://github.com/LingRan1715/Arke/releases
 VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
 VersionInfoProductName=Arke
-VersionInfoDescription=Arke setup
-DefaultDirName={autopf}\Arke
+VersionInfoDescription=Arke - LingRan Edition Setup
+DefaultDirName={autopf}\Arke-Integrated
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed={#ArchAllowed}
 ArchitecturesInstallIn64BitMode={#ArchAllowed}
 MinVersion=10.0.17763
 OutputBaseFilename=arke-{#AppVersion}{#ArchSuffix}-setup
 SetupIconFile=..\crates\app\assets\brand\arke.ico
 UninstallDisplayIcon={app}\arke.exe
-UninstallDisplayName=Arke
+UninstallDisplayName={cm:EditionName}
 WizardStyle=modern {#WizardMode}
 WizardSizePercent=100
 WizardImageFile=wizard-100.bmp,wizard-125.bmp,wizard-150.bmp,wizard-175.bmp,wizard-200.bmp
@@ -110,11 +110,14 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform while installing [name], then click Install.
 
 [CustomMessages]
+en.EditionName=Arke (LingRan Edition)
 en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?
 #if ZhTw
+zhtw.EditionName=Arke 桌面增強版
 zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
 #endif
 #if ZhCn
+zhcn.EditionName=Arke 桌面增强版
 zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
 
@@ -123,12 +126,17 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\desktop-menu.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The installed copy's AppUserModelID (`crates/platform/src/windows/app_id.rs`): pinned from
 ; these, Arke shares the taskbar button of its windows (#589).
-Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"
-Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "Koimsurai.Arke"; Tasks: desktopicon
+Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"
+Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"; Tasks: desktopicon
 
 [Registry]
 ; All users only (#451): "Open folders in Arke" points folders at Arke's COM class from HKCU, but a

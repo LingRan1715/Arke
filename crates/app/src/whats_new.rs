@@ -104,14 +104,16 @@ pub(crate) fn set_media_for_test(name: &str, light: Vec<u8>, dark: Vec<u8>) {
     ));
 }
 
-/// Tests: the changelog every language reads, in place of the ones built in.
 #[cfg(test)]
-static TEST_CHANGELOG_BUILT_IN: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+thread_local! {
+    // GPUI fixtures must not replace the embedded history for unrelated tests.
+    static TEST_CHANGELOG_BUILT_IN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
 
 /// Tests: makes `md` the changelog in every language, as if built in (`None`: the real ones).
 #[cfg(test)]
 pub(crate) fn set_changelog_for_test(md: Option<&str>) {
-    *TEST_CHANGELOG_BUILT_IN.lock() = md.map(str::to_owned);
+    TEST_CHANGELOG_BUILT_IN.set(md.map(str::to_owned));
 }
 
 /// Language of the notes for the current UI language.
@@ -127,7 +129,7 @@ pub(crate) fn notes_lang() -> &'static str {
 pub(crate) fn releases(lang: &str) -> Vec<Release> {
     #[cfg(test)]
     {
-        let set = TEST_CHANGELOG_BUILT_IN.lock().clone();
+        let set = TEST_CHANGELOG_BUILT_IN.with_borrow(Clone::clone);
         if let Some(md) = set {
             return notes::parse_changelog(&md);
         }
@@ -625,6 +627,7 @@ mod tests {
 
     #[test]
     fn the_built_in_notes_cover_this_version_in_every_language() {
+        super::set_changelog_for_test(None);
         let version = env!("CARGO_PKG_VERSION");
         for lang in notes::LANGS {
             let all = releases(lang);

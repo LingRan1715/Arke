@@ -11,3 +11,9 @@ of the license requires.
 Modified by LingRan1715 on 2026-12-12 and 2026-12-13. This unofficial Windows build
 integrates optional desktop context menus and the More options submenu into Arke.
 See docs/desktop-menu.md for setup, changes and limitations.
+
+On 2026-12-13 LingRan1715 added a separate Windows installer, localized About
+page and signed update channel for the unofficial LingRan edition. Based on
+Koimsurai/Arke v0.13.0-rc.1 (3f40e8d). Released under AGPL-3.0-only.
+The matching source and build instructions accompany each release at
+https://github.com/LingRan1715/Arke/releases .

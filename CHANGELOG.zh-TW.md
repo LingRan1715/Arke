@@ -2,6 +2,15 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 1.0.0 (2026-12-13)
+
+### 新功能
+
+- 此版本由 LingRan1715 基於 Koimsurai/Arke v0.13.0-rc.1 修改，適用於 Windows x64，採用獨立版本號。
+- 在設定 → 整合中啟用桌面右鍵選單。「更多選項」會展開 Arke 子選單。按住 Shift 再按右鍵可暫時使用 Windows 選單。
+- 安裝程式可在原目錄升級先前的整合版，沿用既有設定。現在可在 Windows 已安裝的應用程式中找到並解除安裝此版本。
+- 「關於與更新」連到 lingran 分支。程式從 LingRan1715/Arke 取得更新，安裝前會驗證本分支的更新簽章。
+
 ## 0.12.3 (2026-12-10)
 
 ### 修正

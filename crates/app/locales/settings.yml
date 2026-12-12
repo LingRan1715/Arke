@@ -2866,6 +2866,28 @@ settings.about:
   ru: "О программе и обновления"
   fr: "À propos et mises à jour"
   ko: "정보 및 업데이트"
+settings.fork_title:
+  en: "Arke · LingRan Edition"
+  zh-TW: "Arke 桌面增強版"
+  zh-CN: "Arke 桌面增强版"
+  de: "Arke · LingRan-Edition"
+  es: "Arke · Edición LingRan"
+  pt-BR: "Arke · Edição LingRan"
+  ja: "Arke · LingRan 版"
+  ru: "Arke · Версия LingRan"
+  fr: "Arke · Édition LingRan"
+  ko: "Arke · LingRan 에디션"
+settings.fork_credit:
+  en: "LingRan1715 · lingran · Unofficial fork of Koimsurai/Arke"
+  zh-TW: "LingRan1715 維護 · lingran 分支 · 基於 Koimsurai/Arke 的非官方版本"
+  zh-CN: "LingRan1715 维护 · lingran 分支 · 基于 Koimsurai/Arke 的非官方版本"
+  de: "LingRan1715 · lingran · Inoffizieller Fork von Koimsurai/Arke"
+  es: "LingRan1715 · lingran · Versión no oficial de Koimsurai/Arke"
+  pt-BR: "LingRan1715 · lingran · Versão não oficial de Koimsurai/Arke"
+  ja: "LingRan1715 · lingran · Koimsurai/Arke の非公式フォーク"
+  ru: "LingRan1715 · lingran · Неофициальный форк Koimsurai/Arke"
+  fr: "LingRan1715 · lingran · Version non officielle de Koimsurai/Arke"
+  ko: "LingRan1715 · lingran · Koimsurai/Arke의 비공식 포크"
 settings.about_tagline:
   en: A fast file explorer for Windows
   zh-TW: 快速的 Windows 檔案總管
