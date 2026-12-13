@@ -66,9 +66,41 @@
 | 日常操作 | [功能一览](docs/features.md) · [快捷键](docs/keyboard.md) · [搜索语法](docs/search.md) · [初次使用时的布局](docs/onboarding-presets.md) |
 | 系统集成 | [桌面菜单](docs/desktop-menu.md) · [管理员模式](docs/admin-preview.md) · [系统改动与卸载](docs/system-changes.md) · [搜索索引](docs/change-journal.md) |
 | 安全与反馈 | [下载验证和安全问题](SECURITY.md) · [问题反馈与参与开发](CONTRIBUTING.md) · [功能边界](docs/what-arke-wont-do.md) |
-| 开发与发布 | [构建和更新](docs/lingran-release.md) · [项目结构](docs/architecture.md) · [界面设计](docs/design.md) · [程序接口](docs/integration.md) · [性能测量](docs/benchmarks.md) |
+| 开发与发布 | [文件结构](#项目文件结构) · [源码架构](docs/architecture.md) · [构建和更新](docs/lingran-release.md) · [界面设计](docs/design.md) · [程序接口](docs/integration.md) · [性能测量](docs/benchmarks.md) |
 
 `lingran` 是个人版的默认分支。`main` 保留原版代码，方便对照和跟进上游。下载个人版请使用上面的发布页。
+
+## 项目文件结构
+
+```text
+Arke/
+├── .github/                  GitHub 工作流、问题模板和图片
+├── crates/                   Arke 程序源码
+├── docs/                     中文文档
+│   ├── installation.md       安装与使用指南
+│   ├── features.md           功能介绍
+│   ├── keyboard.md           快捷键说明
+│   ├── desktop-menu.md       桌面右键菜单
+│   ├── admin-preview.md      管理员模式
+│   └── ...
+├── installer/                Windows 安装脚本和界面素材
+├── packaging/                原项目的 Linux 打包文件
+├── third_party/              第三方依赖及补丁
+├── tools/                    开发、测试和打包工具
+│   ├── build-lingran.ps1     个人版打包脚本
+│   └── ...
+├── README.md                 项目首页与个人版改动对比
+├── CHANGELOG.md              默认更新日志
+├── CHANGELOG.zh-CN.md        简体中文更新日志
+├── CHANGELOG.zh-TW.md        繁体中文更新日志
+├── CONTRIBUTING.md           问题反馈与开发指南
+├── SECURITY.md               安全说明与下载验证
+├── LICENSE                   AGPL-3.0 许可证原文
+├── NOTICE                    版权与修改声明
+├── THIRD_PARTY_LICENSES.md   第三方许可证原文
+├── THIRD_PARTY_NOTICES.md    第三方声明
+└── ...                       其他工程配置
+```
 
 ## 致谢与许可
 
