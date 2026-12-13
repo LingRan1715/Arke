@@ -20,7 +20,7 @@ default-members = ["crates/app", "crates/indexd"]
 exclude = ["third_party"]
 
 [workspace.package]
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-only"
@@ -132,6 +132,7 @@ minisign-verify = "0.2.5"
 minisign = { version = "0.7.9", default-features = false }
 # The release tooling reads the signing key's bytes itself (xtask `signing_key`).
 base64 = "0.22"
+zeroize = "1"
 
 # ─── Lints (crates opt in with `[lints] workspace = true`)
 [workspace.lints.rust]

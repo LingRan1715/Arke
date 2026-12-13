@@ -25,3 +25,7 @@ https://github.com/LingRan1715/Arke/releases .
 On 2026-12-14 LingRan1715 integrated Koimsurai/Arke v0.13.0-rc.3
 (b7254b96) with the desktop menus and administrator session. The unofficial
 edition now checks for stable releases only.
+
+LingRan1715 released version 1.0.2 on 2026-12-14 with Windows desktop
+application commands, system file templates, configurable path copying
+and local signing support for the release tool.

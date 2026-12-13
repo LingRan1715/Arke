@@ -6,10 +6,37 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.0.2](https://github.com/LingRan1715/Arke/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
 | [1.0.1](https://github.com/LingRan1715/Arke/releases/tag/v1.0.1) | 可选的管理员常驻、按账户登录启动、窗口权限标记和外部请求限制 |
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.0.2 (2026-12-14)
+
+### Highlights
+
+- **File icons** Common file types have distinct shapes and colors, even in a list. <!-- media: file-icons -->
+- **List view** Press Ctrl+Shift+5 to arrange names down one column and into the next. Scroll sideways with the mouse wheel. <!-- media: list-view -->
+- **Per-folder views** Folders remember their view, sort order, grouping and column widths. Subfolders inherit the nearest saved settings until you choose their own. <!-- media: own-view -->
+- **Network copies** Arke can transfer several small files at once on Windows network shares. Pause and resume from the progress card. <!-- media: network-copy -->
+
+### Features
+
+- More options on the desktop now includes desktop-specific commands such as Open with Code and NVIDIA App when those apps register them.
+- New on the desktop lists the shortcuts, documents, images and archives available through Windows. Shift+right-click still opens the Windows desktop menu.
+- Copy path on the desktop and in folders follows the same preference for plain paths, quotes or forward slashes.
+- About & updates now accepts only signed stable releases from LingRan1715/Arke. The RC and Nightly options are gone. You can still check manually or turn off automatic updates.
+- The optional administrator session remains available. Arke checks the Windows account on incoming requests and continues to restrict external operations in elevated sessions.
+- This release integrates Koimsurai/Arke v0.13.0-rc.3. Search supports wildcards such as *.png and report?.docx. Add files to Favorites and hide individual drives or cloud folders in the sidebar.
+- Group by a different column in Details, right-click a group heading to collapse or expand all groups, or press Ctrl+numpad plus to fit all columns. Dates follow Windows regional settings.
+- Pause and resume a copy, move, delete or extraction. The taskbar shows progress. Quick Look remembers volume and mute settings for audio and video.
+- Open the Windows unlock dialog for BitLocker drives. Approving Get access permanently on an inaccessible folder changes permissions that remain in effect after uninstalling Arke.
+
+### Fixes
+
+- Shift+right-click inside a folder shows extended Windows commands immediately. Duplicate submenus are merged. Window resizing, restoring maximized windows and drag-and-drop are more reliable.
+- Arke checks files extracted from RAR archives. WebDAV asks before following a redirect to another server and keeps credentials on the original server.
 
 ## 1.0.1 (2026-12-13)
 

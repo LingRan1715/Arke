@@ -519,23 +519,27 @@ fn chinese_file_names_sort_without_panic(cx: &mut TestAppContext) {
         r"C:\zh",
         vec![
             file("報表_10.xlsx", 1),
-            file("報告_2.docx", 1),
             file("報告_10.docx", 1),
+            file("報告_2.docx", 1),
             file("照片.png", 1),
             dir("專案"),
         ],
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\zh");
     wait_until(cx, &view, "load", loaded(r"C:\zh"));
-    assert_eq!(
-        view.update(cx, |v, _| names(v)),
-        [
-            "專案",
-            "報告_2.docx",
-            "報告_10.docx",
-            "報表_10.xlsx",
-            "照片.png"
-        ]
+    // Windows orders 報表 before 報告 in zh-CN and after it in zh-TW. The fallback
+    // uses Unicode order. Check folders first and numeric order independently.
+    let mut expected = ["報告_2.docx", "報告_10.docx", "報表_10.xlsx", "照片.png"];
+    if arke_core::collate::available() {
+        expected.sort_by_cached_key(|name| file(name, 1).collation().to_vec());
+    }
+    let listed = view.update(cx, |v, _| names(v));
+    assert_eq!(listed.first().map(String::as_str), Some("專案"));
+    assert_eq!(&listed[1..], expected);
+    assert!(
+        listed
+            .windows(2)
+            .any(|pair| pair == ["報告_2.docx", "報告_10.docx"])
     );
 }
 

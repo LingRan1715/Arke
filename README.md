@@ -7,7 +7,7 @@
 <p align="center">
   原作者 <a href="https://github.com/Koimsurai">Koimsurai</a> ·
   <a href="https://github.com/Koimsurai/Arke">原项目 Arke</a> ·
-  当前源码已合入 <a href="https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f">v0.13.0-rc.3</a>
+  个人版 1.0.2 已合入 <a href="https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f">v0.13.0-rc.3</a>
 </p>
 
 <p align="center">
@@ -20,17 +20,17 @@
 
 ## 相比原版，改了什么？
 
-原版已经支持多标签、双栏、预览、搜索、文件夹接管和 `Win+E`。下表以个人版 1.0.1 和它所基于的原版为准。当前开发分支还合入了上游的[列表视图、分组和文件操作改进](docs/features.md)，这些改动未包含在 1.0.1 安装包里。
+原版已经支持多标签、双栏、预览、搜索、文件夹接管和 `Win+E`。个人版 1.0.2 补全了桌面软件命令和“新建”菜单，合入了上游的[列表视图、分组和文件操作改进](docs/features.md)。[查看 1.0.2 更新日志](CHANGELOG.zh-CN.md#102-2026-12-14)。
 
-| 原版 v0.13.0-rc.1 | 个人版 1.0.1 |
+| 原版 v0.13.0-rc.3 | 个人版 1.0.2 |
 | --- | --- |
 | **桌面右键** 由 Windows 处理 | 可以让 Arke 接管桌面空白处和图标的右键，任务栏保持原样 |
 | **更多选项** 在桌面沿用系统菜单 | 像 Arke 文件夹窗口一样，在旁边展开子菜单，按所选项目加载扩展命令 |
 | **运行权限** 默认为普通权限，按操作请求授权 | 安装时可开启管理员常驻，窗口右上角显示盾牌 |
 | **登录启动** 支持普通权限自启 | 可在当前账户登录时启动管理员会话，`Win+E`、本地文件夹和文件定位共用这个会话 |
-| **安装与更新** 跟随原作者的版本和发布渠道 | 独立安装项和版本号。“关于与更新”、下载和更新签名均对应此分支 |
+| **安装与更新** 跟随原作者的版本和发布渠道 | 独立安装项和版本号，只接收本分支的签名正式版更新 |
 
-[查看原版基线到个人版 1.0.1 的代码差异](https://github.com/LingRan1715/Arke/compare/3f40e8d707e8379b17cb75acae7b71041bde3f3f...v1.0.1) · [查看修改声明](NOTICE)
+[查看原版基线到个人版 1.0.2 的代码差异](https://github.com/LingRan1715/Arke/compare/b7254b96c246b9927871c9611f3a24505cf2d61f...v1.0.2) · [查看修改声明](NOTICE)
 
 ## 第一次使用
 
@@ -54,10 +54,10 @@
 | 需要什么 | 去哪里找 |
 | --- | --- |
 | 最新个人版 | [最新正式发布](https://github.com/LingRan1715/Arke/releases/latest) · [全部历史版本](https://github.com/LingRan1715/Arke/releases) |
-| 1.0.1 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.0.1/arke-1.0.1-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.0.1/arke-1.0.1.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.0.1/arke-1.0.1-source.zip) |
+| 1.0.2 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.0.2/arke-1.0.2-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.0.2/arke-1.0.2.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.0.2/arke-1.0.2-source.zip) |
 | 原作者发布的版本 | [Koimsurai 的原版发布页](https://github.com/Koimsurai/Arke/releases) |
 
-个人版从 `1.0.0` 开始独立编号，版本号不能和原版直接比较。当前源码只接收 `LingRan1715/Arke` 发布的签名正式版更新。原版和个人版共用部分用户数据及搜索服务，切换前请备份设置，避免同时接管系统。
+个人版从 `1.0.0` 开始独立编号，版本号不能和原版直接比较。从 `1.0.2` 起只接收 `LingRan1715/Arke` 发布的签名正式版更新。原版和个人版共用部分用户数据及搜索服务，切换前请备份设置，避免同时接管系统。
 
 ## 文档导航
 

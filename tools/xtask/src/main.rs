@@ -30,8 +30,8 @@
 //!                                                 release.toml; needs GITHUB_TOKEN; curl), each
 //!                                                 file Arke downloads signed with
 //!                                                 MINISIGN_SECRET_KEY (.minisig)
-//! cargo xtask sign-windows                        sign local x64 assets and notes without uploading
-//! cargo xtask sign-check                          check that MINISIGN_SECRET_KEY is the key whose
+//! cargo xtask sign-windows [--local-key]          sign local x64 assets and notes without uploading
+//! cargo xtask sign-check [--local-key]            check that the signing key is the key whose
 //!                                                 public half Arke has, without releasing
 //! cargo xtask gpui-patches <export|apply|check> ...
 //!                                                 keep the GPUI changes in third_party as patch
@@ -72,6 +72,8 @@ use notes::{Bump, ChangeText, LANGS};
 
 mod gpui_patches;
 mod i18n;
+#[cfg(windows)]
+mod local_signing;
 use arke_notes as notes;
 
 fn root() -> PathBuf {
@@ -1052,8 +1054,8 @@ fn write_sha256(file: &Path) -> Result<(String, u64)> {
 }
 
 /// Keep signing separate from compiling and publishing. No network or GitHub access is needed.
-fn cmd_sign_windows() -> Result<()> {
-    let key = signing_key()?;
+fn cmd_sign_windows(args: &[String]) -> Result<()> {
+    let key = signer_key(args)?;
     check_key(&key)?;
     let version = fmt_triple(current_version()?);
     let dist = root().join("dist");
@@ -1087,6 +1089,17 @@ fn cmd_sign_windows() -> Result<()> {
     Ok(())
 }
 
+/// Only the two offline signing commands can opt into the current user's protected key.
+/// In particular, `publish` never implicitly reads a key from this PC.
+fn signer_key(args: &[String]) -> Result<minisign::SecretKey> {
+    match args {
+        [] => signing_key(),
+        #[cfg(windows)]
+        [flag] if flag == "--local-key" => local_signing::update_key(),
+        _ => bail!("expected no arguments or --local-key on Windows"),
+    }
+}
+
 /// The update signing key from `MINISIGN_SECRET_KEY` (an unencrypted minisign secret key, as
 /// `minisign -G -W` writes it; the release workflow passes the repository secret). The public half
 /// is built into Arke (`update_sig.rs`).
@@ -1095,7 +1108,7 @@ fn signing_key() -> Result<minisign::SecretKey> {
         .ok()
         .filter(|t| !t.trim().is_empty())
         .context("MINISIGN_SECRET_KEY must be set: Arke only installs signed updates")?;
-    secret_key_from(&text)
+    secret_key_from(&zeroize::Zeroizing::new(text))
 }
 
 /// An unencrypted minisign secret key from its text: the whole file or the key line alone. Read
@@ -1112,7 +1125,8 @@ fn secret_key_from(text: &str) -> Result<minisign::SecretKey> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(line)
         .map_err(|e| anyhow!("MINISIGN_SECRET_KEY isn't base64: {e}"))?;
-    minisign::SecretKey::from_bytes(&bytes).map_err(|e| anyhow!("MINISIGN_SECRET_KEY: {e}"))
+    minisign::SecretKey::from_bytes(&zeroize::Zeroizing::new(bytes))
+        .map_err(|e| anyhow!("MINISIGN_SECRET_KEY: {e}"))
 }
 
 /// What a signature vouches for besides the bytes: the release asset name and the version, so a
@@ -1178,10 +1192,10 @@ fn check_key(key: &minisign::SecretKey) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask sign-check`: the CI secret against the keys built into Arke.
-fn cmd_sign_check() -> Result<()> {
-    check_key(&signing_key()?)?;
-    println!("MINISIGN_SECRET_KEY matches the update key built into Arke");
+/// `cargo xtask sign-check`: the signing key against the keys built into Arke.
+fn cmd_sign_check(args: &[String]) -> Result<()> {
+    check_key(&signer_key(args)?)?;
+    println!("Signing key matches the update key built into Arke");
     Ok(())
 }
 
@@ -1558,8 +1572,8 @@ fn main() -> ExitCode {
         Some("licenses") => cmd_licenses(),
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
-        Some("sign-check") => cmd_sign_check(),
-        Some("sign-windows") => cmd_sign_windows(),
+        Some("sign-check") => cmd_sign_check(rest),
+        Some("sign-windows") => cmd_sign_windows(rest),
         Some("gpui-patches") => gpui_patches::run(&root(), rest),
         _ => Err(anyhow!(
             "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|sign-windows|gpui-patches> ..."
