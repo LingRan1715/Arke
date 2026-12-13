@@ -1,24 +1,26 @@
-name: 程序问题
-description: 报告 Arke 个人适配版中出现的异常。
-labels: [bug]
+name: 程序问题 / Bug report
+description: 报告 Arke 个人适配版中出现的异常。 / Report a problem in the LingRan edition.
+labels: [bug, triage]
 body:
   - type: markdown
     attributes:
       value: |
         请先确认“设置 → 关于与更新”中的源码链接指向 LingRan1715/Arke。每次只报告一个问题。涉及管理员权限、桌面菜单或打开文件所在位置时，请注明集成开关和窗口盾牌状态。
 
-        可以从“设置 → 关于与更新 → 反馈问题”生成报告。公开提交前，请检查并移除私人路径、服务器地址、账户和敏感文件名。安全漏洞请先阅读[安全说明](https://github.com/LingRan1715/Arke/blob/lingran/SECURITY.md)。
+        可以从“设置 → 关于与更新 → 反馈问题”生成报告，包含安装方式、设置、内存、安全软件、磁盘信息以及选填的近期日志。请检查预览并移除私人路径、服务器地址、账户和敏感文件名。安全漏洞请先阅读[安全说明](https://github.com/LingRan1715/Arke/blob/lingran/SECURITY.md)。
+
+        文字问题请用“翻译问题”表单，新需求请用“功能建议”表单。
   - type: textarea
     id: what-happened
     attributes:
-      label: 发生了什么？
+      label: 发生了什么？ / What happened?
       description: 请描述实际结果。如有错误提示，请附不含个人信息的原文。
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 如何复现？
+      label: 如何复现？ / Steps to reproduce
       placeholder: |
         1. 在“设置 → 集成”启用桌面右键菜单。
         2. 在桌面空白处点击鼠标右键。
@@ -26,11 +28,11 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: 你希望看到什么结果？
+      label: 你希望看到什么结果？ / Expected result
   - type: input
     id: version
     attributes:
-      label: Arke 版本
+      label: Arke 版本 / Arke version
       description: 可在“设置 → 关于与更新”中查看。开发版请补充提交号。
       placeholder: "1.0.1"
     validations:
@@ -38,7 +40,7 @@ body:
   - type: dropdown
     id: platform
     attributes:
-      label: 平台
+      label: 平台 / Platform
       description: 个人版目前发布 Windows x64。其他构建请说明来源。
       options:
         - Windows
@@ -49,7 +51,7 @@ body:
   - type: input
     id: windows
     attributes:
-      label: 系统版本
+      label: 系统版本 / OS version
       description: 在 Windows 中运行 `winver` 可查看版本。使用 Linux 自行构建时，请填写发行版、内核和桌面环境。
       placeholder: "例如 Windows 11 24H2（26100.2033）"
     validations:
@@ -57,7 +59,7 @@ body:
   - type: dropdown
     id: arch
     attributes:
-      label: 程序架构
+      label: 程序架构 / Architecture
       options:
         - x64
         - ARM64
@@ -66,13 +68,13 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: 相关日志
+      label: 相关日志 / Log
       description: 只粘贴问题发生前后的必要片段。Windows 日志在 `%LOCALAPPDATA%\Arke\arke.log`，Linux 日志在 `~/.local/state/arke/arke.log`。请先检查并删除敏感内容。
       render: text
   - type: checkboxes
     id: searched
     attributes:
-      label: 提交前确认
+      label: 提交前确认 / Before you submit
       options:
         - label: 我已经检索过现有问题，没有找到相同报告。
           required: true

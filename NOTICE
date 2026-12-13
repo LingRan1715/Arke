@@ -21,3 +21,7 @@ account-specific logon and restricted folder navigation in version 1.0.1.
 The portable preview remains a separate developer build.
 The matching source and build instructions accompany each release at
 https://github.com/LingRan1715/Arke/releases .
+
+On 2026-12-14 LingRan1715 integrated Koimsurai/Arke v0.13.0-rc.3
+(b7254b96) with the desktop menus and administrator session. The unofficial
+edition now checks for stable releases only.

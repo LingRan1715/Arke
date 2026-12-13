@@ -1,6 +1,6 @@
 # 第三方依赖的本地补丁
 
-这里记录 [Arke 原项目](https://github.com/Koimsurai/Arke) 对 crates.io 软件包做的修改，供维护者核对依赖。工作区 [Cargo.toml](../Cargo.toml) 的 `[patch.crates-io]` 指向本地副本。各软件包保留原许可，完整文本见[第三方依赖许可](../THIRD_PARTY_LICENSES.md)。下文的性能数字、问题描述和测试环境来自[原始补丁说明](https://github.com/Koimsurai/Arke/blob/3f40e8d707e8379b17cb75acae7b71041bde3f3f/third_party/README.md)，用于解释修改原因。
+这里记录 [Arke 原项目](https://github.com/Koimsurai/Arke) 对 crates.io 软件包做的修改，供维护者核对依赖。工作区 [Cargo.toml](../Cargo.toml) 的 `[patch.crates-io]` 指向本地副本。各软件包保留原许可，完整文本见[第三方依赖许可](../THIRD_PARTY_LICENSES.md)。下文的性能数字、问题描述和测试环境来自[原始补丁说明](https://github.com/Koimsurai/Arke/blob/b7254b96c246b9927871c9611f3a24505cf2d61f/third_party/README.md)，用于解释修改原因。
 
 [补丁维护](#补丁文件) · [Linux 窗口](#gpui-pre-linux-0314) · [Linux 渲染](#gpui-pre-wgpu-0314) · [Windows](#gpui-pre-windows-0314) · [无障碍](#accesskit_windows-0340) · [输入法](#xim-ctext-030) · [GPUI 核心](#gpui-pre-0314)
 
@@ -102,6 +102,8 @@
 
 ### 窗口创建、移动和销毁
 
+- **拖动窗口边缘**　`src/events.rs` 收到 `WM_SIZE` 时只记录最新尺寸。`src/window.rs` 的 `draw` 在每帧绘制前通过 `src/directx_renderer.rs` 的 `apply_pending_resize` 调整一次交换链，失败时在此处处理设备失效。调整窗口大小的计时器继续执行任务，已有垂直同步驱动的窗口不再重复绘制。见问题 1340。
+- **记住最大化状态**　`src/window.rs` 的 `comes_back_maximized` 让应用在保存最小化窗口的位置时，仍能分辨还原后应为最大化还是普通窗口。
 - **拖动搜索框移动窗口**　`PlatformWindow::start_window_move` 在 `ReleaseCapture` 后发送带 `SC_MOVE | HTCAPTION` 的 `WM_SYSCOMMAND`，由系统接管移动循环，避免先被搜索框消费鼠标按下。
 - **直接最大化**　`WindowsWindow::new` 配合 `WindowParams::maximized`，让按 `WindowBounds::Maximized` 打开的前台窗口在首次定位时使用 `SW_SHOWMAXIMIZED`，仍保留还原位置。避免先显示还原尺寸再异步最大化的闪烁。见问题 244。
 - **关闭后清理**　`impl Drop for WindowsWindow` 先用 `IsWindow` 判断系统是否已销毁窗口，跳过重复隐藏、撤销拖放目标和销毁操作。`handle_destroy_msg` 在 `WM_DESTROY` 时便撤销拖放目标，让 OLE 在窗口仍存在时释放包括渲染器在内的引用。原作者在 ARM64 设备连续关闭 15 个窗口后记录到进程内存从 569 MB 降到 118 MB，残留显存从 1.45 GB 降到零。见问题 986、658。
@@ -128,6 +130,8 @@
 
 ### 系统消息和无障碍
 
+- **界面停顿诊断**　`src/ui_activity.rs` 记录当前窗口消息、按键转换、前台任务或 OLE 拖放回调。其他线程可通过 `ui_activity` 查看状态，用 `message_name` 解析消息。Arke 的 `crates/app/src/ui_stall.rs` 记录耗时超过半秒的工作。
+- **嵌套消息循环**　`src/dispatcher.rs` 的 `run_tasks_in_nested_loop` 在拖放等操作进入内部循环前重新投递唤醒消息，使其他前台任务仍能执行。拖放远程文件时，下载进度和取消按钮依赖它。见问题 1433。
 - **边框命中测试**　`src/events.rs` 中的 `handle_hit_test_msg`、`in_client_area` 把左右及下方缩放边框、系统标题栏等非客户区交给 `DefWindowProc`。客户区内的顶部缩放带仍自行处理。核心提供 `PlatformWindow::on_hit_test_window_control_at` 后，按系统正在询问的坐标判断最大化按钮和标题栏，避免指针移得太快时仍按前一帧位置返回 `HTCLIENT`，影响 Windows 11 的贴靠布局。旧接口保留以兼容其他平台。
 - **调整窗口大小**　`handle_nc_mouse_down_msg`、`is_resize_border` 和 `handle_set_cursor` 在缩放边缘收到左键按下时直接交给系统。这样应用的监听器不会抢走调整大小的操作，GPUI 也不会一直等待被系统循环接收的松手事件。参考 [Zed 的相关修改](https://github.com/zed-industries/zed/pull/67410)及问题 658。
 - **粘贴**　`handle_paste_msg` 和 `paste_keystroke` 将 `WM_PASTE` 转换为自带 Ctrl 状态的 Ctrl+V，让文本框粘贴文字、文件列表粘贴文件。默认窗口没有原生编辑控件时，直接交给系统可能忽略剪贴板管理器发来的消息。
@@ -158,6 +162,8 @@
 
 ### 文字、触屏和视频
 
+- **字形与字体匹配**　`src/direct_write.rs` 的 `picked_faces` 保留 DirectWrite 选用的字体对象，避免释放后复用地址造成字符错乱。由 `font_drawing` 和 `same_font_file` 核对同名字体是否来自同一个文件。
+- **测试属性**　`src/directx_renderer.rs` 和 `src/util.rs` 的测试显式引入标准 `test` 属性，避免与 `gpui::test` 冲突。
 - **排版语言**　`src/direct_write.rs` 的 `DirectWriteState::layout_locale`、`set_locale`、`layout_line_without_separators` 和 `DirectWriteTextSystem::new` 使字体回退使用 `PlatformTextSystem::set_locale` 指定的界面语言。同一个汉字在不同语言下可使用对应字形。传入 `None` 恢复 `GetUserDefaultLocaleName`。系统名称去掉尾部空字符，字体名称仍按用户语言读取，缓存不依赖排版语言。
 - **触摸输入**　`src/touch.rs`、`src/events.rs` 的 `handle_pointer_msg`、`handle_pointer_capture_changed_msg`、`touch_event`、`WM_POINTER*` 分支和 `WindowsWindowState::touches` 将 `PT_TOUCH` 接触转换为 `PlatformInput::Touch`。由 GPUI 将轻点、拖动、惯性滚动和长按转换为操作，`ScrollSource::Touch` 标记滚动来源，应用在 `crates/app/src/touch_hold.rs` 接受长按。处理后不再把同一次触摸交给系统合成鼠标拖动。触控笔、触控板、鼠标和标题栏等 `WM_NCPOINTER*` 消息不变。见问题 378。
 - **触点生存期**　Windows 会复用指针编号，因此每次接触分配新 `TouchId`，忽略未移动的重复事件。无法接收新输入期间开始的接触交给默认窗口过程。已分发而在这期间结束的接触，会在下一个触摸事件前报告取消，避免单指识别器持续等待。锚定弹窗收到 `WM_POINTERACTIVATE` 时继续保持不激活。
@@ -213,6 +219,8 @@
 
 ### 窗口与跨应用拖放
 
+- **关闭后的输入**　`src/window.rs` 中 `Window::new` 的输入回调忽略刚关闭的窗口收到的后续事件，例如中键关闭最后一个标签后松开按键，只保留调试记录。见问题 1283。
+- **从键盘切换到拖放**　`Window::dispatch_event` 在外部拖动进入、移动和放下时将 `last_input_modality` 切换为鼠标操作，保证在键盘输入后立即拖入文件时也能找到放置目标。
 - **初始最大化**　以 `WindowBounds::Maximized` 打开时，`Window::new` 设置 `WindowParams::maximized`，让 Windows 首次显示就使用最大化位置。其他平台可忽略这个选项。见问题 244。
 - **延后显示**　`Window::new` 在 `a11y_init` 完成后调用默认无操作的 `PlatformWindow::show_deferred`，再读取激活、可见、最大化和全屏状态。这使此前隐藏窗口的平台能够先完成无障碍初始化。
 - **弹窗重新定位**　`PlatformWindow::place_popup` 和 `Window::place_popup` 支持在内容布局后传入新尺寸和有效的 `geometry`。Wayland 合成器依此摆放不含阴影的菜单面板。`Window::new` 的帧回调发现窗口在绘制中关闭时直接结束，避免继续调度已经消失的窗口。

@@ -1,6 +1,6 @@
 # Arke 桌面增强版的构建与更新
 
-本分支是 [LingRan1715](https://github.com/LingRan1715/Arke/tree/lingran) 维护的 Windows x64 个人适配版。它基于 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 的 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，从 1.0.0 开始独立编号。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
+本分支是 [LingRan1715](https://github.com/LingRan1715/Arke/tree/lingran) 维护的 Windows x64 个人适配版，从 1.0.0 开始独立编号。1.0.1 基于原版 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，当前源码已合入 [v0.13.0-rc.3](https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f)。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
 
 ## 安装或升级
 
@@ -25,7 +25,7 @@ pwsh -NoProfile -File .\tools\build-lingran.ps1 -Iscc 'C:\Program Files (x86)\In
 
 ## 验证与发布
 
-- 更新程序从 `LingRan1715/Arke` 的 GitHub Releases 获取版本。它会核对下载文件的内容、文件名和版本号。安装版使用 `-setup.exe`，单文件版使用普通 `.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
+- 更新程序只从 `LingRan1715/Arke` 的 GitHub Releases 获取正式版。它会核对下载文件的内容、文件名和版本号。安装版使用 `-setup.exe`，单文件版使用普通 `.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
 - 可用 `Get-FileHash -Algorithm SHA256 -LiteralPath '安装包路径'` 与同名 `.sha256` 文件比对。用可信副本中 [更新公钥列表](../crates/app/src/update_sig.rs)中的相应公钥和同名 `.minisig` 文件执行 `minisign -Vm 文件名 -P 公钥`，检查签名内的文件名及版本号。
 - 维护者发版时同步更新工作区版本、Cargo.lock、三份更新日志 和修改声明，提交并验证源码后再构建。更新软件依赖时按 [CONTRIBUTING.md](../CONTRIBUTING.md) 重新生成第三方许可文本。
 - 用 `cargo build --locked -p xtask` 单独构建签名工具。只在运行该工具的本地进程中提供匹配的 `MINISIGN_SECRET_KEY`。依次运行 `xtask.exe sign-check` 和 `xtask.exe sign-windows`，为主程序、安装包、源码及更新说明生成签名。勿在构建、源码包或发布附件中包含私钥、令牌或本机设置。

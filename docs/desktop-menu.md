@@ -1,6 +1,6 @@
 # Arke 桌面右键菜单
 
-[LingRan1715/Arke 的 lingran 分支](https://github.com/LingRan1715/Arke/tree/lingran)基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序，并为非官方增强版加入独立安装程序和更新签名。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
+[LingRan1715/Arke 的 lingran 分支](https://github.com/LingRan1715/Arke/tree/lingran)最初基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序，并为非官方增强版加入独立安装程序和更新签名。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
 
 从[增强版发布页](https://github.com/LingRan1715/Arke/releases)下载以 `-setup.exe` 结尾的 Windows x64 安装包。已有整合版可选择原目录直接升级。请勿同时启用原版和增强版的系统接管功能，两者共用设置和搜索服务。发布页同时提供相应版本的源码、构建说明、校验值和更新签名。
 
@@ -18,6 +18,7 @@
 | 桌面空白处 → 新建 | 显示 Windows 提供的快捷方式、文档、压缩文件等。可用类型随已安装的软件变化 |
 | 桌面空白处 → 更多选项 | 同时列出桌面专用命令和桌面文件夹的命令，如“通过 Code 打开”和 NVIDIA App |
 | 右键文件或文件夹 | 显示适用于当前选择的命令。可在 Arke 中显示文件或打开文件夹 |
+| 复制路径 | 遵循“复制路径的格式”设置，可加引号、保留原样或改用正斜杠 |
 | 按 Esc | 收起当前一层，继续按可关闭主菜单 |
 | 按住 Shift 再右键 | 临时打开 Windows 菜单 |
 | 右键任务栏或其他应用 | 由原程序处理 |

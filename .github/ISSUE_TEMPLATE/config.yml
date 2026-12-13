@@ -1,6 +1,9 @@
 # 保留空白表单，供以上模板无法覆盖的问题使用。是否开放问题区由仓库设置决定。
 blank_issues_enabled: true
 contact_links:
+  - name: 其他程序的打开与保存对话框
+    url: https://github.com/Koimsurai/Arke/discussions/1288
+    about: 查看原项目关于替换系统文件对话框的说明和进展。
   - name: 个人版安装和使用
     url: https://github.com/LingRan1715/Arke/blob/lingran/docs/installation.md
     about: 查看安装方式、桌面右键、管理员权限和常见问题。

@@ -5,7 +5,7 @@ use crate::{
     explorer::Explorer,
     open_request,
     platform::{SystemShell, desktop as win, spawn_thread},
-    settings::SettingsStore,
+    settings::{CopyPathStyle, SettingsStore},
     shell::{ClipboardFiles, Shell},
 };
 use arke_core::takeover::Target;
@@ -172,8 +172,9 @@ pub(crate) fn invoke(
             open_request::select_items(cx, services, folder, &files)
         }),
         _ => {
+            let style = SettingsStore::global(cx).read(cx).settings.copy_path_style;
             spawn_thread("desktop-command", move || {
-                if !execute(action, &targets, root) {
+                if !execute(action, &targets, root, style) {
                     win::info(&t!("desktop.failed"));
                 }
             });
@@ -185,7 +186,12 @@ pub(crate) fn invoke(
     }
 }
 
-fn execute(action: Action, targets: &[(PathBuf, bool)], dir: PathBuf) -> bool {
+fn execute(
+    action: Action,
+    targets: &[(PathBuf, bool)],
+    dir: PathBuf,
+    style: CopyPathStyle,
+) -> bool {
     use Action as A;
     let files = || targets.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
     let first = || targets.first().map_or(&dir, |t| &t.0);
@@ -205,7 +211,7 @@ fn execute(action: Action, targets: &[(PathBuf, bool)], dir: PathBuf) -> bool {
             };
             let text = paths
                 .iter()
-                .map(|p| format!("\"{}\"", p.display()))
+                .map(|p| style.format(&p.display().to_string()))
                 .collect::<Vec<_>>()
                 .join("\r\n");
             SystemShell.set_clipboard_text(&text).is_ok()
