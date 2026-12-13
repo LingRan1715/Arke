@@ -1,6 +1,6 @@
 name: 程序问题 / Bug report
 description: 报告 Arke 个人适配版中出现的异常。 / Report a problem in the LingRan edition.
-labels: [bug, triage]
+labels: ["bug / 程序问题", "needs-triage / 待评估"]
 body:
   - type: markdown
     attributes:

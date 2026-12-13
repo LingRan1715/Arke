@@ -1,6 +1,6 @@
 name: Translation / 翻译问题
 description: Wording that reads wrong or is missing in one of Arke's languages. / 某个语言的界面文字不对、不通顺或没翻译。
-labels: [translation, triage]
+labels: ["documentation / 文档与翻译", "needs-triage / 待评估"]
 body:
   - type: markdown
     attributes:

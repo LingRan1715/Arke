@@ -1,6 +1,6 @@
 name: 功能建议 / Feature request
 description: 说明你使用 Arke 个人适配版时想完成的任务。 / Suggest a feature for the LingRan edition.
-labels: [enhancement, triage]
+labels: ["enhancement / 功能建议", "needs-triage / 待评估"]
 body:
   - type: markdown
     attributes:
