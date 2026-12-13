@@ -311,13 +311,14 @@ fn a_settings_dropdown_closes_on_a_press_beside_it(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(1400.), px(3000.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("settings.page_tabs_windows"));
     cx.run_until_parked();
-    for id in ["update", "update-channel"] {
-        let at = cx.debug_bounds(id).expect(id).center();
-        cx.simulate_click(at, Modifiers::none());
-        cx.run_until_parked();
-    }
+    let at = cx
+        .debug_bounds("start")
+        .expect("New windows open to")
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
     assert_eq!(popups(cx).len(), 1, "the list is open in its own window");
     press(cx, point(px(40.), px(2900.)));
     assert!(

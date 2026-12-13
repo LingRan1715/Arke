@@ -46,7 +46,6 @@ pub(super) fn update(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElemen
         p.s,
         p.panel.expanded.contains("update"),
         p.panel.shell.as_ref(),
-        p.ui,
         cx,
     )
 }

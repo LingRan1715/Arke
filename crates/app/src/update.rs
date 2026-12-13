@@ -1,8 +1,8 @@
 //! Auto-update: look on GitHub Releases (`build_info::RELEASES_REPO`) for a newer version, download
 //! the single exe, swap it in and restart.
 //!
-//! - Channels: stable sees stable only; RC sees RC and stable; nightly sees everything. Versions
-//!   compare by SemVer (`0.2.0-nightly.20261110` < `0.2.0-rc.1` < `0.2.0`).
+//! - This edition only offers stable releases. Pre-release versions still need to compare
+//!   correctly when updating from an older test build.
 //! - Downloads go to `%LOCALAPPDATA%\Arke\updates` and are installed only with a valid signature
 //!   from Arke's update key (`update_sig.rs`); the notes shown about an update are signed too.
 //! - Swap: a running exe can be renamed on Windows, so `arke.exe` -> `arke.exe.old` and the new one
@@ -220,7 +220,9 @@ fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Op
     let list: serde_json::Value = serde_json::from_str(json).ok()?;
     let mut best: Option<(Version, Release)> = None;
     for item in list.as_array()? {
-        if item["draft"].as_bool() == Some(true) {
+        if item["draft"].as_bool() == Some(true)
+            || (channel == Channel::Stable && item["prerelease"].as_bool() == Some(true))
+        {
             continue;
         }
         let Some(version) = item["tag_name"].as_str().and_then(Version::parse) else {
@@ -810,8 +812,8 @@ pub(crate) fn downloaded_number<'a>(name: &'a str, suffix: &str) -> Option<&'a s
     Some(version)
 }
 
-/// [`clean_up_old`] in `dir`: keeps the newest finished download newer than `current` and its
-/// partial download, and deletes the rest.
+/// Keep the newest eligible stable download and resumable parts. An older build may have
+/// left a higher-numbered pre-release alongside the stable installer.
 fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> {
     let entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
@@ -823,7 +825,7 @@ fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> 
         .filter_map(|p| {
             let name = p.file_name()?.to_str()?;
             downloaded_version(name, suffix)
-                .filter(|v| v > current)
+                .filter(|v| v.channel() == Channel::Stable && v > current)
                 .map(|v| (v, p))
         })
         .max_by(|a, b| a.0.cmp(&b.0))
@@ -837,7 +839,7 @@ fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> 
                 .and_then(|s| {
                     downloaded_version(&format!("{s}{}", asset_extension(suffix)), suffix)
                 })
-                .is_some_and(|v| v > *current);
+                .is_some_and(|v| v.channel() == Channel::Stable && v > *current);
         let kept_signature = newest.as_ref().is_some_and(|n| *path == signature_path(n));
         if newest.as_ref() != Some(path) && !partial_newer && !kept_signature {
             let _ = std::fs::remove_file(path);
@@ -1163,7 +1165,7 @@ impl UpdateState {
 }
 
 /// Check for updates in the background; results go to [`UpdateState`].
-pub(crate) fn start_check(channel: Channel, cx: &mut App) {
+pub(crate) fn start_check(cx: &mut App) {
     if matches!(
         UpdateState::get(cx),
         UpdateState::Checking | UpdateState::Downloading(..)
@@ -1175,33 +1177,18 @@ pub(crate) fn start_check(channel: Channel, cx: &mut App) {
     let (tx, rx) = flume::bounded(1);
     let host = crate::update_quiet::host(cx);
     crate::explorer::spawn_thread("update-check", move || {
-        let _ = tx.send(host.check(channel));
+        let _ = tx.send(host.check(Channel::Stable));
     });
     cx.spawn(async move |cx| {
         let Ok(result) = rx.recv_async().await else {
             return;
         };
-        cx.update(|cx| checked(channel, result, cx));
+        cx.update(|cx| checked(result, cx));
     })
     .detach();
 }
 
-/// A check for `channel` came back.
-pub(crate) fn checked(
-    channel: Channel,
-    result: Result<Option<Release>, UpdateError>,
-    cx: &mut App,
-) {
-    // The channel changed while this was running: its answer is for the old one.
-    let now = crate::settings::SettingsStore::global(cx)
-        .read(cx)
-        .settings
-        .update_channel();
-    if now != channel {
-        UpdateState::set(cx, UpdateState::Idle);
-        start_check(now, cx);
-        return;
-    }
+pub(crate) fn checked(result: Result<Option<Release>, UpdateError>, cx: &mut App) {
     match result {
         // With automatic updates on, it downloads in the background (`update_quiet.rs`).
         Ok(Some(release)) => crate::update_quiet::found(release, cx),
@@ -1452,71 +1439,24 @@ pub(crate) fn roll_back(exe: &Path) -> std::io::Result<()> {
     std::fs::rename(&old, exe)
 }
 
-/// What to do with the shown result once the update channel changes.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum OnChannelChange {
-    /// A download is running or done: that release stays.
-    Keep,
-    /// Checks are off: drop the old channel's answer, don't contact GitHub.
-    Forget,
-    /// Check the new channel right away.
-    Check,
-}
-
-pub(crate) const fn on_channel_change(state: &UpdateState, can_check: bool) -> OnChannelChange {
-    match state {
-        UpdateState::Downloading(..) | UpdateState::Ready(..) | UpdateState::Canceled(..) => {
-            OnChannelChange::Keep
-        }
-        _ if can_check => OnChannelChange::Check,
-        _ => OnChannelChange::Forget,
-    }
-}
-
-/// The channel was changed in Settings. Without this the page kept showing the old channel's
-/// answer ("up to date") until the next check, so switching seemed to do nothing.
-pub(crate) fn channel_changed(channel: Channel, cx: &mut App) {
-    let auto = crate::settings::SettingsStore::global(cx)
-        .read(cx)
-        .settings
-        .update_auto;
-    let can_check = auto && !build_info::RELEASES_REPO.is_empty() && package_manager().is_none();
-    // A background download the new channel doesn't offer is dropped; one it does stays.
-    if crate::update_quiet::channel_changed(channel, cx) {
-        if can_check {
-            start_check(channel, cx);
-        }
-        return;
-    }
-    match on_channel_change(&UpdateState::get(cx), can_check) {
-        OnChannelChange::Keep => {}
-        OnChannelChange::Forget => UpdateState::set(cx, UpdateState::Idle),
-        // A check for the old channel may be running; it restarts itself when it lands.
-        OnChannelChange::Check => start_check(channel, cx),
-    }
-}
-
 /// "Update automatically" was just flipped in Settings. Turning it on looks for an update right
 /// away (not at the next hourly round), so the card shows what there is: found, then
 /// downloading in the background.
 pub(crate) fn auto_changed(cx: &mut App) {
-    let settings = crate::settings::SettingsStore::global(cx)
+    let auto = crate::settings::SettingsStore::global(cx)
         .read(cx)
         .settings
-        .clone();
-    if !settings.update_auto || !crate::update_quiet::host(cx).can_update() {
+        .update_auto;
+    if !auto || !crate::update_quiet::host(cx).can_update() {
         return;
     }
-    start_check(settings.update_channel(), cx);
+    start_check(cx);
 }
 
-/// The version a pre-release will become (`0.12.0` for `0.12.0-rc.2`), when `current` is a
-/// pre-release and `channel` is Stable: a stable check found nothing newer, so this test version
-/// is ahead of the stable releases, and Arke has no downgrade to offer (it follows the stable
-/// channel again once that release is out).
-pub(crate) fn ahead_of_stable(channel: Channel, current: &str) -> Option<String> {
+/// The stable release a newer test build is waiting for, without offering a downgrade.
+pub(crate) fn ahead_of_stable(current: &str) -> Option<String> {
     let version = Version::parse(current)?;
-    if channel != Channel::Stable || version.channel() == Channel::Stable {
+    if version.channel() == Channel::Stable {
         return None;
     }
     let (a, b, c) = version.core;
@@ -1541,7 +1481,7 @@ pub(crate) fn auto_check(cx: &mut App) {
         return;
     }
     if check_due(settings.update_checked, unix_now()) {
-        start_check(settings.update_channel(), cx);
+        start_check(cx);
     } else {
         // Found on a metered connection: download it once the connection allows.
         crate::update_quiet::resume(cx);
@@ -1582,22 +1522,15 @@ mod tests {
         );
     }
 
-    /// A test version newer than the stable release says so on the stable channel; a stable build,
-    /// or any other channel, says nothing.
     #[test]
     fn a_prerelease_ahead_of_stable_names_the_release_it_becomes() {
+        assert_eq!(ahead_of_stable("0.12.0-rc.2").as_deref(), Some("0.12.0"));
         assert_eq!(
-            ahead_of_stable(Channel::Stable, "0.12.0-rc.2").as_deref(),
-            Some("0.12.0")
-        );
-        assert_eq!(
-            ahead_of_stable(Channel::Stable, "0.12.1-nightly.20261201").as_deref(),
+            ahead_of_stable("0.12.1-nightly.20261201").as_deref(),
             Some("0.12.1")
         );
-        assert_eq!(ahead_of_stable(Channel::Stable, "0.11.2"), None);
-        assert_eq!(ahead_of_stable(Channel::Rc, "0.12.0-rc.2"), None);
-        assert_eq!(ahead_of_stable(Channel::Nightly, "0.12.0-rc.2"), None);
-        assert_eq!(ahead_of_stable(Channel::Stable, "garbage"), None);
+        assert_eq!(ahead_of_stable("0.11.2"), None);
+        assert_eq!(ahead_of_stable("garbage"), None);
     }
 
     #[test]
@@ -1671,6 +1604,8 @@ mod tests {
            "assets":[{"name":"arke-0.2.0-rc.1.exe","browser_download_url":"u2","size":2}]},
           {"tag_name":"v0.2.0","draft":true,"body":"","html_url":"",
            "assets":[{"name":"arke-0.2.0.exe","browser_download_url":"x","size":1}]},
+          {"tag_name":"v0.1.6","prerelease":true,"body":"preview","html_url":"preview",
+           "assets":[{"name":"arke-0.1.6.exe","browser_download_url":"preview","size":1}]},
           {"tag_name":"v0.1.5","draft":false,"body":"s","html_url":"p1",
            "assets":[{"name":"arke-0.1.5.exe","browser_download_url":"u1","size":1}]}
         ]"#;
@@ -1685,7 +1620,7 @@ mod tests {
             pick(json, Channel::Rc, &current).unwrap().version,
             "0.2.0-rc.1"
         );
-        // Drafts don't count.
+        // Ignore drafts and pre-releases even when the tag looks stable.
         assert_eq!(
             pick(json, Channel::Stable, &current).unwrap().version,
             "0.1.5"
@@ -1769,38 +1704,6 @@ mod tests {
         );
         assert!(pick_from_feed_for(&feed, "o/r", Channel::Stable, &v("0.6.1"), ".exe").is_none());
         assert!(pick_from_feed_for("<html>", "o/r", Channel::Stable, &current, ".exe").is_none());
-    }
-
-    #[test]
-    fn changing_the_channel_rechecks_unless_a_download_holds_on() {
-        let release = Release {
-            version: "0.4.0-rc.1".into(),
-            exe_url: String::new(),
-            exe_name: String::new(),
-            size: 0,
-            sha_url: None,
-            sig_url: String::new(),
-            notes: String::new(),
-            page: String::new(),
-        };
-        for state in [
-            UpdateState::Idle,
-            UpdateState::UpToDate,
-            UpdateState::Checking,
-            UpdateState::Available(release.clone()),
-            UpdateState::Failed("x".into()),
-        ] {
-            assert_eq!(on_channel_change(&state, true), OnChannelChange::Check);
-            assert_eq!(on_channel_change(&state, false), OnChannelChange::Forget);
-        }
-        let held = [
-            UpdateState::Downloading(release.clone(), 1, 2),
-            UpdateState::Ready(release.clone(), PathBuf::new()),
-            UpdateState::Canceled(release, PathBuf::new()),
-        ];
-        for state in held {
-            assert_eq!(on_channel_change(&state, true), OnChannelChange::Keep);
-        }
     }
 
     /// Right after an update the first window brings back the last tabs, whatever the setting;
@@ -2291,6 +2194,9 @@ mod tests {
             "arke-0.6.0.exe",
             "arke-0.6.0.exe.minisig",
             "arke-0.5.0.exe.minisig",
+            "arke-0.8.0-rc.1.exe",
+            "arke-0.8.0-rc.1.exe.minisig",
+            "arke-0.9.0-nightly.20261201.part",
             "arke-0.7.0.part",
             "arke-0.2.0.part",
             "arke-0.6.0-setup.exe",

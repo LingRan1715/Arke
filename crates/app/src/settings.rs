@@ -1126,9 +1126,7 @@ pub(crate) struct Settings {
     pub(crate) shortcuts: std::collections::BTreeMap<String, Vec<String>>,
     /// Commands run from the command palette, newest first.
     pub(crate) recent_commands: Vec<String>,
-    /// Auto update: channel (`None` follows this build's channel), whether to check automatically,
-    /// and the last check time (Unix seconds).
-    pub(crate) update_channel_choice: Option<crate::build_info::Channel>,
+    /// Whether to check for stable updates automatically and the last check time (Unix seconds).
     pub(crate) update_auto: bool,
     pub(crate) update_checked: Option<u64>,
     /// The update whose notice bar was closed (`Some("0.4.0")`): it doesn't come back for that
@@ -1306,7 +1304,6 @@ impl Default for Settings {
             mft_list: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             recent_commands: Vec::new(),
-            update_channel_choice: None,
             update_auto: true,
             update_checked: None,
             update_dismissed: None,
@@ -2217,12 +2214,6 @@ impl Settings {
         }
         out.retain(|p| !self.search_network_excluded.contains(p));
         out
-    }
-
-    pub(crate) fn update_channel(&self) -> crate::build_info::Channel {
-        self.update_channel_choice
-            .or_else(crate::build_info::built_channel)
-            .unwrap_or_default()
     }
 }
 
@@ -3282,6 +3273,7 @@ mod tests {
     /// The keys of [`FUTURE`] this version doesn't know, kept as they were.
     fn future_keys() -> serde_json::Map<String, serde_json::Value> {
         object(serde_json::json!({
+            "update_channel_choice": "beta",
             "future_switch": true,
             "future_look": {"glow": {"strength": 3, "colors": ["#fff", "#000"]}}
         }))
@@ -3333,7 +3325,7 @@ mod tests {
                 },
                 place: None,
             }],
-            // `material`, `theme`, `update_channel_choice` and `tint`: their defaults.
+            // `material`, `theme` and `tint`: their defaults.
             other: future_keys(),
             ..Settings::default()
         };
@@ -3705,10 +3697,9 @@ mod tests {
         );
     }
 
-    /// What 0.11.0 wrote for `settings`: this version's file without the `version` it added (and
-    /// no kept keys, which 0.11.0 didn't have).
+    /// 0.11.0 wrote no `version` and knew the channel preference we now preserve as a spare key.
     fn as_0_11_0_wrote(settings: &Settings) -> serde_json::Value {
-        assert!(settings.other.is_empty());
+        assert!(settings.other.keys().all(|k| k == "update_channel_choice"));
         let mut value = serde_json::to_value(settings).unwrap();
         downgrade_material(&mut value);
         value.as_object_mut().unwrap().remove("version");
@@ -3768,7 +3759,7 @@ mod tests {
             default_view: ViewMode::Columns,
             nav_scope: NavScope::WithinTab,
             language: Language::Ja,
-            update_channel_choice: Some(crate::build_info::Channel::Rc),
+            other: object(serde_json::json!({"update_channel_choice": "rc"})),
             pinned: vec![p(r"D:\projects")],
             favorites: Some(vec![p(r"C:\Users\u\Desktop")]),
             recent: vec![p(r"D:\projects"), p(r"C:\Users\u")],

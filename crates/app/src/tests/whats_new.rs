@@ -896,60 +896,9 @@ fn corner_cards_stay_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     crate::motion::force_for_test(false);
 }
 
-/// Picking another channel in Settings drops the old channel's answer right away; before, the
-/// page kept saying "up to date" until the next check, so switching seemed to do nothing.
-/// Keep automatic checks off to exercise the no-check path even in a release build.
-#[gpui::test]
-fn switching_the_channel_drops_the_old_answer(cx: &mut TestAppContext) {
-    let fs = FakeFs::new();
-    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
-    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
-    change(cx, |st| {
-        st.update_channel_choice = Some(Channel::Stable);
-        st.update_auto = false;
-    });
-    cx.dispatch_action(crate::workspace::OpenSettings);
-    cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
-    cx.run_until_parked();
-    click(cx, "update");
-    cx.update(|_, cx| UpdateState::set_for_test(cx, UpdateState::UpToDate));
-    cx.run_until_parked();
-
-    click(cx, "update-channel");
-    click(cx, "update-channel-0");
-    assert!(
-        matches!(
-            cx.update(|_, cx| UpdateState::get(cx)),
-            UpdateState::UpToDate
-        ),
-        "picking the same channel keeps the answer"
-    );
-
-    click(cx, "update-channel");
-    click(cx, "update-channel-1");
-    assert_eq!(settings(cx).update_channel(), Channel::Rc);
-    assert!(matches!(
-        cx.update(|_, cx| UpdateState::get(cx)),
-        UpdateState::Idle
-    ));
-
-    // A download in progress isn't thrown away by a change of mind.
-    cx.update(|_, cx| {
-        UpdateState::set_for_test(cx, UpdateState::Downloading(release("0.4.0"), 1, 2));
-    });
-    click(cx, "update-channel");
-    click(cx, "update-channel-0");
-    assert!(matches!(
-        cx.update(|_, cx| UpdateState::get(cx)),
-        UpdateState::Downloading(..)
-    ));
-}
-
 /// A screen reader hears the update state (#322): the Updates card says it with its name, and
 /// the state line under it is a status that is read when it changes and that Tab reaches.
-/// The line distinguishes a configured channel from a build without a release source.
+/// The line distinguishes a configured update source from a build without one.
 #[gpui::test]
 fn a_screen_reader_hears_the_update_state(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -967,6 +916,11 @@ fn a_screen_reader_hears_the_update_state(cx: &mut TestAppContext) {
     screen::connect(cx);
     let screen = screen::Screen::read(cx);
     let up_to_date = t!("update.up_to_date").into_owned();
+    assert!(
+        screen
+            .labels("Switch")
+            .contains(&t!("update.auto").into_owned())
+    );
     let card = screen.named(&t!("update.title"));
     assert!(
         card.description().starts_with(&up_to_date),
