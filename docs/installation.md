@@ -2,7 +2,7 @@
 
 这是 [LingRan1715](https://github.com/LingRan1715) 基于 [Koimsurai 的 Arke](https://github.com/Koimsurai/Arke) 制作的 Windows x64 个人适配版。起点为 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。原版和个人版分别发布，下载前请核对仓库所有者。
 
-[返回个人版首页](README.md) · [与原版的区别](README.md#相比原版改了什么) · [下载个人版](https://github.com/LingRan1715/Arke/releases/latest) · [中文更新日志](CHANGELOG.zh-CN.md)
+[返回个人版首页](../README.md) · [与原版的区别](../README.md#相比原版改了什么) · [下载个人版](https://github.com/LingRan1715/Arke/releases/latest) · [中文更新日志](../CHANGELOG.zh-CN.md)
 
 ## 选择安装方式
 
@@ -12,7 +12,7 @@
 | 想让所有 Arke 窗口以管理员权限运行 | 使用管理员账户，为所有用户安装，保留默认目录并勾选管理员模式 | 在“设置 → 常规”打开登录时启动和后台运行 |
 | 只想先试试浏览功能 | 下载个人版的单文件程序，在专用目录内为它新建同级的 `data` 文件夹 | 运行程序，确认设置页显示便携模式。便携模式不接管文件夹和 Win+E |
 
-个人版目前发布 Windows 10 / 11 的 x64 版本。安装程序要求系统内部版本号至少为 17763。每个版本的安装包、单文件程序和对应源码在同一发布页。看到 `.sha256` 或 `.minisig` 时，可按[安全说明](SECURITY.md)核对下载。
+个人版目前发布 Windows 10 / 11 的 x64 版本。安装程序要求系统内部版本号至少为 17763。每个版本的安装包、单文件程序和对应源码在同一发布页。看到 `.sha256` 或 `.minisig` 时，可按[安全说明](../SECURITY.md)核对下载。
 
 ### 从原版或早期试用版迁移
 
@@ -21,7 +21,7 @@
 3. 若需要卸载旧程序，请选择保留设置。**卸载仍可能移除搜索索引、缓存和已保存的远程连接密码。** 请先确认可以重新连接所需的网络位置。
 4. 从[个人版发布页](https://github.com/LingRan1715/Arke/releases/latest)下载 `arke-版本号-setup.exe`，依照上表选择安装方式。安装后在“关于与更新”检查维护者为 `LingRan1715`，再按需恢复集成选项。
 
-同一安装方式下，已安装的个人版可以在原目录升级。从仅当前用户的安装切换到管理员模式，请先阅读[管理员模式迁移说明](docs/admin-preview.md)。
+同一安装方式下，已安装的个人版可以在原目录升级。从仅当前用户的安装切换到管理员模式，请先阅读[管理员模式迁移说明](admin-preview.md)。
 
 ## 让右键和快捷键符合自己的习惯
 
@@ -33,7 +33,7 @@
 | Win+E 和文件资源管理器图标也打开 Arke | 先打开文件夹接管，再启用这一项，手动启动文件管理器也会进入 Arke |
 | 在桌面使用 Arke 右键菜单 | 接管桌面空白处和图标的右键。任务栏和其他应用继续使用各自的菜单 |
 
-启用[桌面菜单](docs/desktop-menu.md)会一并打开后台运行。右键桌面时，按 `Esc` 逐层收起菜单。按住 `Shift` 再右键可临时使用系统菜单。以后想恢复原状，关闭对应的集成开关即可。
+启用[桌面菜单](desktop-menu.md)会一并打开后台运行。右键桌面时，按 `Esc` 逐层收起菜单。按住 `Shift` 再右键可临时使用系统菜单。以后想恢复原状，关闭对应的集成开关即可。
 
 ### 常见疑问
 
@@ -55,4 +55,4 @@
 
 ## 继续阅读
 
-[功能列表](docs/features.md) · [键盘操作](docs/keyboard.md) · [搜索示例](docs/search.md) · [系统改动与卸载](docs/system-changes.md) · [反馈与开发](CONTRIBUTING.md) · [授权与署名](NOTICE)
+[功能列表](features.md) · [键盘操作](keyboard.md) · [搜索示例](search.md) · [系统改动与卸载](system-changes.md) · [反馈与开发](../CONTRIBUTING.md) · [授权与署名](../NOTICE)

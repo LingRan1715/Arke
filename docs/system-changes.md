@@ -1,6 +1,6 @@
 # Arke 会对系统做哪些改动
 
-[个人版安装指南](../README.zh-CN.md) · [桌面菜单](desktop-menu.md) · [管理员模式](admin-preview.md) · [安全说明](../SECURITY.md)
+[个人版安装指南](installation.md) · [桌面菜单](desktop-menu.md) · [管理员模式](admin-preview.md) · [安全说明](../SECURITY.md)
 
 以下说明针对 LingRan1715 的 Windows x64 个人版。安装、文件夹接管、桌面右键、搜索服务和管理员常驻分别设置。**只想使用桌面菜单，普通权限即可。**
 
@@ -14,7 +14,7 @@
 | `C:\Program Files\Arke-Integrated` | 为所有用户安装时的典型默认程序目录。实际位置由系统的 Program Files 目录决定 |
 | Windows 凭据管理器 | 仅在勾选记住密码后保存 SFTP 和 WebDAV 凭据 |
 
-普通模式下，登录启动和开始菜单选项通过相应的快捷方式实现。安装程序还会在 Windows 的“已安装的应用”中登记卸载项。便携测试版使用程序旁的 `data` 目录保存配置，详见[选择安装方式](../README.zh-CN.md#选择安装方式)。
+普通模式下，登录启动和开始菜单选项通过相应的快捷方式实现。安装程序还会在 Windows 的“已安装的应用”中登记卸载项。便携测试版使用程序旁的 `data` 目录保存配置，详见[选择安装方式](installation.md#选择安装方式)。
 
 ## 安装权限和登录启动
 

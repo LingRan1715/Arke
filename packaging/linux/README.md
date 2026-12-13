@@ -1,7 +1,7 @@
 # Linux 打包说明
 
 > [!NOTE]
-> 这里记录[原作者 Koimsurai 的 Arke](https://github.com/Koimsurai/Arke) 在 [v0.13.0-rc.1 基线](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f) 中的 Linux 打包设计，供开发者阅读源码。**LingRan1715 的个人适配版目前只发布 Windows x64。** 需要个人版请看[安装指南](../../README.zh-CN.md)和[个人版发布页](https://github.com/LingRan1715/Arke/releases/latest)。
+> 这里记录[原作者 Koimsurai 的 Arke](https://github.com/Koimsurai/Arke) 在 [v0.13.0-rc.1 基线](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f) 中的 Linux 打包设计，供开发者阅读源码。**LingRan1715 的个人适配版目前只发布 Windows x64。** 需要个人版请看[安装指南](../../docs/installation.md)和[个人版发布页](https://github.com/LingRan1715/Arke/releases/latest)。
 
 ## 打包格式
 

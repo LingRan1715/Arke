@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/LingRan1715/Arke/releases/latest"><strong>下载 Windows x64 个人版</strong></a> ·
-  <a href="README.zh-CN.md">安装指南</a> ·
+  <a href="docs/installation.md">安装指南</a> ·
   <a href="CHANGELOG.zh-CN.md">更新日志</a>
 </p>
 

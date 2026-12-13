@@ -2,7 +2,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: 个人版安装和使用
-    url: https://github.com/LingRan1715/Arke/blob/lingran/README.zh-CN.md
+    url: https://github.com/LingRan1715/Arke/blob/lingran/docs/installation.md
     about: 查看安装方式、桌面右键、管理员权限和常见问题。
   - name: 功能范围与界面设计
     url: https://github.com/LingRan1715/Arke/blob/lingran/docs/what-arke-wont-do.md
