@@ -30,6 +30,7 @@ pwsh -NoProfile -File .\tools\build-lingran.ps1 -Iscc 'C:\Program Files (x86)\In
 - 更新程序只从 `LingRan1715/Arke` 的 GitHub Releases 获取正式版。它会核对下载文件的内容、文件名和版本号。安装版使用 `-setup.exe`，单文件版使用普通 `.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
 - 可用 `Get-FileHash -Algorithm SHA256 -LiteralPath '安装包路径'` 与同名 `.sha256` 文件比对。用可信副本中 [更新公钥列表](../crates/app/src/update_sig.rs)中的相应公钥和同名 `.minisig` 文件执行 `minisign -Vm 文件名 -P 公钥`，检查签名内的文件名及版本号。
 - 维护者发版时同步更新工作区版本、Cargo.lock、三份更新日志和修改声明，提交并验证源码后再构建。更新软件依赖时按 [CONTRIBUTING.md](../CONTRIBUTING.md) 重新生成第三方许可文本。
+- 每次推送版本更新时，同步替换 [README.md](../README.md) 顶部的“最近一次更新”区块，写明最新版本号、日期、主要变化和使用入口，并核对发布页及完整更新日志链接。首页只保留最近一版的日志，历史版本保留在更新日志中。
 - 用 `cargo build --locked -p xtask` 构建签名工具。维护者的 Windows 账户已保存本机更新密钥时，依次运行 `.\target\debug\xtask.exe sign-check --local-key` 和 `.\target\debug\xtask.exe sign-windows --local-key`。工具在本机核对密钥，为主程序、安装包、源码及更新说明签名并验证，不上传文件。
 - 使用原有签名环境时省略 `--local-key`，仅在签名进程中提供匹配的 `MINISIGN_SECRET_KEY`。不要把私钥、令牌或本机设置放进构建、源码包或发布附件中。
 - [中文更新日志](../CHANGELOG.zh-CN.md)用于读者查阅。三份更新日志的版本正文也会按语言打包进应用，须同步维护英文、繁体中文和简体中文。不要把普通说明写成二级版本标题。
