@@ -401,6 +401,14 @@ impl Explorer {
             self.navigate(path.clone(), arke_core::NavKind::New, cx);
             return;
         }
+        #[cfg(windows)]
+        if let Some(picker) = self.picker
+            && targets.iter().any(|(_, is_dir)| *is_dir)
+        {
+            // A picker must never silently submit only part of the selection.
+            crate::dialog_picker::pick(picker, Vec::new(), cx);
+            return;
+        }
         // Multiple selection: open all files at once (#747). Only one folder could be entered,
         // so folders are ignored.
         let files = targets

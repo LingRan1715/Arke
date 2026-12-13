@@ -599,6 +599,28 @@ impl Explorer {
         self.space_preview(cx);
     }
 
+    /// Resolve only visible selections in the active pane. Never reuse the previous
+    /// directory while the next one is loading or a search has no matching item.
+    #[cfg(windows)]
+    pub(crate) fn picker_paths(&self, folder: bool) -> Vec<PathBuf> {
+        if self.pending.is_some() {
+            return Vec::new();
+        }
+        if !self.search.mode && self.selection.is_empty() {
+            return self
+                .current_path()
+                .filter(|_| folder)
+                .map(Path::to_path_buf)
+                .into_iter()
+                .collect();
+        }
+        let targets = self.menu_targets();
+        if targets.iter().any(|(_, is_dir)| *is_dir != folder) || (folder && targets.len() != 1) {
+            return Vec::new();
+        }
+        targets.into_iter().map(|(path, _)| path).collect()
+    }
+
     /// Esc: clears the filter first, then the selection.
     pub(super) fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<Self>) {
         if self.close_view_options(cx) || self.close_sort_options(cx) || self.close_photo_jump(cx) {
@@ -616,6 +638,11 @@ impl Explorer {
             self.reset_filter(cx);
             self.resolve_cursor();
         } else {
+            #[cfg(windows)]
+            if let Some(picker) = self.picker {
+                crate::dialog_picker::cancel(picker, cx);
+                return;
+            }
             self.selection.clear();
         }
         cx.notify();
@@ -636,6 +663,13 @@ impl Explorer {
         // Folders alone keep the old way: Enter enters the one under the cursor.
         if self.search.mode || self.selection.len() > 1 {
             let targets = self.menu_targets();
+            #[cfg(windows)]
+            if let Some(picker) = self.picker
+                && targets.len() > 1
+            {
+                crate::dialog_picker::pick(picker, self.picker_paths(false), cx);
+                return;
+            }
             let files: Vec<PathBuf> = targets
                 .into_iter()
                 .filter(|(_, is_dir)| !is_dir)
@@ -742,8 +776,32 @@ impl Explorer {
         if is_dir {
             self.navigate(path, NavKind::New, cx);
         } else {
-            self.open_file(path, cx);
+            self.activate_file(path, cx);
         }
+    }
+
+    /// An explicit Open from the list or preview, distinct from deferred file operations.
+    pub(super) fn activate_file(&self, path: PathBuf, cx: &mut App) {
+        #[cfg(windows)]
+        if let Some(picker) = self.picker {
+            crate::dialog_picker::pick(picker, vec![path], cx);
+            return;
+        }
+        self.open_file(path, cx);
+    }
+
+    fn open_on_single_click(&self, ix: usize) -> bool {
+        #[cfg(not(windows))]
+        let _ = (self, ix);
+        if !crate::prefs::single_click() {
+            return false;
+        }
+        // A single click can browse folders but must not send a file to another application.
+        #[cfg(windows)]
+        if self.picker.is_some() {
+            return self.path_at(ix).is_some_and(|(_, folder)| folder);
+        }
+        true
     }
 
     /// Opens with the default app, in this view's sort order (Photos steps through the folder in
@@ -752,6 +810,11 @@ impl Explorer {
     /// Windows opens with Arke itself isn't handed over: that would only start Arke with it again,
     /// over and over (#913); the tab says so instead.
     pub(super) fn open_file(&self, path: PathBuf, cx: &mut App) {
+        // A deferred navigation, preview or rename must not submit a file to another program.
+        #[cfg(windows)]
+        if self.picker.is_some() {
+            return;
+        }
         // Opened files rank first among same-name results in "This PC" search.
         crate::search_history::SearchHistory::record(&path, false, cx);
         let shell = Arc::clone(&self.services.shell);
@@ -790,6 +853,11 @@ impl Explorer {
     /// window. Shortcuts open one by one (one to a folder opens it in Arke). A single file
     /// takes [`Self::open_file`]'s way.
     pub(in crate::explorer) fn open_files(&self, mut paths: Vec<PathBuf>, cx: &mut App) {
+        #[cfg(windows)]
+        if let Some(picker) = self.picker {
+            crate::dialog_picker::pick(picker, paths, cx);
+            return;
+        }
         if paths.len() < 2 {
             if let Some(path) = paths.pop() {
                 self.open_file(path, cx);
@@ -889,7 +957,7 @@ impl Explorer {
         if is_double_click(event.click_count)
             && !m.control
             && !m.shift
-            && !crate::prefs::single_click()
+            && !self.open_on_single_click(ix)
         {
             if m.alt {
                 // Alt+double-click: Properties of the selection it is in, as in File Explorer
@@ -1113,7 +1181,11 @@ impl Explorer {
             }
             return true;
         }
-        if !crate::prefs::single_click() || m.control || m.shift || m.alt || self.renaming.is_some()
+        if !self.open_on_single_click(ix)
+            || m.control
+            || m.shift
+            || m.alt
+            || self.renaming.is_some()
         {
             return false;
         }

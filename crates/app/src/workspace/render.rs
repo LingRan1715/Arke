@@ -67,9 +67,13 @@ impl Render for Workspace {
         self.welcome_follow_navigation(cx);
         // Once the pages followed the navigation: what the tab shows now is settled.
         self.keys_follow_content(window, cx);
-        Self::whats_new_on_startup(window, cx);
-        Self::welcome_on_startup(window, cx);
-        self.save_session_if_changed(window, cx);
+        // A transient picker embeds a workspace. Startup pages and session state belong to
+        // ordinary workspace windows only.
+        if window.window_handle().downcast::<Self>().is_some() {
+            Self::whats_new_on_startup(window, cx);
+            Self::welcome_on_startup(window, cx);
+            self.save_session_if_changed(window, cx);
+        }
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
         // The tabs on top and every section hidden: the sidebar has nothing to show, and its

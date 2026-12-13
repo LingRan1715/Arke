@@ -889,6 +889,37 @@ impl TableTime {
     }
 }
 
+/// The optional Windows dialog picker. Only the applications explicitly selected here qualify.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches in Integration"
+)]
+pub(crate) struct DialogPickerSettings {
+    pub(crate) enabled: bool,
+    pub(crate) files: bool,
+    pub(crate) folders: bool,
+    pub(crate) save: bool,
+    pub(crate) codex: bool,
+    pub(crate) chrome: bool,
+    pub(crate) edge: bool,
+}
+
+impl Default for DialogPickerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            files: true,
+            folders: true,
+            save: false,
+            codex: true,
+            chrome: false,
+            edge: false,
+        }
+    }
+}
+
 /// Every setting. Written by serde, read by `settings/read.rs`, which names each one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[expect(
@@ -1072,6 +1103,7 @@ pub(crate) struct Settings {
     pub(crate) win_e_opens_arke: bool,
     /// Use Arke's context menu for ordinary right clicks on the Windows desktop.
     pub(crate) desktop_menu: bool,
+    pub(crate) dialog_picker: DialogPickerSettings,
     /// One window: folders from other programs (#11), Win+E and Arke started again open as a tab
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
@@ -1345,6 +1377,7 @@ impl Default for Settings {
             open_folders_in_arke: false,
             win_e_opens_arke: false,
             desktop_menu: false,
+            dialog_picker: DialogPickerSettings::default(),
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
@@ -3525,6 +3558,28 @@ mod tests {
         assert!(s.net_places.contains(&PathBuf::from(r"\\server9\share")));
         s.forget_share(Path::new(r"\\server9\share"));
         assert!(!s.net_places.contains(&PathBuf::from(r"\\server9\share")));
+    }
+
+    #[test]
+    fn dialog_picker_requires_opt_in_and_remembers_independent_choices() {
+        let mut s = decode(br#"{"keep_running":true,"desktop_menu":true}"#).unwrap();
+        let d = s.dialog_picker;
+        assert!(!d.enabled && d.files && d.folders && !d.save);
+        assert!(d.codex && !d.chrome && !d.edge);
+        s.dialog_picker = DialogPickerSettings {
+            enabled: true,
+            files: false,
+            save: true,
+            codex: false,
+            edge: true,
+            ..d
+        };
+        let restored = decode(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(restored.dialog_picker, s.dialog_picker);
+        assert!(restored.desktop_menu);
+        let bad = decode(br#"{"dialog_picker":{"enabled":"yes"},"show_hidden":true}"#).unwrap();
+        assert_eq!(bad.dialog_picker, d);
+        assert!(bad.show_hidden);
     }
 
     #[test]

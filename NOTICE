@@ -29,3 +29,7 @@ edition now checks for stable releases only.
 LingRan1715 released version 1.0.2 on 2026-12-14 with Windows desktop
 application commands, system file templates, configurable path copying
 and local signing support for the release tool.
+
+On 2026-12-14 LingRan1715 added an opt-in file picker for supported
+Windows dialogs in version 1.0.3. It keeps the calling application's
+dialog available and leaves final save confirmation to the user.

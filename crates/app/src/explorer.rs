@@ -949,6 +949,8 @@ impl RowFold {
 
 pub(crate) struct Explorer {
     pub(crate) services: Services,
+    #[cfg(windows)]
+    pub(crate) picker: Option<gpui::WindowHandle<crate::dialog_picker::Picker>>,
     events_tx: flume::Sender<AppEvent>,
     dir_service: DirService,
     /// The search below this folder or across the PC (`search.rs` keeps it).
@@ -1407,6 +1409,8 @@ impl Explorer {
 
         Self {
             services,
+            #[cfg(windows)]
+            picker: window.window_handle().downcast(),
             events_tx,
             dir_service,
             search: search::Search::new(search),

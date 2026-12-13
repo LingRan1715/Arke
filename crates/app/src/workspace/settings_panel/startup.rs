@@ -78,6 +78,7 @@ pub(super) fn keep_running(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> Any
             if !st.keep_running {
                 st.open_folders_in_arke = false;
                 st.desktop_menu = false;
+                st.dialog_picker.enabled = false;
             }
         }),
     )
@@ -222,6 +223,50 @@ pub(super) fn desktop_menu(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
             }
         }),
     )
+}
+
+pub(super) fn dialog_picker(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    let d = p.s.dialog_picker;
+    let enabled = d.enabled && p.s.keep_running;
+    let master = card(
+        Icon::Folder,
+        t!("settings.dialog_picker"),
+        Some(t!("settings.dialog_picker_desc")),
+        switch("dialog-picker", enabled, |s| {
+            s.dialog_picker.enabled = !(s.dialog_picker.enabled && s.keep_running);
+            if s.dialog_picker.enabled {
+                s.keep_running = true;
+            }
+        }),
+    );
+    if !enabled {
+        return master;
+    }
+    macro_rules! option {
+        ($id:literal, $title:expr, $field:ident) => {
+            sub_row(
+                $title,
+                switch($id, d.$field, |s| {
+                    s.dialog_picker.$field = !s.dialog_picker.$field;
+                }),
+            )
+        };
+    }
+    div()
+        .flex()
+        .flex_col()
+        .child(master)
+        .child(option!("picker-files", t!("settings.picker_files"), files))
+        .child(option!(
+            "picker-folders",
+            t!("settings.picker_folders"),
+            folders
+        ))
+        .child(option!("picker-save", t!("settings.picker_save"), save))
+        .child(option!("picker-codex", "Codex".into(), codex))
+        .child(option!("picker-chrome", "Google Chrome".into(), chrome))
+        .child(option!("picker-edge", "Microsoft Edge".into(), edge))
+        .into_any_element()
 }
 
 /// The Start menu shortcut; not shown for an installed copy, whose installer made one.

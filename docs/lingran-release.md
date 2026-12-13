@@ -2,6 +2,8 @@
 
 本分支是 [LingRan1715](https://github.com/LingRan1715/Arke/tree/lingran) 维护的 Windows x64 个人适配版，从 1.0.0 开始独立编号。1.0.1 基于原版 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，1.0.2 已合入 [v0.13.0-rc.3](https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f)。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
 
+1.0.3 沿用 1.0.2 的上游基线，新增[实验性文件选择窗口](system-changes.md#使用-arke-选择文件)。从旧版本更新后需在“设置 → 集成”手动开启。
+
 ## 安装或升级
 
 从 1.0.1 起，可选用[管理员模式](admin-preview.md)。登录任务仅适用于 Program Files 下受保护的安装目录。普通安装仍按以下流程操作。

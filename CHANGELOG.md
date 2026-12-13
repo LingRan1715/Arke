@@ -6,11 +6,21 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.0.3](https://github.com/LingRan1715/Arke/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
 | [1.0.2](https://github.com/LingRan1715/Arke/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
 | [1.0.1](https://github.com/LingRan1715/Arke/releases/tag/v1.0.1) | 可选的管理员常驻、按账户登录启动、窗口权限标记和外部请求限制 |
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.0.3 (2026-12-14)
+
+### Features
+
+- In Settings → Integration, enable “Use Arke to choose files (experimental)” to browse supported Windows dialogs with tabs, split panes, favorites, search and preview. This feature is off by default. Codex is preselected. You can also enable Google Chrome and Microsoft Edge.
+- Select local files in the same folder or choose a folder. A single click in the file list selects a file. Double-click it, press Enter or choose Open to confirm. The calling application still decides which files it accepts.
+- Hold Shift while opening the dialog to use Windows. Press Esc or choose Back to Windows to return without submitting a selection. The temporary window does not replace your saved tabs or window position.
+- Save As assistance is optional and only selects a location. Review the file name and confirm saving or replacing a file in the original dialog.
 
 ## 1.0.2 (2026-12-14)
 

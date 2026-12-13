@@ -57,6 +57,11 @@ impl Workspace {
     /// Opens a file with its program, on a background thread, and remembers it for search: a
     /// recent file on Home, a favorite file in the sidebar (#348).
     pub(in crate::workspace) fn open_with_shell(&self, path: PathBuf, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if let Some(picker) = self.active_view().read(cx).picker {
+            crate::dialog_picker::pick(picker, vec![path], cx);
+            return;
+        }
         crate::search_history::SearchHistory::record(&path, false, cx);
         let shell = Arc::clone(&self.services.shell);
         crate::explorer::spawn_thread("home-open", move || {

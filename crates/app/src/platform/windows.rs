@@ -4,6 +4,7 @@
 
 pub(crate) mod admin_session;
 pub(crate) mod desktop;
+pub(crate) mod dialog_picker;
 pub(crate) mod folder_com;
 pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;

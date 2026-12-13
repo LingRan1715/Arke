@@ -39,6 +39,8 @@ mod compress;
 mod confirm_keys;
 mod conflicts;
 mod dialog_keys;
+#[cfg(windows)]
+mod dialog_picker;
 mod dividers;
 mod drag_threshold;
 mod edit_layout;

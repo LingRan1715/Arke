@@ -598,7 +598,9 @@ impl Workspace {
             if !window.is_window_active() {
                 return;
             }
-            crate::session::activated(window.window_handle(), cx);
+            if window.window_handle().downcast::<Self>().is_some() {
+                crate::session::activated(window.window_handle(), cx);
+            }
             crate::platform::sys::sync_ui_settings(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
@@ -743,6 +745,15 @@ impl Workspace {
 
     pub(crate) fn active_view(&self) -> &Entity<Explorer> {
         self.tabs[self.active].view()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn picker_paths(&self, folder: bool, cx: &App) -> Vec<PathBuf> {
+        if self.page_shown() || self.edit.is_some() {
+            return Vec::new();
+        }
+        let view = self.active_view().read(cx);
+        view.picker_paths(folder)
     }
 
     /// Tab and pane index of this `Explorer`.

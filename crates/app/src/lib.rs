@@ -80,6 +80,8 @@ mod commands;
 mod crashlog;
 #[cfg(windows)]
 mod desktop;
+#[cfg(windows)]
+mod dialog_picker;
 mod disk_turns;
 mod explorer;
 mod external;
@@ -612,6 +614,8 @@ fn app_main(mut args: Args) {
             install_tray(cx, &services, &store);
             #[cfg(windows)]
             desktop::follow(&store, &services, cx);
+            #[cfg(windows)]
+            dialog_picker::follow(&store, &services, cx);
             follow_autostart_setting(&store, &services, cx);
             follow_takeover_setting(&store, &services, cx);
             follow_win_e_hook(&store, &services, cx);

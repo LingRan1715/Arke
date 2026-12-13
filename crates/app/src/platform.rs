@@ -63,7 +63,7 @@ pub(crate) use port::SystemShell;
 #[cfg(windows)]
 pub(crate) use windows::WinShell as SystemShell;
 #[cfg(windows)]
-pub(crate) use windows::desktop;
+pub(crate) use windows::{desktop, dialog_picker};
 
 /// Files a drop or the clipboard stands for that aren't on disk yet (an Outlook attachment, a
 /// browser image, files in a zip folder, #206), read from their source while the drop is handled
