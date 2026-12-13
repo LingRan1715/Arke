@@ -98,6 +98,254 @@ fn count(rows: &[String], label: &str) -> usize {
     rows.iter().filter(|r| *r == label).count()
 }
 
+#[cfg(windows)]
+fn desktop_background(
+    cx: &mut TestAppContext,
+    shell: Arc<FakeShell>,
+    expanded: bool,
+) -> (Entity<Explorer>, &mut VisualTestContext) {
+    arke_core::fs::mark_ui_thread();
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        crate::text_input::bind_keys(cx);
+        crate::explorer::bind_keys(cx);
+        crate::workspace::bind_keys(cx);
+    });
+    let services = Services {
+        fs: FakeFs::new(),
+        shell,
+        remotes: crate::remote_shell::test_remotes(),
+    };
+    let root = PathBuf::from(r"D:\Redirected\用户 桌面");
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| Explorer::new_desktop(services, root, window, cx));
+    cx.update(|window, cx| {
+        if expanded {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(|st| st.expand_more_options = true, cx);
+            });
+        }
+        view.update(cx, |v, cx| {
+            v.desktop_menu(
+                (320, 200),
+                crate::platform::desktop::Selection {
+                    targets: vec![],
+                    virtual_items: false,
+                    size: 48,
+                },
+                window,
+                cx,
+            );
+        });
+    });
+    (view, cx)
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_closed_before_windows_replies_releases_late_sessions(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let (send, gate) = flume::bounded(2);
+    *shell.menu_gate.lock() = Some(gate.clone());
+    *shell.part_gate.lock() = Some(gate);
+    shell.extensions.lock().push((
+        MenuHandler::desktop_background(),
+        vec![shell_item(1, "Graphics settings", None)],
+    ));
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), false);
+    let owner = cx.update(|window, _| window.window_handle());
+    super::popup_menus::highlight_row(cx, &t!("menu.new"));
+    cx.simulate_keystrokes("right escape escape");
+    assert!(menu_labels(&view, cx).is_none());
+    let weak = view.downgrade();
+    drop(view);
+    cx.run_until_parked();
+    assert!(!cx.windows().contains(&owner));
+    assert!(cx.cx.update(|cx| crate::popup::open_popups(cx).is_empty()));
+    assert!(weak.upgrade().is_none());
+    send.send(()).unwrap();
+    send.send(()).unwrap();
+    wait_shell_in(cx, "both sessions released", || {
+        shell.shell_released.lock().len() == 2
+    });
+    let mut sessions = shell.shell_released.lock().clone();
+    sessions.sort_unstable();
+    assert_eq!(sessions, [7, 100]);
+    assert!(shell.shell_invoked.lock().is_empty());
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_new_uses_the_original_shell_command(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_menu.lock().push(shell_submenu(
+        "新建",
+        vec![
+            shell_item(19, "文件夹", Some("NewFolder")),
+            shell_item(20, "快捷方式", Some("NewLink")),
+            shell_item(26, "PDF 文档", Some(".pdfnewcommand")),
+            shell_item(31, "文本文档", Some(".txt")),
+            shell_item(34, "ZIP 压缩文件", Some(".zip")),
+        ],
+    ));
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), false);
+    wait_whole(&view, cx);
+    assert_eq!(
+        *shell.background_menus.lock(),
+        [vec![PathBuf::from(r"D:\Redirected\用户 桌面")]]
+    );
+    assert_eq!(
+        view.update(cx, |v, _| new_labels(v)),
+        ["文件夹", "快捷方式", "PDF 文档", "文本文档", "ZIP 压缩文件"]
+    );
+    assert!(!more_options(&view, cx).iter().any(|row| row == "新建 ›"));
+    super::popup_menus::highlight_row(cx, &t!("menu.new"));
+    cx.simulate_keystrokes("right down down enter");
+    wait_shell("desktop template", || {
+        !shell.shell_invoked.lock().is_empty()
+    });
+    assert_eq!(*shell.shell_invoked.lock(), [(7, 26)]);
+    assert!(cx.cx.update(|cx| crate::popup::open_popups(cx).is_empty()));
+    assert!(shell.filled.lock().is_empty());
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_reads_a_deferred_new_without_duplicating_or_losing_it(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    let label = t!("menu.new").into_owned();
+    shell.lazy_submenus.lock().push((
+        label.clone(),
+        vec![
+            shell_item(1, "Folder", Some("NewFolder")),
+            shell_item(2, "Shortcut", Some("NewLink")),
+            shell_item(3, "Bitmap", Some(".bmp")),
+        ],
+    ));
+    shell.filling_menu.lock().push((0, label.clone()));
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), false);
+    wait_whole(&view, cx);
+    super::popup_menus::highlight_row(cx, &label);
+    cx.simulate_keystrokes("right");
+    wait_until(cx, &view, "desktop New filled", |v| {
+        new_labels(v).len() == 4
+    });
+    assert_eq!(*shell.submenus_filled.lock(), [(7, 0)]);
+    assert!(!more_options(&view, cx).contains(&format!("{label} ›")));
+    assert_eq!(
+        view.update(cx, |v, _| new_labels(v)),
+        ["Folder", "Shortcut", "Bitmap", &*t!("menu.new_text_file")]
+    );
+    cx.simulate_keystrokes("home down enter");
+    wait_shell("shortcut wizard", || !shell.shell_invoked.lock().is_empty());
+    assert_eq!(*shell.shell_invoked.lock(), [(7, 2)]);
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_merges_desktop_and_folder_commands(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_menu.lock().extend([
+        shell_item(12, "Git Bash", Some("git_shell")),
+        shell_item(13, "Properties", Some("properties")),
+    ]);
+    shell.blocked_extensions.lock().push(COPILOT.into());
+    shell
+        .packaged_types
+        .lock()
+        .push((SCANNER.into(), vec![r"Directory\Background".into()]));
+    shell.extensions.lock().extend([
+        (
+            MenuHandler::desktop_background(),
+            vec![
+                shell_item(1, "Graphics settings", None),
+                shell_item(2, "Git Bash", Some("git_shell")),
+                shell_item(3, "Display settings", Some("Display")),
+                shell_item(4, "Personalize", Some("Personalize")),
+                shell_item(5, "Terminal", Some(TERMINAL)),
+                shell_item(6, "Code", Some(SCANNER)),
+                shell_item(7, "Blocked", Some(COPILOT)),
+            ],
+        ),
+        (
+            MenuHandler::command(SCANNER),
+            vec![shell_item(8, "Code", Some(SCANNER))],
+        ),
+    ]);
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), false);
+    wait_whole(&view, cx);
+    wait_until(cx, &view, "both desktop sources", |v| {
+        v.context_menu
+            .open
+            .as_ref()
+            .is_some_and(|menu| menu.parts_read() == 2)
+    });
+    let rows = more_options(&view, cx);
+    for label in ["Git Bash", "Properties", "Graphics settings", "Code"] {
+        assert_eq!(count(&rows, label), 1, "{rows:?}");
+    }
+    for label in ["Display settings", "Personalize", "Terminal", "Blocked"] {
+        assert_eq!(count(&rows, label), 0, "{rows:?}");
+    }
+    super::popup_menus::highlight_row(cx, &t!("menu.more_options"));
+    cx.simulate_keystrokes("right");
+    super::popup_menus::highlight_row(cx, "Graphics settings");
+    cx.simulate_keystrokes("enter");
+    wait_shell("desktop-only command", || {
+        shell.shell_released.lock().contains(&7)
+    });
+    assert_eq!(*shell.shell_invoked.lock(), [(100, 1)]);
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_menu_new_keeps_focus_when_loading_and_escape_releases_both_sources(
+    cx: &mut TestAppContext,
+) {
+    let shell = Arc::new(FakeShell::default());
+    let (send, gate) = flume::bounded(1);
+    *shell.part_gate.lock() = Some(gate);
+    shell.extensions.lock().push((
+        MenuHandler::desktop_background(),
+        vec![
+            shell_item(1, "Graphics settings", None),
+            shell_submenu(
+                "Create",
+                vec![
+                    shell_item(2, "Folder", Some("NewFolder")),
+                    shell_item(3, "Shortcut", Some("NewLink")),
+                    shell_item(4, "Bitmap", Some(".bmp")),
+                    shell_item(5, "Text", Some(".txt")),
+                ],
+            ),
+        ],
+    ));
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), true);
+    wait_whole(&view, cx);
+    super::popup_menus::highlight_row(cx, &t!("menu.new"));
+    cx.simulate_keystrokes("right down");
+    assert_eq!(
+        screen::Screen::read(cx).focused().unwrap().label(),
+        &*t!("menu.new_text_file")
+    );
+    send.send(()).unwrap();
+    wait_until(cx, &view, "added types", |v| new_labels(v).len() == 4);
+    assert_eq!(screen::Screen::read(cx).focused().unwrap().label(), "Text");
+    cx.simulate_keystrokes("escape");
+    let main = menu_labels(&view, cx).unwrap();
+    assert_eq!(count(&main, "Graphics settings"), 1);
+    assert!(!main.contains(&format!("{} ›", t!("menu.more_options"))));
+    assert!(!main.contains(&"Create ›".to_string()));
+    assert_eq!(
+        screen::Screen::read(cx).focused().unwrap().label(),
+        &*t!("menu.new")
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(shell.shell_invoked.lock().is_empty());
+    let released = shell.shell_released.lock().clone();
+    assert!(released.contains(&7) && released.contains(&100));
+}
+
 /// #702, #735: under "More options", Windows' Open in Terminal goes from a folder's menu (Arke
 /// has its own), also when it comes as a packaged command read on its own (#809), and so does
 /// Windows' "New". Windows' "Open with" goes from a file's menu, which has Arke's "Open with"

@@ -932,7 +932,7 @@ fn fill_single(
     Ok(result)
 }
 
-/// The `uFlags` of `QueryContextMenu`: what File Explorer passes always includes `CMF_EXPLORE`.
+/// The `uFlags` of `QueryContextMenu` for items and folder backgrounds in File Explorer.
 /// A bare `CMF_NORMAL` (0) is what shell code passes for a double-click or a probe, and some
 /// extensions return at once on it, adding nothing (#439). `extended`: Shift was held.
 const fn query_flags(extended: bool) -> u32 {
@@ -1017,6 +1017,26 @@ fn build_handler(
 ) -> Result<ShellMenu, PlatformError> {
     if paths.is_empty() {
         return Ok(ShellMenu::default());
+    }
+    if handler.kind == HandlerKind::DesktopBackground {
+        if !background || paths.len() != 1 {
+            return Err(PlatformError::Unsupported);
+        }
+        // A desktop extension (e.g. NVIDIA App) may reject both a filesystem folder
+        // and CMF_EXPLORE. Keep the real, possibly redirected path for the site and
+        // invocation, but ask the shell's desktop object for its own background.
+        // SAFETY: both interfaces live on this COM thread, which owns the hidden window.
+        let desktop = unsafe { SHGetDesktopFolder() }?;
+        // SAFETY: the window lives for the duration of this menu session.
+        let menu: IContextMenu = unsafe { desktop.CreateViewObject(window) }?;
+        set_background_site(&menu, &paths[0]);
+        return fill(
+            menu,
+            window,
+            Pidls(Vec::new()),
+            menu_directory(paths, true),
+            CMF_NORMAL,
+        );
     }
     if handler.kind != HandlerKind::Extension {
         return one::build(paths, background, handler, window);

@@ -1,13 +1,19 @@
 //! The desktop uses Explorer's menu state, popup renderer, keyboard navigation and icons.
 //! Actions that target a real desktop use the desktop selection instead of Arke's active tab.
+use super::windows_menu::WindowsOwn;
 use super::{
     ContextMenu, Icon, MenuCommand as C, MenuEntry as E, action, checked_item, item, item_if, lab,
     own_access,
 };
-use crate::{desktop::Action as A, explorer::Explorer, platform::desktop::Selection};
+use crate::{
+    desktop::Action as A,
+    explorer::{Explorer, spawn_thread},
+    platform::desktop::Selection,
+    shell::{MenuHandler, ShellMenuEntry},
+};
 use gpui::{Context, SharedString, Window, point, px};
 use rust_i18n::t;
-use std::borrow::Cow;
+use std::{borrow::Cow, path::PathBuf, sync::Arc};
 
 fn row(title: impl Into<SharedString>, cmd: A) -> E {
     let name = match cmd {
@@ -16,7 +22,8 @@ fn row(title: impl Into<SharedString>, cmd: A) -> E {
         A::Terminal => "terminal",
         A::Properties => "props",
         A::Open => "open",
-        A::NewFolder => "new_folder",
+        A::NewFolder => "new_sub_folder",
+        A::NewText => "new_text",
         A::ChooseApp => "open_with",
         _ => return item(title, None, C::Desktop(cmd)),
     };
@@ -151,7 +158,174 @@ fn entries(sel: &Selection, can_paste: bool) -> Vec<E> {
     items
 }
 
+impl ContextMenu {
+    fn desktop_new_slot(&self) -> Option<usize> {
+        self.entries.iter().position(|e| {
+            matches!(
+                e,
+                E::Submenu {
+                    key: Some("new"),
+                    shell: false,
+                    ..
+                }
+            )
+        })
+    }
+
+    pub(super) fn open_desktop_new(&self) -> Option<usize> {
+        self.desktop_new_slot()
+            .filter(|ix| self.open.first() == Some(ix))
+    }
+
+    /// Save even a deferred New under our own row before filtering duplicates.
+    pub(super) fn show_desktop_new(&mut self, entries: &[ShellMenuEntry], session: Option<u64>) {
+        for entry in entries {
+            if let ShellMenuEntry::Submenu {
+                label,
+                enabled: true,
+                children,
+                lazy,
+                ..
+            } = entry
+                && WindowsOwn::of(label, children) == Some(WindowsOwn::New)
+            {
+                self.set_desktop_new(children, *lazy, session);
+                break;
+            }
+        }
+    }
+
+    /// Keep the built-ins available while waiting and if the shell can't fill New.
+    fn set_desktop_new(
+        &mut self,
+        rows: &[ShellMenuEntry],
+        pending: Option<u32>,
+        session: Option<u64>,
+    ) {
+        let Some(slot) = self.desktop_new_slot() else {
+            return;
+        };
+        let E::Submenu { children, lazy, .. } = &mut self.entries[slot] else {
+            return;
+        };
+        // Both the folder and the desktop can supply New. Don't replace a live
+        // command with another session's as it arrives.
+        if children
+            .iter()
+            .any(|e| matches!(e, E::Item(i) if !matches!(i.command, C::Desktop(_))))
+        {
+            return;
+        }
+        if let Some(index) = pending {
+            lazy.get_or_insert(super::lazy::LazySubmenu::new(session, index));
+            return;
+        }
+        if rows.is_empty() {
+            return;
+        }
+        *lazy = None;
+        let selected = self.highlighted.and_then(|ix| match children.get(ix)? {
+            E::Item(i) => Some(i.command),
+            _ => None,
+        });
+        let mut list: Vec<_> = rows
+            .iter()
+            .cloned()
+            .map(|e| E::from_shell_in(e, &[], session))
+            .collect();
+        super::drop_parts::without_pins(&mut list);
+        let mut text = false;
+        for entry in &mut list {
+            let E::Item(i) = entry else { continue };
+            let Some(verb) = i.verb.as_deref() else {
+                continue;
+            };
+            let key = if verb.eq_ignore_ascii_case("NewFolder") {
+                i.command = C::Desktop(A::NewFolder);
+                "new_sub_folder"
+            } else if verb.eq_ignore_ascii_case(".txt") {
+                i.command = C::Desktop(A::NewText);
+                text = true;
+                "new_text"
+            } else if verb.eq_ignore_ascii_case("NewLink") {
+                "new_shortcut"
+            } else {
+                continue;
+            };
+            i.access = i.access.or_else(|| own_access(key, &i.label, None));
+        }
+        if !text {
+            list.push(row(t!("menu.new_text_file"), A::NewText));
+        }
+        if self.open.as_slice() == [slot]
+            && let Some(command) = selected
+        {
+            self.highlighted = list
+                .iter()
+                .position(|e| matches!(e, E::Item(i) if i.enabled && i.command == command));
+        }
+        *children = list;
+    }
+}
+
 impl Explorer {
+    /// A deferred submenu may be recognizable only now, by its commands.
+    pub(super) fn desktop_new_filled(
+        &mut self,
+        filled: &super::lazy::Filled,
+        cx: &mut Context<Self>,
+    ) {
+        if self.desktop_root.is_some()
+            && let Some(menu) = self.context_menu.open.as_mut()
+            && menu.serial == filled.menu
+            && menu.targets.is_empty()
+            && let Ok(rows) = &filled.result
+            && WindowsOwn::by_verb(rows) == Some(WindowsOwn::New)
+        {
+            let session = (menu.shell_session != Some(filled.session)).then_some(filled.session);
+            menu.set_desktop_new(rows, None, session);
+            cx.notify();
+        }
+    }
+
+    /// The user may have entered New before its deferred index arrived.
+    pub(super) fn fill_open_desktop_new(&mut self) {
+        if self.desktop_root.is_some()
+            && let Some(slot) = self
+                .context_menu
+                .open
+                .as_ref()
+                .and_then(ContextMenu::open_desktop_new)
+        {
+            self.fill_lazy_submenu(0, slot);
+        }
+    }
+
+    /// The virtual desktop offers commands the filesystem background lacks.
+    /// Query both in the isolated host: the latter also has folder-only actions.
+    pub(super) fn request_desktop_commands(&self, paths: Vec<PathBuf>, request: u64) {
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.events_tx.clone();
+        spawn_thread("desktop-commands", move || {
+            let source = MenuHandler::desktop_background();
+            let result = shell
+                .shell_menu_handler(&paths, true, false, &source, request)
+                .map(|(mut part, took)| {
+                    part.entries = super::windows_menu::without_blocked(
+                        part.entries,
+                        &shell.blocked_shell_extensions(),
+                    );
+                    (part, took)
+                });
+            super::ShellMenuEvent::Extra {
+                request,
+                source,
+                result,
+            }
+            .send(&tx, shell.as_ref());
+        });
+    }
+
     pub(crate) fn desktop_menu(
         &mut self,
         at: (i32, i32),

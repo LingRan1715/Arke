@@ -353,6 +353,8 @@ impl Explorer {
             return;
         };
         let opened = menu.shell_slot.is_some() && menu.open.first() == menu.shell_slot.as_ref();
+        #[cfg(windows)]
+        let opened = opened || (self.desktop_root.is_some() && menu.open_desktop_new().is_some());
         if opened && menu.shell_request.is_none() && menu.shell_session.is_none() {
             self.request_shell_menu(&mut menu);
         }
@@ -369,6 +371,10 @@ impl Explorer {
         let request = next_request();
         menu.shell_request = Some(request);
         self.request_packaged(&paths, background, extended, request);
+        #[cfg(windows)]
+        if background && self.desktop_root.is_some() {
+            self.request_desktop_commands(paths.clone(), request);
+        }
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("more-options", move || {
@@ -395,12 +401,11 @@ impl Explorer {
                     }
                 );
             }
-            let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Whole {
-                request,
-                result,
-            }));
+            ShellMenuEvent::Whole { request, result }.send(&tx, shell.as_ref());
             // The menu is on its way to the window: what comes now never holds it up.
-            if let Some(brought) = brought {
+            if let Some(brought) = brought
+                && !tx.is_disconnected()
+            {
                 read_left_out(
                     &shell,
                     &tx,
@@ -445,6 +450,10 @@ impl Explorer {
                 menu.shell_session = Some(shell_menu.session);
                 menu.whole_partial = shell_menu.partial;
                 let pinned = &SettingsStore::global(cx).read(cx).settings.menu_pinned;
+                #[cfg(windows)]
+                if self.desktop_root.is_some() && menu.targets.is_empty() {
+                    menu.show_desktop_new(&shell_menu.entries, None);
+                }
                 let entries: Vec<MenuEntry> =
                     without_duplicates(shell_menu.entries, &menu.entries, pinned)
                         .into_iter()
@@ -467,7 +476,7 @@ impl Explorer {
         if let Some(c) = menu.shell_children_mut() {
             *c = children;
         }
-        menu.add_packaged();
+        menu.add_extra_rows();
         menu.apply_send_to();
         let pinned = SettingsStore::global(cx)
             .read(cx)
@@ -666,7 +675,7 @@ const EXPLORER_ONLY_VERBS: &[&str] = &["pintostartscreen", "unpinfromstartscreen
 
 /// Windows' submenus Arke's menu may have its own of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WindowsOwn {
+pub(super) enum WindowsOwn {
     /// "New" in a folder's empty space (#702, #735).
     New,
     /// "Open with" (#821).
@@ -680,11 +689,8 @@ static WINDOWS_OWN: parking_lot::Mutex<Vec<(WindowsOwn, String)>> =
     parking_lot::Mutex::new(Vec::new());
 
 impl WindowsOwn {
-    /// Which one the submenu `label` with `children` is: by the verb of a row only it has
-    /// (`NewFolder`, `openas`), or while it has no rows yet by its name, the one learned or
-    /// Arke's own word (Windows' too when both speak the same language).
-    fn of(label: &str, children: &[ShellMenuEntry]) -> Option<Self> {
-        let by_verb = children.iter().find_map(|c| match c {
+    pub(super) fn by_verb(children: &[ShellMenuEntry]) -> Option<Self> {
+        children.iter().find_map(|c| match c {
             ShellMenuEntry::Item {
                 verb: Some(verb), ..
             } if verb.eq_ignore_ascii_case("NewFolder") => Some(Self::New),
@@ -692,7 +698,14 @@ impl WindowsOwn {
                 verb: Some(verb), ..
             } if verb.eq_ignore_ascii_case("openas") => Some(Self::OpenWith),
             _ => None,
-        });
+        })
+    }
+
+    /// Which one the submenu `label` with `children` is: by the verb of a row only it has
+    /// (`NewFolder`, `openas`), or while it has no rows yet by its name, the one learned or
+    /// Arke's own word (Windows' too when both speak the same language).
+    pub(super) fn of(label: &str, children: &[ShellMenuEntry]) -> Option<Self> {
+        let by_verb = Self::by_verb(children);
         let mut learned = WINDOWS_OWN.lock();
         if let Some(own) = by_verb {
             if !learned.iter().any(|(o, l)| *o == own && l == label) {
@@ -765,7 +778,7 @@ fn is_class_id(verb: Option<&str>) -> bool {
 /// its own (`is_duplicate_submenu`), and so does the lone "Open with..." Windows shows for a type
 /// no app opens. A program that adds the same row twice, once the classic way and once as a
 /// packaged command (Bandizip's "New folder"), keeps the classic one (#941).
-fn without_duplicates(
+pub(super) fn without_duplicates(
     shell: Vec<ShellMenuEntry>,
     ours: &[MenuEntry],
     pinned: &[String],
@@ -862,6 +875,10 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
             C::Properties => &["properties"][..],
             C::OpenInNewWindow => &["opennewwindow"][..],
             C::OpenTerminal => &[WINDOWS_TERMINAL][..],
+            #[cfg(windows)]
+            C::Desktop(crate::desktop::Action::Display) => &["Display"][..],
+            #[cfg(windows)]
+            C::Desktop(crate::desktop::Action::Personalize) => &["Personalize"][..],
             _ => &[][..],
         })
         .chain(open_with)
@@ -873,7 +890,10 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
 /// The Windows menu without what is blocked for File Explorer (`Shell Extensions\Blocked`,
 /// #731): the rows whose canonical verb is a blocked class id (a packaged app's command), at any
 /// level. A submenu left with nothing goes too.
-fn without_blocked(entries: Vec<ShellMenuEntry>, blocked: &[String]) -> Vec<ShellMenuEntry> {
+pub(super) fn without_blocked(
+    entries: Vec<ShellMenuEntry>,
+    blocked: &[String],
+) -> Vec<ShellMenuEntry> {
     if blocked.is_empty() {
         return entries;
     }
@@ -941,17 +961,14 @@ fn has_verb_in(entries: &[MenuEntry], verb: &str) -> bool {
 }
 
 impl ContextMenu {
-    /// Puts the packaged apps' commands read on their own (#809) under "More options", once the
-    /// whole Windows menu is there: the ones it didn't bring (by class id or name, a submenu by
-    /// its name) and Arke's menu hasn't its own of (Open in Terminal, #702), after its rows and
-    /// before the line about pins.
-    pub(super) fn add_packaged(&mut self) {
-        self.put_packaged();
+    /// Insert only commands the whole menu and Arke didn't already supply.
+    pub(super) fn add_extra_rows(&mut self) {
+        self.put_extra_rows();
         self.refresh_inline();
     }
 
-    fn put_packaged(&mut self) {
-        if self.packaged.is_empty() || self.whole_request.is_none() {
+    fn put_extra_rows(&mut self) {
+        if self.extra_rows.is_empty() || self.whole_request.is_none() {
             return;
         }
         let hint = self.pin_hint;
@@ -965,30 +982,32 @@ impl ContextMenu {
             return;
         };
         let mut added: Vec<MenuEntry> = Vec::new();
-        for (_, rows) in self.packaged.drain(..) {
-            for row in rows {
-                let there = match &row {
-                    MenuEntry::Item(item) => {
-                        item.verb.as_deref().is_some_and(|verb| {
-                            covered.iter().any(|v| v.eq_ignore_ascii_case(verb))
-                                || has_verb_in(children, verb)
-                        }) || has_classic_row(children, &item.label)
-                    }
-                    MenuEntry::Submenu {
-                        label,
-                        children: inside,
-                        ..
-                    } => {
-                        children.iter().any(|c| match c {
-                            MenuEntry::Submenu { label: l, .. } => same_label(l, label),
-                            _ => false,
-                        }) || repeats_classic_rows(inside, children)
-                    }
-                    MenuEntry::Actions(_) | MenuEntry::Separator => true,
-                };
-                if !there {
-                    added.push(row);
+        for row in self.extra_rows.drain(..) {
+            // The desktop and a packaged app may both have arrived before the
+            // folder. Check the current batch too, regardless of arrival order.
+            let there = match &row {
+                MenuEntry::Item(item) => {
+                    item.verb.as_deref().is_some_and(|verb| {
+                        covered.iter().any(|v| v.eq_ignore_ascii_case(verb))
+                            || has_verb_in(children, verb)
+                            || has_verb_in(&added, verb)
+                    }) || has_classic_row(children, &item.label)
+                        || has_classic_row(&added, &item.label)
                 }
+                MenuEntry::Submenu {
+                    label,
+                    children: inside,
+                    ..
+                } => {
+                    children.iter().chain(&added).any(|c| match c {
+                        MenuEntry::Submenu { label: l, .. } => same_label(l, label),
+                        _ => false,
+                    }) || repeats_classic_rows(inside, children)
+                }
+                MenuEntry::Actions(_) | MenuEntry::Separator => true,
+            };
+            if !there {
+                added.push(row);
             }
         }
         if added.is_empty() {
@@ -1060,7 +1079,7 @@ impl Explorer {
     /// The packaged apps' commands registered for this kind of item itself (`desktop5:ItemType`
     /// in their manifests, the list kept by the platform), each read on its own beside the whole
     /// Windows menu, which leaves them out (#809); what it has anyway is dropped once it is in
-    /// (`add_packaged`). Ones blocked for File Explorer are left out (#731). Background threads:
+    /// (`add_extra_rows`). Ones blocked for File Explorer are left out (#731). Background threads:
     /// the menu never waits for them.
     fn request_packaged(&self, paths: &[PathBuf], background: bool, extended: bool, request: u64) {
         let shell = Arc::clone(&self.services.shell);
@@ -1091,11 +1110,12 @@ impl Explorer {
                     let handler = MenuHandler::command(&clsid);
                     let result =
                         shell.shell_menu_handler(&paths, background, extended, &handler, request);
-                    let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Packaged {
+                    ShellMenuEvent::Extra {
                         request,
-                        clsid,
+                        source: handler,
                         result,
-                    }));
+                    }
+                    .send(&tx, shell.as_ref());
                 });
             }
         });
@@ -1186,11 +1206,12 @@ fn read_left_out(
                 };
                 list.insert(clsid.to_ascii_lowercase());
             }
-            let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Packaged {
+            ShellMenuEvent::Extra {
                 request,
-                clsid,
+                source: handler,
                 result,
-            }));
+            }
+            .send(&tx, shell.as_ref());
         });
     }
 }

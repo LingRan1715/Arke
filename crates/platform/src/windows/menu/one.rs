@@ -90,7 +90,9 @@ pub(super) fn build(
             let built = command(&pidls, first, background, handler)?;
             (pidls, built)
         }
-        HandlerKind::Extension => return Err(PlatformError::Unsupported),
+        HandlerKind::Extension | HandlerKind::DesktopBackground => {
+            return Err(PlatformError::Unsupported);
+        }
     };
     fill_single(menu, window, pidls, directory, entries)
 }

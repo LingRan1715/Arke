@@ -222,22 +222,8 @@ impl Explorer {
     }
 
     fn drop_early_menu(&self, early: EarlyMenu) {
-        let shell = &self.services.shell;
         for event in early.events {
-            match event {
-                ShellMenuEvent::Whole {
-                    result: Ok(menu), ..
-                }
-                | ShellMenuEvent::Part {
-                    result: Ok((menu, _)),
-                    ..
-                }
-                | ShellMenuEvent::Packaged {
-                    result: Ok((menu, _)),
-                    ..
-                } => shell.release_shell_menu(menu.session),
-                _ => {}
-            }
+            event.release(self.services.shell.as_ref());
         }
     }
 

@@ -342,6 +342,7 @@ impl Explorer {
         }
         #[cfg(windows)]
         if self.desktop_root.is_some() {
+            menu.group.refresh(cx);
             window.remove_window();
             return;
         }

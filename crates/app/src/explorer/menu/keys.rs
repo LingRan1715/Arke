@@ -311,6 +311,8 @@ impl Explorer {
         if let Some(mut menu) = self.context_menu.open.take() {
             #[cfg(windows)]
             if self.desktop_root.is_some() {
+                // The transient owner won't redraw to dismiss its popups.
+                menu.group.refresh(cx);
                 window.remove_window();
                 return;
             }

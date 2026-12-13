@@ -43,6 +43,8 @@ pub enum HandlerKind {
     },
     /// A packaged app's command (`desktop5:ItemType` in its manifest): an `IExplorerCommand`.
     Command,
+    /// The shell desktop itself, queried alongside the physical folder's menu.
+    DesktopBackground,
 }
 
 impl MenuHandler {
@@ -53,6 +55,7 @@ impl MenuHandler {
             HandlerKind::Extension => self.clsid.clone(),
             HandlerKind::Verb { .. } => format!("{VERB_OWNER}{}", self.name),
             HandlerKind::Command => format!("{COMMAND_OWNER}{}", self.clsid),
+            HandlerKind::DesktopBackground => self.key.clone(),
         }
     }
 
@@ -79,6 +82,17 @@ impl MenuHandler {
             clsid: clsid.to_string(),
             name: clsid.to_string(),
             kind: HandlerKind::Command,
+            parent: None,
+        }
+    }
+
+    /// Desktop-only commands use their own menu session, just like an extension.
+    pub fn desktop_background() -> Self {
+        Self {
+            key: "DesktopBackground".into(),
+            clsid: String::new(),
+            name: "DesktopBackground".into(),
+            kind: HandlerKind::DesktopBackground,
             parent: None,
         }
     }

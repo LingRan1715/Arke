@@ -780,9 +780,9 @@ pub(crate) struct ContextMenu {
     /// A folder's menu on this PC: the file types its "New" lists, by place (`NewOfType`), kept
     /// as they were when it opened, or taken from a read that came while it was open.
     new_list: Option<new_types::NewList>,
-    /// Packaged apps' commands for these items read on their own (#809): their class id and
-    /// rows, put under "More options" once the whole Windows menu is in, unless it had them.
-    packaged: Vec<(String, Vec<MenuEntry>)>,
+    /// Commands read beside the whole menu (packaged apps and the shell desktop).
+    /// Kept until we can tell which ones the whole menu already supplied.
+    extra_rows: Vec<MenuEntry>,
     /// Pinned commands known to show here (registry and packaged-app commands), drawn as soon
     /// as that is known, before their sources answer, so the menu doesn't move (#278).
     pub(super) coming: Vec<String>,
@@ -836,7 +836,7 @@ impl EarlyMenu {
     /// Whether `event` is for this menu's Windows menu or its sources.
     fn wants(&self, event: &ShellMenuEvent) -> bool {
         match event {
-            ShellMenuEvent::Whole { request, .. } | ShellMenuEvent::Packaged { request, .. } => {
+            ShellMenuEvent::Whole { request, .. } | ShellMenuEvent::Extra { request, .. } => {
                 self.menu.shell_request == Some(*request)
             }
             ShellMenuEvent::Coming { request, .. } | ShellMenuEvent::Part { request, .. } => {
@@ -894,7 +894,7 @@ impl ContextMenu {
             whole_request: None,
             extended: false,
             new_list: None,
-            packaged: Vec::new(),
+            extra_rows: Vec::new(),
             coming: Vec::new(),
             pending: None,
             type_apps: Vec::new(),

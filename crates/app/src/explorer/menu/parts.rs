@@ -77,11 +77,10 @@ pub(crate) enum ShellMenuEvent {
     PinTypes(Vec<(String, Vec<String>)>),
     /// A submenu filled only when opened (`explorer/menu/lazy.rs`).
     Submenu(super::lazy::Filled),
-    /// A packaged app's command for these items, read on its own beside the whole menu (#809):
-    /// its class id and its menu.
-    Packaged {
+    /// Another source of commands for this menu: a packaged app or the shell desktop.
+    Extra {
         request: u64,
-        clsid: String,
+        source: MenuHandler,
         result: PartResult,
     },
     /// The file types under a folder's "New" were read (`explorer/menu/new_types.rs`, #735).
@@ -100,6 +99,34 @@ pub(crate) enum ShellMenuEvent {
         name: String,
         result: super::drop_parts::DropPartResult,
     },
+}
+
+impl ShellMenuEvent {
+    /// The transient desktop window may already be gone when an extension answers.
+    pub(super) fn send(self, tx: &flume::Sender<AppEvent>, shell: &dyn crate::shell::Shell) {
+        if let Err(flume::SendError(AppEvent::ShellMenu(event))) =
+            tx.send(AppEvent::ShellMenu(self))
+        {
+            event.release(shell);
+        }
+    }
+
+    pub(super) fn release(self, shell: &dyn crate::shell::Shell) {
+        match self {
+            Self::Whole {
+                result: Ok(menu), ..
+            }
+            | Self::Part {
+                result: Ok((menu, _)),
+                ..
+            }
+            | Self::Extra {
+                result: Ok((menu, _)),
+                ..
+            } => shell.release_shell_menu(menu.session),
+            _ => {}
+        }
+    }
 }
 
 impl Explorer {
@@ -211,19 +238,20 @@ impl Explorer {
                 let noted = match handler.kind {
                     HandlerKind::Extension => true,
                     HandlerKind::Verb { extended: only } => !only && !extended,
-                    HandlerKind::Command => false,
+                    HandlerKind::Command | HandlerKind::DesktopBackground => false,
                 };
                 let kind = noted.then(|| kind.clone()).flatten();
                 spawn_thread("menu-extension", move || {
                     let result =
                         shell.shell_menu_handler(&paths, background, extended, &handler, request);
-                    let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Part {
+                    ShellMenuEvent::Part {
                         request,
                         owner: handler.owner(),
                         name: handler.name,
                         kind,
                         result,
-                    }));
+                    }
+                    .send(&tx, shell.as_ref());
                 });
             }
         });
@@ -345,13 +373,12 @@ impl Explorer {
         cx.notify();
     }
 
-    /// A packaged app's command for the menu's items, read on its own (#809): kept until the
-    /// whole Windows menu is in, then put under "More options" unless that menu has it already.
-    /// Its rows run in its own menu, released with the others when the menu closes.
-    fn handle_packaged(
+    /// Additional commands run in the session that supplied them, released with
+    /// the others when the menu closes.
+    fn handle_extra(
         &mut self,
         request: u64,
-        clsid: String,
+        source: &MenuHandler,
         result: PartResult,
         cx: &mut Context<Self>,
     ) {
@@ -372,18 +399,31 @@ impl Explorer {
             self.services.shell.release_shell_menu(part.session);
             return;
         }
-        log::info!("menu packaged command {clsid}: {} ms", took.as_millis());
-        let entries: Vec<MenuEntry> = part
-            .entries
+        log::info!("menu source {}: {} ms", source.name, took.as_millis());
+        let entries = part.entries;
+        #[cfg(windows)]
+        let entries = if source.kind == HandlerKind::DesktopBackground {
+            menu.show_desktop_new(&entries, Some(part.session));
+            super::windows_menu::without_duplicates(entries, &menu.entries, &[])
+        } else {
+            entries
+        };
+        let entries: Vec<MenuEntry> = entries
             .into_iter()
             .map(|e| MenuEntry::from_shell_in(e, &[], Some(part.session)))
             .collect();
         menu.parts.push((part.session, entries.clone()));
-        menu.packaged.push((clsid, entries));
+        menu.extra_rows.extend(entries);
         if menu.whole_request == Some(request) {
-            menu.add_packaged();
-            cx.notify();
+            menu.add_extra_rows();
+            #[cfg(windows)]
+            if self.desktop_root.is_some() && menu.targets.is_empty() {
+                let pinned = &SettingsStore::global(cx).read(cx).settings.menu_pinned;
+                menu.sync_pinned(pinned);
+                self.run_pending_pin(cx);
+            }
         }
+        cx.notify();
     }
 
     /// The whole menu is in: learn, in the background, where each pinned command in it comes
@@ -474,6 +514,8 @@ impl Explorer {
         match event {
             ShellMenuEvent::Whole { request, result } => {
                 self.handle_shell_menu(request, result, cx);
+                #[cfg(windows)]
+                self.fill_open_desktop_new();
             }
             ShellMenuEvent::Coming { request, keys } => self.handle_menu_coming(request, keys, cx),
             ShellMenuEvent::Part {
@@ -484,12 +526,22 @@ impl Explorer {
                 result,
             } => self.handle_menu_part(request, &name, &owner, kind, result, cx),
             ShellMenuEvent::PinSeen(seen) => note_pin_seen(seen, cx),
-            ShellMenuEvent::Submenu(filled) => self.handle_submenu_filled(filled, cx),
-            ShellMenuEvent::Packaged {
+            ShellMenuEvent::Submenu(filled) => {
+                #[cfg(windows)]
+                self.desktop_new_filled(&filled, cx);
+                self.handle_submenu_filled(filled, cx);
+            }
+            ShellMenuEvent::Extra {
                 request,
-                clsid,
+                source,
                 result,
-            } => self.handle_packaged(request, clsid, result, cx),
+            } => {
+                self.handle_extra(request, &source, result, cx);
+                #[cfg(windows)]
+                if source.kind == HandlerKind::DesktopBackground {
+                    self.fill_open_desktop_new();
+                }
+            }
             ShellMenuEvent::NewTypes(read) => self.new_types_read(*read, cx),
             ShellMenuEvent::TypeApps { menu, apps } => self.handle_type_apps(menu, apps, cx),
             ShellMenuEvent::DropPart {
