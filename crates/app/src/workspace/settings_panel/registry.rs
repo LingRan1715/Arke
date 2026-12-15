@@ -1259,24 +1259,6 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(desktop_menu)),
     Row::new(
-        (P::Integration, G::WindowsShell, 27),
-        "dialog-picker",
-        "settings.dialog_picker",
-        startup::dialog_picker,
-    )
-    .words(&[
-        "Codex",
-        "Chrome",
-        "Edge",
-        "file picker",
-        "settings.picker_files",
-        "settings.picker_folders",
-        "settings.picker_save",
-    ])
-    .windows()
-    .when(|_| cfg!(windows))
-    .holds(plain!(dialog_picker, |s| on_off(s.dialog_picker.enabled))),
-    Row::new(
         (P::Integration, G::WindowsShell, 30),
         "start-menu",
         startup::START_MENU_TITLE,
@@ -1656,10 +1638,6 @@ mod tests {
             open_folders_in_arke: !defaults.open_folders_in_arke,
             win_e_opens_arke: !defaults.win_e_opens_arke,
             desktop_menu: !defaults.desktop_menu,
-            dialog_picker: crate::settings::DialogPickerSettings {
-                enabled: true,
-                ..defaults.dialog_picker
-            },
             start_menu: !defaults.start_menu,
             autostart: !defaults.autostart,
             keep_running: !defaults.keep_running,
@@ -1670,13 +1648,7 @@ mod tests {
         assert_eq!(keys(changed(&s, None)), ["show-hidden"]);
         assert_eq!(
             keys(changed(&s, Some(PageId::Integration))),
-            [
-                "takeover",
-                "win-e",
-                "desktop-menu",
-                "dialog-picker",
-                "start-menu"
-            ]
+            ["takeover", "win-e", "desktop-menu", "start-menu"]
         );
     }
 

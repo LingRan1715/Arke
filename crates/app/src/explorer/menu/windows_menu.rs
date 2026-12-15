@@ -295,6 +295,10 @@ impl ContextMenu {
                 }
             }
         }
+        #[cfg(windows)]
+        if matches!(self.targets.as_slice(), [(_, false)]) {
+            self.file_action_rows(&mut found);
+        }
         // The pinned rows before, by key, so an open pinned submenu or the highlight stays on
         // its row.
         let before: Vec<Option<String>> = self.entries[start..slot]
@@ -374,16 +378,48 @@ impl Explorer {
         let extended = menu.extended;
         let request = next_request();
         menu.shell_request = Some(request);
-        self.request_packaged(&paths, background, extended, request);
+        #[cfg(windows)]
+        let shortcut = menu.is_file_shortcut();
+        #[cfg(not(windows))]
+        let shortcut = false;
+        if !shortcut {
+            self.request_packaged(&paths, background, extended, request);
+        }
         #[cfg(windows)]
         if background && self.desktop_root.is_some() {
             self.request_desktop_commands(paths.clone(), request);
         }
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
+        #[cfg(windows)]
+        let desktop = {
+            menu.shortcut_query = shortcut.then(|| {
+                super::desktop::shortcut::prefetch(
+                    Arc::clone(&shell),
+                    tx.clone(),
+                    paths.clone(),
+                    request,
+                )
+            });
+            menu.shortcut_query.as_ref().map(flume::Sender::downgrade)
+        };
         spawn_thread("more-options", move || {
             let started = Instant::now();
             let result = shell.shell_menu(&paths, background, extended);
+            // Escape can close the temporary desktop window before the host replies.
+            #[cfg(windows)]
+            if desktop.as_ref().is_some_and(|d| d.upgrade().is_none()) {
+                if let Ok(whole) = result {
+                    shell.release_shell_menu(whole.session);
+                }
+                return;
+            }
+            #[cfg(windows)]
+            let known = result
+                .as_ref()
+                .ok()
+                .filter(|_| shortcut)
+                .map(|whole| super::desktop::shortcut::covered(&whole.entries));
             let brought = result.as_ref().ok().map(|whole| brought(&whole.entries));
             // What is blocked for File Explorer stays out here too (#731).
             let result = result.map(|mut whole| {
@@ -405,19 +441,27 @@ impl Explorer {
                     }
                 );
             }
-            ShellMenuEvent::Whole { request, result }.send(&tx, shell.as_ref());
+            ShellMenuEvent::Whole { request, result }.send(&tx, &shell);
             // The menu is on its way to the window: what comes now never holds it up.
-            if let Some(brought) = brought
-                && !tx.is_disconnected()
-            {
+            if tx.is_disconnected() {
+                return;
+            }
+            let packaged = brought.and_then(|brought| {
                 read_left_out(
                     &shell,
                     &tx,
                     (&paths, background, extended),
                     request,
                     brought,
-                );
+                    shortcut,
+                )
+            });
+            #[cfg(windows)]
+            if let (Some(known), Some(desktop)) = (known, desktop.and_then(|d| d.upgrade())) {
+                let _ = desktop.send((known, packaged));
             }
+            #[cfg(not(windows))]
+            drop(packaged);
         });
     }
 
@@ -458,6 +502,14 @@ impl Explorer {
                 if self.desktop_root.is_some() && menu.targets.is_empty() {
                     menu.show_desktop_new(&shell_menu.entries, None);
                 }
+                #[cfg(windows)]
+                let shell_menu = {
+                    let mut whole = shell_menu;
+                    if menu.is_file_shortcut() {
+                        super::desktop::shortcut::group(&mut whole.entries, pinned);
+                    }
+                    whole
+                };
                 let entries: Vec<MenuEntry> =
                     without_duplicates(shell_menu.entries, &menu.entries, pinned)
                         .into_iter()
@@ -654,8 +706,8 @@ pub(super) fn shell_rows_mut<'a>(
     }
 }
 
-/// Remembers how many rows the expanded items had for this kind of target, if that changed.
-fn remember_rows(kind: &'static str, count: usize, cx: &mut Context<Explorer>) {
+/// Remembers how many rows to reserve for this kind of target, if that changed.
+pub(super) fn remember_rows(kind: &'static str, count: usize, cx: &mut Context<Explorer>) {
     let count = u32::try_from(count).unwrap_or(u32::MAX);
     let store = SettingsStore::global(cx);
     if store.read(cx).settings.more_options_rows.get(kind) == Some(&count) {
@@ -675,7 +727,8 @@ fn remember_rows(kind: &'static str, count: usize, cx: &mut Context<Explorer>) {
 /// there: to any other program Windows answers "access denied" (#344), and Files hides it too. A
 /// file's "Add to Favorites" adds it to File Explorer's Home, so in Arke, which has favorites of
 /// its own, it looked as if nothing happened (#666).
-const EXPLORER_ONLY_VERBS: &[&str] = &["pintostartscreen", "unpinfromstartscreen", "pintohomefile"];
+pub(super) const EXPLORER_ONLY_VERBS: &[&str] =
+    &["pintostartscreen", "unpinfromstartscreen", "pintohomefile"];
 
 /// Windows' submenus Arke's menu may have its own of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -772,7 +825,7 @@ fn has_submenu(ours: &[MenuEntry], name: &str) -> bool {
 }
 
 /// Whether `verb` is a packaged app's command (its class id, `{...}`).
-fn is_class_id(verb: Option<&str>) -> bool {
+pub(super) fn is_class_id(verb: Option<&str>) -> bool {
     verb.is_some_and(|v| v.len() == 38 && v.starts_with('{') && v.ends_with('}'))
 }
 
@@ -917,6 +970,7 @@ fn covered_verbs(ours: &[MenuEntry]) -> Vec<&'static str> {
         })
         .flat_map(|command| match command {
             C::Open => &["open", "explore"][..],
+            C::OpenFileLocation => &["opencontaining"][..],
             C::OpenInNewTab => &["opennewtab"][..],
             C::Cut => &["cut"][..],
             C::Copy => &["copy"][..],
@@ -985,12 +1039,12 @@ pub(super) fn without_blocked(
 }
 
 /// Whether two menu texts are the same, case and the spaces around them aside.
-fn same_label(a: &str, b: &str) -> bool {
+pub(super) fn same_label(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// Whether class id `clsid` (`{...}`, any case, with braces or without) is among `blocked`.
-fn is_blocked(clsid: &str, blocked: &[String]) -> bool {
+pub(super) fn is_blocked(clsid: &str, blocked: &[String]) -> bool {
     let bare = |s: &str| {
         s.trim()
             .trim_start_matches('{')
@@ -1115,7 +1169,7 @@ pub(super) fn classic_labels(rows: &[MenuEntry]) -> Vec<String> {
 /// menu (`rows`), as [`repeats_rows`] finds in the whole menu: Bandizip's submenu, which the
 /// first menu after Arke starts reads on its own, came at the bottom beside its own rows (#941).
 /// One still to be filled, or with a submenu inside, isn't.
-fn repeats_classic_rows(submenu: &[MenuEntry], rows: &[MenuEntry]) -> bool {
+pub(super) fn repeats_classic_rows(submenu: &[MenuEntry], rows: &[MenuEntry]) -> bool {
     let mut items = 0;
     let repeated = submenu.iter().all(|child| match child {
         MenuEntry::Item(item) => {
@@ -1168,7 +1222,7 @@ impl Explorer {
                         source: handler,
                         result,
                     }
-                    .send(&tx, shell.as_ref());
+                    .send(&tx, &shell);
                 });
             }
         });
@@ -1222,15 +1276,19 @@ fn read_left_out(
     (paths, background, extended): (&[PathBuf], bool, bool),
     request: u64,
     (classes, names): Brought,
-) {
-    let Some(kind) = shell.shell_menu_kind(paths, background) else {
-        return;
-    };
-    let own = shell.packaged_commands_of_type(&kind);
+    shortcut: bool,
+) -> Option<flume::Receiver<()>> {
+    let kind = shell.shell_menu_kind(paths, background)?;
     let blocked = shell.blocked_shell_extensions();
     let mut commands = shell.packaged_commands(&kind);
-    commands.retain(|c| !own.contains(c) && !is_blocked(c, &blocked));
-    {
+    commands.retain(|c| !is_blocked(c, &blocked));
+    if shortcut {
+        // The desktop's menu can omit a command that the same app provided
+        // for another file. Use this request, independent of the global cache.
+        commands.retain(|c| !classes.contains(&c.to_ascii_lowercase()));
+    } else {
+        let own = shell.packaged_commands_of_type(&kind);
+        commands.retain(|c| !own.contains(c));
         let mut known = EVERY_FILE.lock();
         known.classic.extend(classes);
         commands.retain(|c| {
@@ -1240,14 +1298,18 @@ fn read_left_out(
         drop(known);
     }
     let names: Arc<[String]> = names.into();
+    // Closing the last sender tells the desktop how long to keep its layout hint.
+    let pending = shortcut.then(|| flume::bounded::<()>(0));
     for clsid in commands {
+        let done = pending.as_ref().map(|(send, _)| send.clone());
         let (shell, tx, paths) = (Arc::clone(shell), tx.clone(), paths.to_vec());
         let names = Arc::clone(&names);
         spawn_thread("menu-packaged-one", move || {
             let handler = MenuHandler::command(&clsid);
             let result = shell.shell_menu_handler(&paths, background, extended, &handler, request);
             // Shown for these items: whether the whole menu has it by another row is known now.
-            if let Ok((part, _)) = &result
+            if !shortcut
+                && let Ok((part, _)) = &result
                 && let [ShellMenuEntry::Item { label, .. } | ShellMenuEntry::Submenu { label, .. }] =
                     part.entries.as_slice()
             {
@@ -1264,9 +1326,11 @@ fn read_left_out(
                 source: handler,
                 result,
             }
-            .send(&tx, shell.as_ref());
+            .send(&tx, &shell);
+            drop(done);
         });
     }
+    pending.map(|(_, ready)| ready)
 }
 
 /// Pin key of a Windows menu item: enclosing submenu names and its own, joined with " › ".

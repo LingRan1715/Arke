@@ -1,28 +1,27 @@
-//! One opt-in administrator session for the signed-in account. Only elevated setup
-//! registers it. Task Scheduler receives no password, path from the caller, or
-//! substitution parameters. Ordinary launches can run only the fixed desktop app.
-
+//! Upgrade-only compatibility for the old, per-account high-privilege logon task.
+//! This module can inspect and retire an exact match. It cannot start or register a task.
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_FILE_NOT_FOUND, VARIANT_BOOL};
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_FILE_NOT_FOUND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::TaskScheduler::{
     IExecAction, ILogonTrigger, IRegisteredTask, ITaskDefinition, ITaskFolder, ITaskService,
-    TASK_ACTION_EXEC, TASK_CREATE, TASK_DONT_ADD_PRINCIPAL_ACE, TASK_INSTANCES_IGNORE_NEW,
     TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_TYPE, TASK_RUNLEVEL_HIGHEST, TASK_RUNLEVEL_TYPE,
-    TASK_TRIGGER_LOGON, TASK_UPDATE, TaskScheduler,
+    TaskScheduler,
 };
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 use windows::core::{BSTR, Error, Interface, Result};
 
-use super::{elevation, fileops::Com, pipe};
+use super::{elevation, fileops::Com};
 
 const SESSION: &str = "--admin-session";
-const ENABLE: &str = "--admin-enable";
-const DISABLE: &str = "--admin-disable";
+const CHECK: &str = "--check-legacy-logon";
+const MIGRATE: &str = "--migrate-legacy-logon";
+const RESTORE: &str = "--restore-user-logon";
+const RESTORE_INDEX: &str = "--restore-index";
+const FOUND: u8 = 10;
 
 fn protected_exe() -> Option<PathBuf> {
     use std::os::windows::fs::MetadataExt as _;
@@ -57,7 +56,6 @@ fn task_name(sid: &str) -> String {
 }
 
 struct Scheduler {
-    service: ITaskService,
     root: ITaskFolder,
     sid: String,
     name: BSTR,
@@ -79,7 +77,6 @@ impl Scheduler {
         // SAFETY: the connected service and the root path are valid for the call.
         let root = unsafe { service.GetFolder(&BSTR::from("\\"))? };
         Ok(Self {
-            service,
             root,
             name: BSTR::from(task_name(&sid)),
             sid,
@@ -131,215 +128,131 @@ impl Scheduler {
         {
             return Err(E_ACCESSDENIED.into());
         }
-        Ok(())
-    }
 
-    fn definition(&self, at_logon: bool) -> Result<ITaskDefinition> {
-        let user = BSTR::from(self.sid.as_str());
-        let dir = self.exe.parent().ok_or(E_FAIL)?;
-        // SAFETY: connected service, reserved flags zero.
-        let def = unsafe { self.service.NewTask(0)? };
-        // SAFETY: this fresh task and all its interfaces belong to this apartment.
+        let mut user = BSTR::new();
+        let mut dir = BSTR::new();
+        let mut author = BSTR::new();
+        let mut owner = BSTR::new();
+        // SAFETY: these COM interfaces belong to this apartment. The caller owns the empty BSTR.
+        unsafe { principal.UserId(&raw mut user)? };
+        // SAFETY: valid output string for the working directory.
+        unsafe { action.WorkingDirectory(&raw mut dir)? };
+        // SAFETY: the live task definition owns the registration.
         let info = unsafe { def.RegistrationInfo()? };
-        // SAFETY: the BSTR is live for this call.
-        unsafe { info.SetAuthor(&BSTR::from("LingRan1715"))? };
-        let description = BSTR::from(rust_i18n::t!("title.admin_task").as_ref());
-        // SAFETY: the task description stays alive for the call.
-        unsafe { info.SetDescription(&description)? };
-        // SAFETY: same task, no out pointers.
-        let principal = unsafe { def.Principal()? };
-        // SAFETY: user is the current account's SID, kept alive for the call.
-        unsafe { principal.SetUserId(&user)? };
-        // SAFETY: documented logon type, no password.
-        unsafe { principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN)? };
-        // SAFETY: valid run level for an interactive task.
-        unsafe { principal.SetRunLevel(TASK_RUNLEVEL_HIGHEST)? };
-        // SAFETY: settings belong to this task.
-        let settings = unsafe { def.Settings()? };
-        // SAFETY: COM boolean value passed by value.
-        unsafe { settings.SetAllowDemandStart(true.into())? };
-        // SAFETY: valid policy, no external pointer.
-        unsafe { settings.SetMultipleInstances(TASK_INSTANCES_IGNORE_NEW)? };
-        // SAFETY: COM boolean value passed by value.
-        unsafe { settings.SetStopIfGoingOnBatteries(false.into())? };
-        // SAFETY: as above.
-        unsafe { settings.SetDisallowStartIfOnBatteries(false.into())? };
-        // SAFETY: valid duration, live for the call. No three-day timeout for a resident.
-        unsafe { settings.SetExecutionTimeLimit(&BSTR::from("PT0S"))? };
-        // SAFETY: the returned collection belongs to the definition.
+        // SAFETY: valid output string for the author.
+        unsafe { info.Author(&raw mut author)? };
+        // SAFETY: query this definition's trigger collection.
         let triggers = unsafe { def.Triggers()? };
-        // SAFETY: supported trigger kind.
-        let trigger = unsafe { triggers.Create(TASK_TRIGGER_LOGON)? };
-        let logon: ILogonTrigger = trigger.cast()?;
-        // SAFETY: the SID outlives the call.
-        unsafe { logon.SetUserId(&user)? };
-        // SAFETY: valid COM boolean.
-        unsafe { trigger.SetEnabled(at_logon.into())? };
-        // SAFETY: same task, no out pointers.
-        let actions = unsafe { def.Actions()? };
-        // SAFETY: the collection accepts executable actions.
-        let action: IExecAction = unsafe { actions.Create(TASK_ACTION_EXEC)? }.cast()?;
-        // SAFETY: each string is live throughout the corresponding call.
-        unsafe { action.SetPath(&BSTR::from(self.exe.to_string_lossy().as_ref()))? };
-        // SAFETY: the working directory is the same protected directory.
-        unsafe { action.SetWorkingDirectory(&BSTR::from(dir.to_string_lossy().as_ref()))? };
-        // SAFETY: constant argument without substitutions.
-        unsafe { action.SetArguments(&BSTR::from(SESSION))? };
-        Ok(def)
-    }
-
-    fn configure(&self, at_logon: bool, update: bool) -> Result<()> {
-        let def = self.definition(at_logon)?;
-        self.validate(&def)?;
-        // The user may start the task but only administrators can edit it.
-        let permissions = VARIANT::from(BSTR::from(format!(
-            "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;{})",
-            self.sid
-        )));
-        let op = if update { TASK_UPDATE } else { TASK_CREATE };
-        let user = VARIANT::from(BSTR::from(self.sid.as_str()));
-        // SAFETY: local task, no credentials, live interfaces and arguments.
-        unsafe {
-            self.root.RegisterTaskDefinition(
-                &self.name,
-                &def,
-                op.0 | TASK_DONT_ADD_PRINCIPAL_ACE.0,
-                &user,
-                &VARIANT::default(),
-                TASK_LOGON_INTERACTIVE_TOKEN,
-                &permissions,
-            )?
-        };
-        Ok(())
-    }
-}
-
-fn logon_enabled(def: &ITaskDefinition) -> Result<bool> {
-    let mut enabled = VARIANT_BOOL::default();
-    // SAFETY: the collection belongs to the definition in this apartment.
-    let triggers = unsafe { def.Triggers()? };
-    // SAFETY: one-based index, a missing trigger is an error.
-    let trigger = unsafe { triggers.get_Item(1)? };
-    // SAFETY: initialized out parameter.
-    unsafe { trigger.Enabled(&raw mut enabled)? };
-    Ok(enabled.as_bool())
-}
-
-/// Setup is the only place which creates the task. A later change in Settings
-/// can toggle its logon trigger, never recreate a task someone removed.
-pub(super) fn set_logon(wanted: bool) -> std::io::Result<()> {
-    fn apply(wanted: bool) -> Result<()> {
-        let schedule = Scheduler::connect(protected_exe().ok_or(E_ACCESSDENIED)?)?;
-        let task = schedule.existing()?.ok_or(E_FAIL)?;
-        // SAFETY: the registered task belongs to this COM apartment.
-        let def = unsafe { task.Definition()? };
-        if logon_enabled(&def)? != wanted {
-            schedule.configure(wanted, true)?;
+        // SAFETY: count is a writable integer.
+        unsafe { triggers.Count(&raw mut count)? };
+        // SAFETY: one-based collection. Missing or non-logon triggers fail here.
+        let trigger: ILogonTrigger = unsafe { triggers.get_Item(1)? }.cast()?;
+        // SAFETY: owner is an empty owned BSTR.
+        unsafe { trigger.UserId(&raw mut owner)? };
+        if count != 1
+            || author != "LingRan1715"
+            || !same_path(
+                Path::new(&dir.to_string()),
+                self.exe.parent().ok_or(E_FAIL)?,
+            )
+            || !same_account(&user.to_string(), &self.sid)
+            || !same_account(&owner.to_string(), &self.sid)
+        {
+            return Err(E_ACCESSDENIED.into());
         }
         Ok(())
     }
-    apply(wanted).map_err(std::io::Error::other)
 }
 
-fn configure_session(action: &str) -> Result<()> {
-    let exe = protected_exe().ok_or(E_ACCESSDENIED)?;
-    if !elevation::is_elevated() {
-        return Err(E_ACCESSDENIED.into());
+fn same_account(name: &str, sid: &str) -> bool {
+    if name.starts_with("S-1-") {
+        return name == sid;
     }
-    // At sign-in Explorer can still be starting. Never switch to a different account.
-    if action == SESSION {
-        let deadline = Instant::now() + Duration::from_secs(25);
-        while !elevation::same_desktop_admin() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(250));
-        }
-    }
-    if !elevation::same_desktop_admin() {
-        return Err(E_ACCESSDENIED.into());
-    }
-    let scheduler = Scheduler::connect(exe)?;
-    let existing = scheduler.existing()?;
-    match action {
-        ENABLE => scheduler.configure(crate::settings::start_at_logon(), existing.is_some())?,
-        DISABLE => {
-            if existing.is_some() {
-                // SAFETY: the account-specific task and its action were checked above.
-                unsafe { scheduler.root.DeleteTask(&scheduler.name, 0)? };
-            }
-        }
-        SESSION if existing.is_some() => super::super::sys::mark_admin_session(),
-        _ => return Err(E_ACCESSDENIED.into()),
+    elevation::account_sid(name).as_deref() == Some(sid)
+}
+
+fn restore_shortcut(enabled: bool, path: &Path) -> Result<()> {
+    if enabled {
+        super::set_shortcut(path, true, "--background")
+            .map_err(|e| Error::new(E_FAIL, e.to_string()))?;
     }
     Ok(())
 }
 
-pub(crate) fn admin_command(args: &[String]) -> Option<ExitCode> {
-    let action = args.get(1)?.as_str();
-    if !matches!(action, ENABLE | DISABLE | SESSION) {
-        return None;
+/// The logged-in user's shortcut is written only by an ordinary process. Setup can
+/// itself have been launched by the old elevated session, even with runasoriginaluser.
+fn restore_logon() -> Result<()> {
+    match elevation::plan() {
+        elevation::Plan::Normal => {
+            let appdata = super::appdata().map_err(|e| Error::new(E_FAIL, e.to_string()))?;
+            restore_shortcut(
+                crate::settings::start_at_logon(),
+                &super::autostart_shortcut(&appdata),
+            )
+        }
+        plan if elevation::start_unelevated(plan) => Ok(()),
+        _ => Err(E_ACCESSDENIED.into()),
     }
-    // A clean upgrade can restore an existing search service in the same
-    // approved Setup process. Never pass caller-supplied identities to it.
-    let restore_index = action == ENABLE && args.len() == 3 && args[2] == "--restore-index";
-    if (args.len() != 2 && !restore_index) || cfg!(feature = "admin-resident") {
+}
+
+fn migrate(action: &str) -> Result<ExitCode> {
+    let exe = protected_exe().ok_or(E_ACCESSDENIED)?;
+    if action == RESTORE {
+        restore_logon()?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !elevation::is_elevated() {
+        return Err(E_ACCESSDENIED.into());
+    }
+    if action == RESTORE_INDEX {
+        if !elevation::same_desktop_admin() {
+            return Err(E_ACCESSDENIED.into());
+        }
+        let sid = arke_indexd::sec::current_user_sid().ok_or(E_ACCESSDENIED)?;
+        return Ok(arke_indexd::cli::run(
+            vec!["install".into(), "--user".into(), sid],
+            Some(crate::INDEXD_ARG),
+        ));
+    }
+    let scheduler = Scheduler::connect(exe)?;
+    if scheduler.existing()?.is_none() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !elevation::same_desktop_admin() {
+        return Err(E_ACCESSDENIED.into());
+    }
+    match action {
+        CHECK => Ok(ExitCode::from(FOUND)),
+        MIGRATE => {
+            // SAFETY: existing() just verified the definition for this account and this exe.
+            unsafe { scheduler.root.DeleteTask(&scheduler.name, 0)? };
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => Err(E_ACCESSDENIED.into()),
+    }
+}
+
+pub(crate) fn migration_command(args: &[String]) -> Option<ExitCode> {
+    let mut rest = args.get(1..)?;
+    if let [first, second] = rest
+        && first == super::redirection_guard::RELAUNCHED_ARG
+        && second == RESTORE
+    {
+        rest = &rest[1..];
+    }
+    let flag = rest.first()?.as_str();
+    match flag {
+        SESSION | "--admin-enable" | "--admin-disable" => return Some(ExitCode::FAILURE),
+        CHECK | MIGRATE | RESTORE | RESTORE_INDEX => {}
+        _ => return None,
+    }
+    if rest.len() != 1 {
         return Some(ExitCode::FAILURE);
     }
-    rust_i18n::set_locale(&super::ui_locale());
-    match configure_session(action) {
-        Ok(()) if action == SESSION => None,
-        Ok(()) if restore_index => {
-            let Some(sid) = arke_indexd::sec::current_user_sid() else {
-                return Some(ExitCode::FAILURE);
-            };
-            Some(arke_indexd::cli::run(
-                vec!["install".into(), "--user".into(), sid],
-                Some(crate::INDEXD_ARG),
-            ))
-        }
-        Ok(()) => Some(ExitCode::SUCCESS),
-        Err(err) => {
-            log::error!("administrator session {action}: {err}");
-            Some(ExitCode::FAILURE)
-        }
-    }
-}
-
-fn request_session(exe: PathBuf) -> Result<bool> {
-    let scheduler = Scheduler::connect(exe)?;
-    let Some(task) = scheduler.existing()? else {
-        return Ok(true);
-    };
-    // SAFETY: Task Scheduler gets no arguments. A caller never supplies an elevated command.
-    unsafe { task.Run(&VARIANT::default())? };
-    let deadline = Instant::now() + Duration::from_secs(12);
-    while !pipe::resident_exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(60));
-    }
-    Ok(pipe::resident_exists())
-}
-
-/// Called before taking the ordinary pipe. Once opted in, never silently create
-/// another resident just because the scheduled one is still warming up.
-pub(crate) fn start_if_configured() -> bool {
-    let Some(exe) = protected_exe() else {
-        return true;
-    };
-    match request_session(exe) {
-        Ok(true) => return true,
-        Ok(false) => log::warn!("administrator session did not become ready"),
-        Err(err) => log::warn!("checking administrator session: {err}"),
-    }
-    super::desktop::info(&rust_i18n::t!("title.admin_session_unavailable"));
-    false
-}
-
-/// An ordinary launch normally falls back to a separate window if the pipe
-/// times out. In administrator mode this would unexpectedly change privileges.
-pub(crate) fn administrator_configured() -> bool {
-    protected_exe().is_some_and(|exe| {
-        Scheduler::connect(exe)
-            .and_then(|scheduler| scheduler.existing())
-            .is_ok_and(|task| task.is_some())
-    })
+    Some(migrate(flag).unwrap_or_else(|err| {
+        log::error!("logon migration {flag}: {err}");
+        ExitCode::FAILURE
+    }))
 }
 
 #[cfg(test)]
@@ -347,14 +260,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_exact_administrator_actions_are_accepted() {
-        for flag in [ENABLE, DISABLE, SESSION] {
+    fn no_legacy_action_starts_a_session_or_takes_extra_parameters() {
+        for flag in [
+            "--admin-enable",
+            "--admin-disable",
+            SESSION,
+            CHECK,
+            MIGRATE,
+            RESTORE,
+            RESTORE_INDEX,
+        ] {
             assert_eq!(
-                admin_command(&["arke".into(), flag.into(), "extra".into()]),
+                migration_command(&["arke".into(), flag.into(), "extra".into()]),
                 Some(ExitCode::FAILURE)
             );
         }
-        for ordinary in [
+        for flag in ["--admin-enable", "--admin-disable", SESSION] {
+            assert_eq!(
+                migration_command(&["arke".into(), flag.into()]),
+                Some(ExitCode::FAILURE)
+            );
+        }
+        for flag in [
             "--background",
             "--indexd",
             "-Embedding",
@@ -362,23 +289,61 @@ mod tests {
             "--quit",
             "--home",
         ] {
-            assert!(admin_command(&["arke".into(), ordinary.into()]).is_none());
+            assert!(migration_command(&["arke".into(), flag.into()]).is_none());
         }
         assert!(protected_exe().is_none());
     }
 
     #[test]
-    fn task_definition_is_account_scoped_and_has_no_dynamic_arguments() {
-        // Build in memory only. Never register, edit or start a task from a test.
-        let mut scheduler = Scheduler::connect(std::env::current_exe().unwrap()).unwrap();
-        for at_logon in [true, false] {
-            let task = scheduler.definition(at_logon).unwrap();
-            scheduler.validate(&task).unwrap();
-            assert_eq!(logon_enabled(&task).unwrap(), at_logon);
-        }
-        let task = scheduler.definition(true).unwrap();
+    #[ignore = "read-only inspection of an existing administrator task"]
+    fn verify_installed_legacy_definition_without_changes() {
+        let exe = super::super::known_folder(&FOLDERID_ProgramFiles)
+            .unwrap()
+            .join("Arke-Integrated")
+            .join("arke.exe");
+        let mut scheduler = Scheduler::connect(exe).unwrap();
+        let task = scheduler
+            .existing()
+            .unwrap()
+            .expect("no installed legacy task to check");
+        // SAFETY: read only the registration returned to our COM apartment.
+        let definition = unsafe { task.Definition() }.unwrap();
+        scheduler.name = BSTR::from(format!("Arke missing test {}", std::process::id()));
+        assert!(scheduler.existing().unwrap().is_none());
         scheduler.exe.set_file_name("other.exe");
-        assert!(scheduler.validate(&task).is_err());
+        assert!(scheduler.validate(&definition).is_err());
+        scheduler.exe.set_file_name("arke.exe");
+        scheduler.sid = "S-1-5-21-1-2-3-1001".to_owned();
+        assert!(scheduler.validate(&definition).is_err());
+    }
+
+    #[test]
+    fn startup_preference_only_creates_an_ordinary_shortcut_when_enabled() {
+        let temp = tempfile::tempdir().unwrap();
+        let link = super::super::autostart_shortcut(temp.path());
+        restore_shortcut(false, &link).unwrap();
+        assert!(!link.exists());
+        restore_shortcut(true, &link).unwrap();
+        let before = std::fs::read(&link).unwrap();
+        let background = arke_core::wide("--background");
+        let bytes: Vec<_> = background[..background.len() - 1]
+            .iter()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
+        assert!(before.windows(bytes.len()).any(|s| s == bytes));
+        restore_shortcut(false, &link).unwrap();
+        assert_eq!(std::fs::read(link).unwrap(), before);
+    }
+
+    #[test]
+    fn aliases_must_resolve_to_the_same_account() {
+        let sid = arke_indexd::sec::current_user_sid().unwrap();
+        assert!(same_account(&sid, &sid));
+        assert!(!same_account("", &sid));
+        assert!(!same_account("S-1-5-21-1-2-3-1001", &sid));
+        if let Ok(name) = std::env::var("USERNAME") {
+            assert!(same_account(&name, &sid));
+        }
     }
 
     #[test]

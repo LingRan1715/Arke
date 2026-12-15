@@ -115,8 +115,6 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             Some("--no-resident") => args.resident = false,
             Some("--quit") => args.quit = true,
             Some("--background") => args.background = true,
-            #[cfg(windows)]
-            Some("--admin-session") => args.background = true,
             // Win+E's registration (platform/windows/folder_handler.rs). It used to open Home; now
             // Win+E starts like Arke itself, last tabs included (#73). The name stays: it is in the
             // registry.

@@ -45,6 +45,8 @@ pub enum HandlerKind {
     Command,
     /// The shell desktop itself, queried alongside the physical folder's menu.
     DesktopBackground,
+    /// Commands supplied by Explorer for a single physical desktop link.
+    DesktopShortcut,
 }
 
 impl MenuHandler {
@@ -55,7 +57,7 @@ impl MenuHandler {
             HandlerKind::Extension => self.clsid.clone(),
             HandlerKind::Verb { .. } => format!("{VERB_OWNER}{}", self.name),
             HandlerKind::Command => format!("{COMMAND_OWNER}{}", self.clsid),
-            HandlerKind::DesktopBackground => self.key.clone(),
+            HandlerKind::DesktopBackground | HandlerKind::DesktopShortcut => self.key.clone(),
         }
     }
 
@@ -82,6 +84,17 @@ impl MenuHandler {
             clsid: clsid.to_string(),
             name: clsid.to_string(),
             kind: HandlerKind::Command,
+            parent: None,
+        }
+    }
+
+    /// The desktop's own commands for one .lnk, queried in the menu host.
+    pub fn desktop_shortcut() -> Self {
+        Self {
+            key: "DesktopShortcut".into(),
+            clsid: String::new(),
+            name: "DesktopShortcut".into(),
+            kind: HandlerKind::DesktopShortcut,
             parent: None,
         }
     }

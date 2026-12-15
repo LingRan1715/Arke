@@ -7,7 +7,7 @@
 | 功能 | 主要入口 | 分工 |
 | --- | --- | --- |
 | 桌面右键 | [应用层](../crates/app/src/desktop.rs) · [Windows 桌面](../crates/app/src/platform/windows/desktop.rs) · [桌面菜单](../crates/app/src/explorer/menu/desktop.rs) | 常驻与弹窗、桌面点击识别、命令组装 |
-| 管理员模式 | [会话](../crates/app/src/platform/windows/admin_session.rs) · [请求转交](../crates/app/src/platform/windows/pipe.rs) · [启动入口](../crates/app/src/lib.rs) | 账户任务、请求检查、普通和管理员窗口选择 |
+| 普通权限运行 | [升级迁移](../crates/app/src/platform/windows/admin_session.rs) · [权限决策](../crates/platform/src/windows/elevation.rs) · [启动入口](../crates/app/src/lib.rs) | 旧登录任务核验、普通自启、按需提权 |
 | 安装与更新 | [安装配置](../installer/arke.iss) · [构建脚本](../tools/build-lingran.ps1) · [版本信息](../crates/app/src/build_info.rs) · [更新验签](../crates/app/src/update_sig.rs) | 应用登记、打包、仓库链接和更新身份 |
 
 ## 工作区中的包

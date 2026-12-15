@@ -48,22 +48,16 @@ use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-/// The normal elevated fallback (#955) exits with its window. Only the administrator
-/// preview can keep its elevated process in the tray after the last window closes.
-pub(crate) enum AdminMode {
-    Standalone,
-    Resident,
-}
+/// Only a standalone window may retain an elevated token.
+pub(crate) struct AdminMode;
 
 impl gpui::Global for AdminMode {}
 
 /// Windows' shield in the title row, which says on hover that Arke runs as administrator and what
 /// that means.
 pub(super) fn admin_mark(cx: &gpui::App) -> Option<AnyElement> {
-    let text = match cx.try_global::<AdminMode>()? {
-        AdminMode::Resident => t!("title.admin_resident"),
-        AdminMode::Standalone => t!("title.admin"),
-    };
+    cx.try_global::<AdminMode>()?;
+    let text = t!("title.admin");
     Some(
         div()
             .id("admin-mark")

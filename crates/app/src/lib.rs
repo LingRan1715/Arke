@@ -10,7 +10,7 @@
 //!                                           (see `bench_list.rs`)
 //!   arke --no-resident [path]   don't use or become the resident process
 //!   arke --quit                 quit the resident process
-//!   arke --admin-session        (Windows) the fixed action of the opt-in login task
+//!   arke --migrate-legacy-logon  (Windows setup only) retire a verified legacy logon task
 //!   arke --api <json>           an integration API request; prints the JSON reply (see `api.rs`
 //!                               and `docs/integration.md`)
 //!   arke --home                 what Win+E runs while "Open folders in Arke" is on: opens a window
@@ -80,8 +80,6 @@ mod commands;
 mod crashlog;
 #[cfg(windows)]
 mod desktop;
-#[cfg(windows)]
-mod dialog_picker;
 mod disk_turns;
 mod explorer;
 mod external;
@@ -211,12 +209,8 @@ pub fn run() -> std::process::ExitCode {
     if args.get(1).map(String::as_str) == Some(cli::VERSION_ARG) {
         return cli::print_version();
     }
-    #[cfg(all(windows, feature = "admin-resident"))]
-    if !platform::sys::admin_preview_ready() {
-        return std::process::ExitCode::FAILURE;
-    }
     #[cfg(windows)]
-    if let Some(code) = platform::sys::admin_command(&args) {
+    if let Some(code) = platform::sys::migration_command(&args) {
         return code;
     }
     #[cfg(any(windows, target_os = "linux"))]
@@ -400,30 +394,12 @@ fn app_main(mut args: Args) {
         crashlog::flush(Duration::from_millis(200));
         return;
     }
-    // A scheduled session always starts in the background, with no caller input.
-    // A normal launch can only ask it to show a window after it has its own pipe.
-    #[cfg(windows)]
-    if !args.resident && args.bench.is_none() && platform::sys::administrator_configured() {
-        args.resident = true;
-    }
-    #[cfg(windows)]
-    if !platform::sys::admin_resident()
-        && args.bench.is_none()
-        && args.resident
-        && !instance::resident_exists()
-        && !platform::sys::start_if_configured()
-    {
+    // A request from an elevated program can be handed to the desktop's normal
+    // process. Never run the resident UI or the COM server with an elevated token.
+    let admin = platform::sys::elevation_plan();
+    if args.embedding && admin != platform::sys::ElevationPlan::Normal {
         return;
     }
-    // The administrator session has already verified its token and account.
-    // Otherwise, an elevated caller (#451) hands off or returns to the desktop's normal
-    // privileges. A COM activation must answer in the process that COM started.
-    let admin_resident = platform::sys::admin_resident();
-    let admin = if args.embedding || admin_resident {
-        platform::sys::ElevationPlan::Normal
-    } else {
-        platform::sys::elevation_plan()
-    };
     let elevated = admin != platform::sys::ElevationPlan::Normal;
     let relaunch_tried = elevated && !instance::resident_exists();
     if relaunch_tried && platform::sys::start_unelevated(admin) {
@@ -469,11 +445,6 @@ fn app_main(mut args: Args) {
                 }
                 return;
             }
-            #[cfg(windows)]
-            _ if args.bench.is_none() && platform::sys::administrator_configured() => {
-                log::warn!("administrator session did not accept the request");
-                return;
-            }
             // The resident Arke went away or doesn't answer: the copy started as the user deals
             // with it; failing that, a window here without residency.
             outcome if elevated => {
@@ -506,9 +477,8 @@ fn app_main(mut args: Args) {
     let start_search = args.search;
     let resident = listener.is_some();
     // The folder verbs may call the resident Arke over COM (#340).
-    if resident && !admin_resident && bench.is_none() && platform::takeover::registration_allowed()
-    {
-        let _ = platform::takeover::serve();
+    if resident && bench.is_none() {
+        platform::takeover::start_resident_server();
     }
     log::info!(
         "{}",
@@ -527,10 +497,8 @@ fn app_main(mut args: Args) {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::Explicit);
     app.run(move |cx: &mut App| {
-        if admin_resident && resident {
-            cx.set_global(explorer::AdminMode::Resident);
-        } else if (elevated || admin_resident) && !resident {
-            cx.set_global(explorer::AdminMode::Standalone);
+        if elevated && !resident {
+            cx.set_global(explorer::AdminMode);
         }
         start_type_names(cx);
         platform::sys::sync_ui_settings(cx);
@@ -614,8 +582,6 @@ fn app_main(mut args: Args) {
             install_tray(cx, &services, &store);
             #[cfg(windows)]
             desktop::follow(&store, &services, cx);
-            #[cfg(windows)]
-            dialog_picker::follow(&store, &services, cx);
             follow_autostart_setting(&store, &services, cx);
             follow_takeover_setting(&store, &services, cx);
             follow_win_e_hook(&store, &services, cx);

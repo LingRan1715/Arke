@@ -7,7 +7,7 @@ use super::*;
 use crate::press_guard::is_double_click;
 use crate::settings::Settings;
 
-pub(super) fn single_click(on: bool, cx: &TestAppContext) {
+fn single_click(on: bool, cx: &TestAppContext) {
     cx.update(|cx| {
         crate::prefs::apply(
             &Settings {
@@ -20,12 +20,7 @@ pub(super) fn single_click(on: bool, cx: &TestAppContext) {
 }
 
 /// One press and release of the left button with this click count.
-pub(super) fn click(
-    cx: &mut VisualTestContext,
-    at: Point<Pixels>,
-    modifiers: Modifiers,
-    click_count: usize,
-) {
+fn click(cx: &mut VisualTestContext, at: Point<Pixels>, modifiers: Modifiers, click_count: usize) {
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Left,
         position: at,
@@ -137,7 +132,7 @@ fn ctrl_double_click_opens_a_tab_on_even_counts_only(cx: &mut TestAppContext) {
 /// Turns "Open items with a single click" on in the settings store, not only in the list prefs:
 /// the workspace applies the stored settings again whenever they change (navigating can change
 /// them), which would switch a prefs-only setting back off in the middle of a test.
-pub(super) fn store_single_click(cx: &mut VisualTestContext) {
+fn store_single_click(cx: &mut VisualTestContext) {
     use crate::settings::SettingsStore;
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.single_click = true, cx));

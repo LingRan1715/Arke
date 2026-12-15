@@ -16,11 +16,20 @@ use crate::explorer::preview::PreviewPane;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, spawn_thread};
 use crate::settings::SettingsStore;
 
+/// Only command data survives the popup. In particular a desktop command
+/// must not keep its owner, subscriptions or keyboard focus alive.
+pub(super) struct Invocation {
+    pub(super) command: MenuCommand,
+    pub(super) targets: Vec<(PathBuf, bool)>,
+    pub(super) pending_drop: Option<crate::explorer::PendingDrop>,
+    position: gpui::Point<gpui::Pixels>,
+    shell_session: Option<u64>,
+    others: Vec<u64>,
+    new_list: Option<super::new_types::NewList>,
+    type_apps: Vec<crate::shell::TypeApp>,
+}
+
 impl Explorer {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "One arm per command; splitting it up would scatter them"
-    )]
     pub(crate) fn run_menu_command(
         &mut self,
         command: MenuCommand,
@@ -56,8 +65,44 @@ impl Explorer {
             return;
         };
         self.give_back_keys(&menu, window, cx);
-        let targets = menu.targets;
-        let pending_drop = self.pending_drop.take();
+        let selected = Invocation {
+            command,
+            targets: menu.targets,
+            pending_drop: self.pending_drop.take(),
+            position: menu.position,
+            shell_session: menu.shell_session,
+            others,
+            new_list: menu.new_list,
+            type_apps: menu.type_apps,
+        };
+        #[cfg(windows)]
+        if self.desktop_root.is_some() {
+            self.dispatch_desktop(selected, window, cx);
+            menu.group.refresh(cx);
+            window.remove_window();
+            return;
+        }
+        self.dispatch_menu(selected, window, cx);
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "One arm per command; splitting it up would scatter them"
+    )]
+    pub(super) fn dispatch_menu(
+        &mut self,
+        menu: Invocation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use MenuCommand as C;
+        let Invocation {
+            command,
+            targets,
+            pending_drop,
+            others,
+            ..
+        } = menu;
         match command {
             #[cfg(windows)]
             C::Desktop(action) => {
@@ -227,7 +272,7 @@ impl Explorer {
                 if let (Some((path, false)), Some(app)) =
                     (targets.first().cloned(), menu.type_apps.get(ix))
                 {
-                    self.open_with_type_app(path, app.id.clone(), Self::owner_from(window));
+                    self.open_with_type_app(path, app.id.clone(), self.owner);
                 }
             }
             C::Properties => {
@@ -387,26 +432,12 @@ impl Explorer {
                 }
             }
         }
-        #[cfg(windows)]
-        if self.desktop_root.is_some() {
-            menu.group.refresh(cx);
-            window.remove_window();
-            return;
-        }
         cx.notify();
     }
 
     fn open_targets(&mut self, targets: &[(PathBuf, bool)], cx: &mut Context<Self>) {
         if let [(path, true)] = targets {
             self.navigate(path.clone(), arke_core::NavKind::New, cx);
-            return;
-        }
-        #[cfg(windows)]
-        if let Some(picker) = self.picker
-            && targets.iter().any(|(_, is_dir)| *is_dir)
-        {
-            // A picker must never silently submit only part of the selection.
-            crate::dialog_picker::pick(picker, Vec::new(), cx);
             return;
         }
         // Multiple selection: open all files at once (#747). Only one folder could be entered,

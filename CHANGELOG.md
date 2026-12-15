@@ -6,12 +6,32 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.0](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
 | [1.0.3](https://github.com/LingRan1715/Arke/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
 | [1.0.2](https://github.com/LingRan1715/Arke/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
 | [1.0.1](https://github.com/LingRan1715/Arke/releases/tag/v1.0.1) | 可选的管理员常驻、按账户登录启动、窗口权限标记和外部请求限制 |
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.0 (2026-12-16)
+
+### Breaking changes
+
+- Setup now installs for all users. If you installed Arke only for your account, back up your settings first. Uninstall that copy, choose to keep your settings, then install 1.1.0. Uninstalling may remove saved connection passwords and search indexes.
+- Arke runs in the background as a standard user. Approve individual operations when Windows prompts you. Upgrades at the default system location preserve your startup preference and remove the verified legacy administrator logon task for your account.
+- The experimental file picker has been removed. Other apps and Windows handle opening files, choosing folders and saving files again, even if you previously enabled the experiment.
+
+### Features
+
+- Right-click the same file on the desktop or in Arke to see the same archive commands, menu order, hidden items and pinned actions. Run as administrator and Share appear when Windows offers them. Shift + right-click on the desktop opens the Windows menu.
+- Drag with the right mouse button to select desktop icons or choose a file operation. Press Esc to cancel.
+- The project launcher copies everyday preferences from the installed version when starting a new portable test session. It backs up changed settings and never writes test changes back to the installation.
+
+### Fixes
+
+- Shortcut menus reserve space while extensions load. Keyboard focus stays on the selected action when Share appears.
+- Arke continues to accept open and quit requests if an earlier launcher disconnects before receiving a reply.
 
 ## 1.0.3 (2026-12-14)
 

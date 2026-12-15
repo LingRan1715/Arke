@@ -150,6 +150,7 @@ icons![
     Phone => "phone",
     Pin => "pin",
     External => "external",
+    Share => "share",
     Open => "open",
     // "Open with" / "Open with <editor>" when the app's own icon can't be read
     OpenWith => "open-with",

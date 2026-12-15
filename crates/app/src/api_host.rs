@@ -19,8 +19,8 @@ use crate::{api, bench_index, commands, instance, platform};
 pub(crate) fn start_api(cx: &mut App, services: &Services) -> flume::Sender<api::Action> {
     let (tx, rx) = flume::unbounded::<api::Action>();
     let queue = tx.clone();
-    // The administrator session never takes window messages from other apps.
-    if !platform::sys::admin_resident() {
+    // A manually elevated, standalone fallback cannot receive window automation.
+    if cx.try_global::<crate::explorer::AdminMode>().is_none() {
         platform::sys::serve_window_requests(move |hwnd, request| {
             Some(api::serve(request, api::Target::Window(hwnd), &queue))
         });

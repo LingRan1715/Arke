@@ -582,7 +582,7 @@ impl Explorer {
                 if *is_dir {
                     self.navigate(path.clone(), arke_core::NavKind::New, cx);
                 } else {
-                    self.activate_file(path.clone(), cx);
+                    self.open_file(path.clone(), cx);
                 }
             }
             PreviewEvent::OpenWith(path) => self.choose_app(path.clone(), window),

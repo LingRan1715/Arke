@@ -146,18 +146,44 @@ impl Explorer {
         let keystroke = &event.keystroke;
         let mods = keystroke.modifiers;
         #[cfg(windows)]
-        if self.desktop_root.is_some() && !mods.shift && !mods.platform {
-            use crate::desktop::Action;
-            let key = match (mods.control, mods.alt, keystroke.key.as_str()) {
-                (false, false, "f5") => Some(Action::Refresh),
-                (true, false, "v") => Some(Action::Paste),
-                (false, true, "enter") => Some(Action::Properties),
+        if !mods.platform
+            && !mods.function
+            && let Some(menu) = self.context_menu.open.as_ref()
+            && menu.open.is_empty()
+            && (self.desktop_root.is_some()
+                || (mods.control && mods.shift && !mods.alt && keystroke.key == "c"))
+        {
+            use super::MenuCommand as C;
+            let action = match (mods.control, mods.alt, mods.shift, keystroke.key.as_str()) {
+                (false, false, false, "f5") => Some(C::Refresh),
+                (true, false, false, "v") => Some(C::Paste),
+                (false, true, false, "enter") => Some(C::Properties),
+                (true, false, true, "c") => Some(C::CopyPath),
+                (true, false, true, "a") => Some(C::AddToShelf),
+                (true, false, false, "enter") => Some(C::OpenInNewTab),
+                (true, false, false, "c") => Some(C::Copy),
+                (true, false, false, "x") => Some(C::Cut),
+                (false, false, false, "f2") => Some(C::Rename),
+                (false, false, false, "delete") => Some(C::Delete),
                 _ => None,
             };
-            if let Some(action)=key && self.context_menu.open.as_ref().is_some_and(|menu|
-                menu.entries.iter().any(|row|matches!(row,MenuEntry::Item(i) if i.enabled && i.command==super::MenuCommand::Desktop(action)))){
+            if let Some(wanted) = action
+                && let Some(command) = menu.entries.iter().find_map(|row| {
+                    let items = match row {
+                        MenuEntry::Item(item) => std::slice::from_ref(item),
+                        MenuEntry::Actions(items) => items.as_slice(),
+                        _ => return None,
+                    };
+                    items
+                        .iter()
+                        .find(|item| {
+                            item.enabled && super::desktop::equivalent(item.command) == wanted
+                        })
+                        .map(|item| item.command)
+                })
+            {
                 cx.stop_propagation();
-                self.run_menu_command(super::MenuCommand::Desktop(action),window,cx);
+                self.run_menu_command(command, window, cx);
                 return;
             }
         }

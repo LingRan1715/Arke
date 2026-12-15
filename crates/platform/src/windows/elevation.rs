@@ -10,9 +10,8 @@
 //! says so in the log. So does an Arke started as another account (an administrator's, typed into
 //! the UAC prompt): the shell would start it as the account signed in (#1036).
 //!
-//! When the shell itself runs as administrator (UAC off, the built-in Administrator account), the
-//! whole session is elevated: that is the normal environment there, and Arke starts as usual,
-//! resident included.
+//! If the whole desktop is elevated there is no normal shell to relaunch through.
+//! Keep any explicitly opened window standalone and never change the UAC policy.
 
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
 use windows::Win32::Security::{
@@ -41,7 +40,7 @@ pub(crate) enum Shell {
 /// What a starting Arke does about running as administrator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
-    /// Not elevated, or the whole session is (the shell too): start as usual, resident included.
+    /// Only a verified non-elevated process may become resident.
     Normal,
     /// Elevated alone: never become resident; with no resident Arke to hand over to, start again
     /// through the desktop shell and exit.
@@ -66,8 +65,8 @@ pub enum Why {
 /// (`relaunched`) and the shell. A relaunched copy never relaunches again, so nothing loops.
 pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
     match (elevated, relaunched, shell) {
-        (false, ..) | (true, _, Shell::Elevated) => Plan::Normal,
-        (true, true, _) => Plan::Standalone(Why::StillElevated),
+        (false, ..) => Plan::Normal,
+        (true, _, Shell::Elevated) | (true, true, _) => Plan::Standalone(Why::StillElevated),
         (true, false, Shell::Missing) => Plan::Standalone(Why::NoShell),
         (true, false, Shell::OtherUser) => Plan::Standalone(Why::OtherUser),
         (true, false, Shell::Standard) => Plan::Relaunch,
@@ -76,14 +75,12 @@ pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Pl
 
 /// [`decide`] for this process; the shell is only looked at when this process is elevated.
 pub fn plan() -> Plan {
-    if !is_elevated() {
-        return Plan::Normal;
+    // SAFETY: GetCurrentProcess returns a borrowed pseudo handle.
+    match process_elevated(unsafe { GetCurrentProcess() }) {
+        Some(false) => Plan::Normal,
+        Some(true) => decide(true, super::redirection_guard::relaunched(), shell()),
+        None => Plan::Standalone(Why::StillElevated),
     }
-    let plan = decide(true, super::redirection_guard::relaunched(), shell());
-    if plan == Plan::Normal {
-        log::info!("running as administrator like the desktop shell: starting as usual");
-    }
-    plan
 }
 
 /// An elevated Arke ([`plan`] isn't [`Plan::Normal`]) that would become resident: starts again
@@ -115,8 +112,8 @@ pub fn start_unelevated(plan: Plan) -> bool {
     }
 }
 
-/// An administrator session must not run as a different account entered in UAC.
-/// If either identity cannot be determined, decline to start it.
+/// Legacy logon migration must not touch a different account entered in UAC.
+/// If either identity cannot be determined, decline to migrate its settings.
 pub fn same_desktop_admin() -> bool {
     if !is_elevated() {
         return false;
@@ -268,7 +265,6 @@ pub(crate) fn sid_text(sid: windows::Win32::Security::PSID) -> Option<String> {
 /// one this process runs as (an administrator's typed into the UAC prompt, #1036); `None`
 /// otherwise or when it can't be told. Read once.
 fn other_desktop_user() -> Option<&'static str> {
-    use windows::Win32::Security::{LookupAccountNameW, PSID, SID_NAME_USE};
     use windows::Win32::System::RemoteDesktop::{
         WTS_CURRENT_SESSION, WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
     };
@@ -299,36 +295,40 @@ fn other_desktop_user() -> Option<&'static str> {
             Some(domain) => format!(r"{domain}\{user}"),
             None => user,
         };
-        let name = arke_core::wide(&name);
-        // Room for the largest SID (68 bytes); u64s keep it aligned.
-        let mut sid = [0u64; 16];
-        let mut sid_len = size_of_val(&sid) as u32;
-        let mut domain = [0u16; 256];
-        let mut domain_len = domain.len() as u32;
-        let mut kind = SID_NAME_USE::default();
-        // SAFETY: every buffer is valid for the length passed with it.
-        unsafe {
-            LookupAccountNameW(
-                None,
-                windows::core::PCWSTR(name.as_ptr()),
-                Some(PSID(sid.as_mut_ptr().cast())),
-                &raw mut sid_len,
-                Some(windows::core::PWSTR(domain.as_mut_ptr())),
-                &raw mut domain_len,
-                &raw mut kind,
-            )
-        }
-        .ok()?;
-        let desktop = PSID(sid.as_mut_ptr().cast());
-        // SAFETY: the call filled `sid` with a valid SID.
-        let size = unsafe { GetLengthSid(desktop) } as usize;
-        // SAFETY: as above; it is `size` bytes long.
-        let bytes = unsafe { std::slice::from_raw_parts(desktop.0.cast::<u8>(), size) };
-        // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
-        let ours = process_user(unsafe { GetCurrentProcess() })?;
-        (ours != bytes).then(|| sid_text(desktop)).flatten()
+        let desktop = account_sid(&name)?;
+        (user_sid()? != desktop).then_some(desktop)
     })
     .as_deref()
+}
+/// Resolve a Task Scheduler or desktop account name to a SID. Windows can return
+/// either a bare name or a qualified account for the same task.
+pub fn account_sid(name: &str) -> Option<String> {
+    use windows::Win32::Security::{LookupAccountNameW, PSID, SID_NAME_USE};
+    if name.is_empty() || name.contains('\0') {
+        return None;
+    }
+    let name = arke_core::wide(name);
+    // Room for the largest SID (68 bytes); u64s keep it aligned.
+    let mut sid = [0u64; 16];
+    let mut sid_len = size_of_val(&sid) as u32;
+    let mut domain = [0u16; 256];
+    let mut domain_len = domain.len() as u32;
+    let mut kind = SID_NAME_USE::default();
+    // SAFETY: every buffer is valid for the length passed with it.
+    unsafe {
+        LookupAccountNameW(
+            None,
+            windows::core::PCWSTR(name.as_ptr()),
+            Some(PSID(sid.as_mut_ptr().cast())),
+            &raw mut sid_len,
+            Some(windows::core::PWSTR(domain.as_mut_ptr())),
+            &raw mut domain_len,
+            &raw mut kind,
+        )
+    }
+    .ok()?;
+    let desktop = PSID(sid.as_mut_ptr().cast());
+    sid_text(desktop)
 }
 
 /// Whether the desktop's account has its apps in light mode (`AppsUseLightTheme`), when Arke runs
@@ -411,11 +411,13 @@ mod tests {
         );
     }
 
-    /// UAC off or the built-in Administrator: the shell is elevated too, and that is the normal
-    /// environment there.
     #[test]
-    fn a_session_elevated_as_a_whole_starts_as_usual() {
-        assert_eq!(decide(true, false, Shell::Elevated), Plan::Normal);
-        assert_eq!(decide(true, true, Shell::Elevated), Plan::Normal);
+    fn an_elevated_desktop_cannot_create_a_resident_session() {
+        for relaunched in [false, true] {
+            assert_eq!(
+                decide(true, relaunched, Shell::Elevated),
+                Plan::Standalone(Why::StillElevated)
+            );
+        }
     }
 }

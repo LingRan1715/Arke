@@ -1,8 +1,11 @@
 //! The desktop uses Explorer's menu state, popup renderer, keyboard navigation and icons.
 //! Actions that target a real desktop use the desktop selection instead of Arke's active tab.
+mod dispatch;
+pub(super) mod shortcut;
+
 use super::windows_menu::WindowsOwn;
 use super::{
-    ContextMenu, Icon, MenuCommand as C, MenuEntry as E, action, checked_item, item, item_if, lab,
+    ContextMenu, Icon, MenuCommand as C, MenuEntry as E, checked_item, item, item_if, lab,
     own_access,
 };
 use crate::{
@@ -98,64 +101,63 @@ fn background_entries(sel: &Selection, can_paste: bool) -> Vec<E> {
     ]
 }
 
-fn entries(sel: &Selection, can_paste: bool) -> Vec<E> {
-    let mut items = if sel.virtual_items {
-        if sel.targets.len() == 1 {
-            vec![
-                row(t!("menu.open"), A::VirtualOpen),
-                row(t!("menu.properties"), A::VirtualProperties),
-            ]
-        } else {
-            vec![row(t!("desktop.open"), A::Desktop)]
-        }
-    } else if sel.targets.is_empty() {
+/// Only the background and shell namespace items lack a tab's file targets.
+fn special_entries(sel: &Selection, can_paste: bool) -> Vec<E> {
+    let mut items = if !sel.virtual_items {
+        debug_assert!(sel.targets.is_empty());
         background_entries(sel, can_paste)
+    } else if sel.targets.len() == 1 {
+        vec![
+            row(t!("menu.open"), A::VirtualOpen),
+            row(t!("menu.properties"), A::VirtualProperties),
+        ]
     } else {
-        let mut items = vec![];
-        if let [(_, dir)] = sel.targets.as_slice() {
-            items.push(row(
-                if *dir {
-                    t!("tray.takeover")
-                } else {
-                    t!("menu.open")
-                },
-                A::Open,
-            ));
-            if *dir {
-                items.push(row(t!("menu.open_terminal"), A::Terminal));
-            } else {
-                items.push(row(t!("menu.choose_app"), A::ChooseApp));
-            }
-        }
-        if sel
-            .targets
-            .iter()
-            .all(|(p, _)| p.parent() == sel.targets[0].0.parent())
-        {
-            items.push(row(t!("backup.reveal"), A::Reveal));
-        } else {
-            items.push(row(t!("desktop.open"), A::Desktop));
-        }
-        items.push(E::Separator);
-        items.push(row(t!("menu.copy_path"), A::CopyPath));
-        items.push(row(t!("menu.properties"), A::Properties));
-        items
+        // An unresolved selection must not expose background file operations.
+        return vec![row(t!("desktop.open"), A::Desktop)];
     };
-    // An unresolvable selection must never be mistaken for empty desktop space.
-    if !sel.virtual_items || !sel.targets.is_empty() {
-        items.extend([E::Separator, super::build::more_options()]);
-    }
-    if !sel.virtual_items && !sel.targets.is_empty() {
-        let mut actions = vec![
-            action(t!("menu.cut"), C::Desktop(A::Cut), true),
-            action(t!("menu.copy"), C::Desktop(A::Copy), true),
-        ];
-        if sel.targets.len() == 1 {
-            actions.push(action(t!("menu.rename"), C::Desktop(A::Rename), true));
-        }
-        items.push(E::Actions(actions));
-    }
+    items.extend([E::Separator, super::build::more_options()]);
     items
+}
+
+/// Adapt the few operations that belong to the shell desktop, after applying
+/// the same visibility and ordering preferences as a tab.
+pub(super) fn adapt_items(items: &mut [E], targets: &[(PathBuf, bool)]) {
+    let single = targets.len() == 1;
+    let same_parent = targets
+        .iter()
+        .all(|(p, _)| p.parent() == targets[0].0.parent());
+    for entry in items {
+        match entry {
+            E::Item(i) => match i.command {
+                C::Open => i.command = C::Desktop(A::Open),
+                C::OpenTerminal => i.command = C::Desktop(A::Terminal),
+                C::CopyPath => i.command = C::Desktop(A::CopyPath),
+                C::Properties => i.command = C::Desktop(A::Properties),
+                C::Rename
+                | C::MoveToNewFolder
+                | C::Compress
+                | C::ExtractHere
+                | C::ExtractToFolder
+                    if !same_parent =>
+                {
+                    i.enabled = false;
+                }
+                _ => {}
+            },
+            E::Actions(actions) => {
+                for button in actions {
+                    match button.command {
+                        C::Cut => button.command = C::Desktop(A::Cut),
+                        C::Copy => button.command = C::Desktop(A::Copy),
+                        C::Rename if single => button.command = C::Desktop(A::Rename),
+                        C::Rename if !same_parent => button.enabled = false,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl ContextMenu {
@@ -322,8 +324,39 @@ impl Explorer {
                 source,
                 result,
             }
-            .send(&tx, shell.as_ref());
+            .send(&tx, &shell);
         });
+    }
+
+    pub(crate) fn desktop_drop_menu(
+        &mut self,
+        at: (i32, i32),
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::explorer::{
+            dnd::{PendingDrop, desktop_drop},
+            drop_policy::Op,
+        };
+        if let Op::Ask { default, offers } = desktop_drop(&sources, &dest, cx) {
+            let scale = window.scale_factor();
+            let position = point(px(at.0 as f32 / scale), px(at.1 as f32 / scale));
+            self.open_drop_menu(
+                PendingDrop::paths(sources, Some(dest)),
+                default,
+                offers,
+                position,
+                window,
+                cx,
+            );
+            if let Some(menu) = self.context_menu.open.as_mut() {
+                menu.at = at;
+                return;
+            }
+        }
+        window.remove_window();
     }
 
     pub(crate) fn desktop_menu(
@@ -334,17 +367,18 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         self.release_shell_menu();
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         let scale = window.scale_factor();
-        // There is no lasting client window, so the shell host uses the screen point.
-        let menu = ContextMenu::new(
-            point(px(at.0 as f32 / scale), px(at.1 as f32 / scale)),
-            entries(&sel, self.services.shell.clipboard_has_files()),
-            focus,
-            sel.targets,
-        );
-        let menu = self.with_more_options(menu, cx);
+        let position = point(px(at.0 as f32 / scale), px(at.1 as f32 / scale));
+        // The transient owner has no tab selection. Supply the paths from the
+        // shell view to the ordinary file menu, including its Open with submenu.
+        let menu = if !sel.virtual_items && !sel.targets.is_empty() {
+            self.target_menu(position, sel.targets, false, cx)
+        } else {
+            let entries = special_entries(&sel, self.services.shell.clipboard_has_files());
+            let menu = ContextMenu::new(position, entries, cx.focus_handle(), sel.targets);
+            self.with_more_options(menu, cx)
+        };
+        window.focus(&menu.focus, cx);
         self.show_menu(menu, window, cx);
         if let Some(menu) = self.context_menu.open.as_mut() {
             menu.at = at;
@@ -355,7 +389,7 @@ impl Explorer {
 pub(super) const fn glyph(action: A) -> Option<Icon> {
     Some(match action {
         A::Open | A::VirtualOpen => Icon::Open,
-        A::Desktop | A::Reveal => Icon::Folder,
+        A::Desktop => Icon::Folder,
         A::Cut => Icon::Cut,
         A::Copy => Icon::Copy,
         A::Paste => Icon::Paste,
@@ -423,7 +457,7 @@ mod tests {
             virtual_items: false,
             size: 48,
         };
-        let rows = entries(&s, false);
+        let rows = special_entries(&s, false);
         let E::Submenu { label, access, .. } = super::super::build::more_options() else {
             panic!()
         };
@@ -431,17 +465,14 @@ mod tests {
             label: title, access: key, shell: true, enabled: true, children, ..
         }) if *title == label && *key == access && !children.is_empty()));
         s.targets.push((r"C:\fake\thing.txt".into(), false));
-        for (is_dir, virtual_item) in [(false, false), (true, false), (false, true)] {
-            s.targets[0].1 = is_dir;
-            s.virtual_items = virtual_item;
-            let rows = entries(&s, false);
-            assert_eq!(
-                rows.iter()
-                    .filter(|row| matches!(row, E::Submenu { shell: true, .. }))
-                    .count(),
-                1
-            );
-        }
+        s.virtual_items = true;
+        let rows = special_entries(&s, false);
+        assert_eq!(
+            rows.iter()
+                .filter(|row| matches!(row, E::Submenu { shell: true, .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -451,65 +482,31 @@ mod tests {
             virtual_items: false,
             size: 48,
         };
-        let empty = commands(&entries(&s, false));
+        let empty = commands(&special_entries(&s, false));
         assert!(
             empty.contains(&A::Refresh)
                 && empty.contains(&A::Display)
                 && empty.contains(&A::NewFolder)
         );
         assert!(!empty.contains(&A::Paste) && !empty.contains(&A::Rename));
-        assert!(commands(&entries(&s, true)).contains(&A::Paste));
+        assert!(commands(&special_entries(&s, true)).contains(&A::Paste));
     }
 
     #[test]
-    fn desktop_menu_folder_and_file_have_distinct_actions() {
+    fn desktop_menu_virtual_selections_are_safe() {
         let mut s = Selection {
-            targets: vec![(r"C:\fake\folder".into(), true)],
-            virtual_items: false,
+            targets: Vec::new(),
+            virtual_items: true,
             size: 0,
         };
-        let folder = commands(&entries(&s, false));
+        let special = commands(&special_entries(&s, false));
         assert!(
-            folder.contains(&A::Open)
-                && folder.contains(&A::Terminal)
-                && folder.contains(&A::Rename)
-        );
-        assert!(!folder.contains(&A::ChooseApp));
-        s.targets[0].1 = false;
-        let file = commands(&entries(&s, false));
-        assert!(
-            file.contains(&A::Open) && file.contains(&A::ChooseApp) && file.contains(&A::Reveal)
-        );
-        assert!(!file.contains(&A::Terminal) && !file.contains(&A::NewFolder));
-    }
-
-    #[test]
-    fn desktop_menu_mixed_and_virtual_selections_are_safe() {
-        let mut s = Selection {
-            targets: vec![(r"C:\user\a".into(), false), (r"C:\public\b".into(), true)],
-            virtual_items: false,
-            size: 0,
-        };
-        let many = commands(&entries(&s, false));
-        assert!(many.contains(&A::Copy));
-        assert!(
-            entries(&s, false)
-                .iter()
-                .any(|e| matches!(e, E::Submenu { shell: true, .. }))
-        );
-        assert!(
-            !many.contains(&A::Reveal) && !many.contains(&A::Rename) && !many.contains(&A::Open)
-        );
-        s.targets.clear();
-        s.virtual_items = true;
-        let special = commands(&entries(&s, false));
-        assert!(
-            !entries(&s, false)
+            !special_entries(&s, false)
                 .iter()
                 .any(|e| matches!(e, E::Submenu { shell: true, .. }))
         );
         s.targets.push(("::{test}".into(), false));
-        let virtual_item = commands(&entries(&s, false));
+        let virtual_item = commands(&special_entries(&s, false));
         assert!(
             virtual_item.contains(&A::VirtualOpen) && virtual_item.contains(&A::VirtualProperties)
         );

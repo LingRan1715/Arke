@@ -1,6 +1,9 @@
-//! Only presses on the shell's desktop list view are deferred. Right drags go to that
-//! control, stationary releases use the desktop's accessibility and shell view interfaces.
+//! Defer right presses on the shell desktop only. The hook records coordinates;
+//! the selection worker resolves them against the Explorer desktop view.
+mod gesture;
 use crate::shell::WindowRef;
+use arke_platform::windows::desktop_view as view;
+use gesture::Press;
 use std::{
     cell::{Cell, OnceCell},
     path::PathBuf,
@@ -11,28 +14,22 @@ use windows::Win32::{
     Storage::EnhancedStorage::{
         PKEY_DateModified, PKEY_ItemNameDisplay, PKEY_ItemTypeText, PKEY_Size,
     },
-    System::{
-        Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, IServiceProvider},
-        LibraryLoader::GetModuleHandleW,
-        Threading::GetCurrentThreadId,
-        Variant::VARIANT,
-    },
+    System::{Com::CoTaskMemFree, LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
     UI::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT},
         Shell::{
-            FOLDERID_Desktop, FVM_ICON, IFolderView2, IShellBrowser, IShellView, IShellWindows,
-            SID_STopLevelBrowser, SIGDN_FILESYSPATH, SORT_ASCENDING, SORTCOLUMN, SVGIO_SELECTION,
-            SVSI_EDIT, SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellExecuteW, ShellWindows,
+            FOLDERID_Desktop, FVM_ICON, IFolderView2, SIGDN_FILESYSPATH, SORT_ASCENDING,
+            SORTCOLUMN, SVGIO_SELECTION, SVSI_EDIT, ShellExecuteW,
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetMessageW,
             GetParent, GetShellWindow, GetWindowLongW, GetWindowThreadProcessId,
             MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MSG, MSLLHOOKSTRUCT, MessageBoxW,
-            OBJID_CLIENT, PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW,
-            SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
-            SetWindowLongW, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL,
-            WM_CONTEXTMENU, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_APPWINDOW,
-            WS_EX_TOOLWINDOW, WindowFromPoint,
+            PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SW_SHOWNORMAL,
+            SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongW,
+            SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_CONTEXTMENU,
+            WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            WindowFromPoint,
         },
     },
 };
@@ -58,6 +55,7 @@ pub(crate) fn info(msg: &str) {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Click {
     pub at: (i32, i32),
+    pub drag_from: Option<(i32, i32)>,
     list: isize,
     pub when: Instant,
 }
@@ -65,12 +63,16 @@ pub(crate) struct Click {
 // setting is turned on it gets a fresh queue, independent of any earlier listener.
 thread_local! {
     static QUEUE: OnceCell<flume::Sender<Click>> = const { OnceCell::new() };
-    static DOWN: Cell<Option<Click>> = const { Cell::new(None) };
+    static DOWN: Cell<Option<Press>> = const { Cell::new(None) };
 }
 
 fn desktop_list(p: POINT) -> Option<isize> {
     // SAFETY: these calls inspect window metadata only. A stale window fails the checks.
     let list = unsafe { WindowFromPoint(p) };
+    checked_list(list)
+}
+
+fn checked_list(list: HWND) -> Option<isize> {
     if super::window_class(list) != "SysListView32" {
         return None;
     }
@@ -106,9 +108,6 @@ fn packed_point(x: i32, y: i32) -> LPARAM {
     LPARAM(i32::from_le_bytes([x0, x1, y0, y1]) as isize)
 }
 
-fn stationary(start: (i32, i32), end: (i32, i32)) -> bool {
-    start.0.abs_diff(end.0) < 4 && start.1.abs_diff(end.1) < 4
-}
 fn begin_drag(c: Click) {
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::System::SystemServices::MK_RBUTTON;
@@ -134,11 +133,13 @@ fn begin_drag(c: Click) {
 fn handle(msg: u32, p: POINT) -> bool {
     let at = (p.x, p.y);
     if msg == WM_MOUSEMOVE {
-        if let Some(c) = DOWN.get()
-            && !stationary(c.at, at)
-        {
-            DOWN.set(None);
-            begin_drag(c);
+        if let Some(mut press) = DOWN.take() {
+            if press.moved(at) && !press.cancelled() && desktop_list(p) != Some(press.click.list) {
+                // Only an actual crossing out of the desktop yields the drag to Explorer.
+                begin_drag(press.click);
+            } else {
+                DOWN.set(Some(press));
+            }
         }
         return false;
     }
@@ -150,11 +151,12 @@ fn handle(msg: u32, p: POINT) -> bool {
         }) && !modified()
             && let Some(list) = desktop_list(p)
         {
-            DOWN.set(Some(Click {
+            DOWN.set(Some(Press::new(Click {
                 at,
+                drag_from: None,
                 list,
                 when: Instant::now(),
-            }));
+            })));
             return true;
         }
         return false;
@@ -165,14 +167,10 @@ fn handle(msg: u32, p: POINT) -> bool {
     let Some(down) = DOWN.take() else {
         return false;
     };
-    if !stationary(down.at, at) || desktop_list(p) != Some(down.list) {
-        return false;
+    if down.cancelled() || desktop_list(p) != Some(down.click.list) {
+        return true;
     }
-    let click = Click {
-        at,
-        when: Instant::now(),
-        ..down
-    };
+    let click = down.release(at);
     QUEUE.with(|q| q.get().is_some_and(|tx| tx.try_send(click).is_ok()))
 }
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -271,96 +269,22 @@ pub(crate) fn native(at: (i32, i32)) {
     // SAFETY: WM_CONTEXTMENU takes the source window and packed screen coordinates, no pointers.
     let _ = unsafe { PostMessageW(Some(list), WM_CONTEXTMENU, WPARAM(id as usize), point) };
 }
-fn view() -> Result<IShellView> {
-    // SAFETY: all interfaces live and are used only on the calling COM thread.
-    let windows: IShellWindows = unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }?;
-    let mut hwnd = 0;
-    // SAFETY: the two VARIANTs and the window output live through FindWindowSW.
-    let dispatch = unsafe {
-        windows.FindWindowSW(
-            &VARIANT::from(0i32),
-            &VARIANT::default(),
-            SWC_DESKTOP,
-            &raw mut hwnd,
-            SWFO_NEEDDISPATCH,
-        )
-    }?;
-    let provider: IServiceProvider = dispatch.cast()?;
-    // SAFETY: standard shell top-level browser service.
-    let browser: IShellBrowser = unsafe { provider.QueryService(&SID_STopLevelBrowser) }?;
-    // SAFETY: a checked COM result owned by this thread.
-    unsafe { browser.QueryActiveShellView() }
-}
 #[derive(Debug)]
 pub(crate) struct Selection {
     pub targets: Vec<(PathBuf, bool)>,
     pub virtual_items: bool,
     pub size: i32,
 }
-pub(crate) fn select_at(click: Click) -> Result<Selection> {
-    use windows::Win32::{
-        System::Variant::VariantToInt32,
-        UI::{
-            Accessibility::{AccessibleObjectFromWindow, IAccessible},
-            Shell::{SVSI_DESELECTOTHERS, SVSI_FOCUSED, SVSI_SELECT, SVSI_SELECTIONMARK},
-        },
-    };
-    let list = HWND(click.list as *mut _);
-    let shell = view()?;
-    // SAFETY: verify the shell view is the clicked list's parent before interpreting an item id.
-    if unsafe { shell.GetWindow() }? != unsafe { GetParent(list) }? {
-        return Err(windows::core::Error::from(
-            windows::Win32::Foundation::E_FAIL,
-        ));
-    }
-    let mut raw = std::ptr::null_mut();
-    // SAFETY: request the list's standard accessibility interface, not cross-process memory.
-    unsafe {
-        AccessibleObjectFromWindow(list, OBJID_CLIENT.0 as u32, &IAccessible::IID, &raw mut raw)
-    }?;
-    // SAFETY: the call returned an owned IAccessible reference.
-    let acc = unsafe { IAccessible::from_raw(raw) };
-    // SAFETY: direct hit test on the clicked list, using screen coordinates.
-    let hit = unsafe { acc.accHitTest(click.at.0, click.at.1) }?;
-    // SAFETY: the VARIANT is live and owned by this thread.
-    let child = unsafe { VariantToInt32(&raw const hit) }?;
-    let folder: IFolderView2 = shell.cast()?;
-    if click.when.elapsed() > Duration::from_millis(600)
-        || desktop_list(POINT {
-            x: click.at.0,
-            y: click.at.1,
-        }) != Some(click.list)
-    {
-        return Err(windows::core::Error::from(
-            windows::Win32::Foundation::E_ABORT,
-        ));
-    }
-    if child == 0 {
-        // SAFETY: the view's background deselects any current selection.
-        unsafe { folder.SelectItem(-1, SVSI_DESELECTOTHERS.0 as u32) }?;
-    } else {
-        let idx = child - 1;
-        // SAFETY: IAccessible list children use one-based ids. The shell validates the index.
-        let pidl = unsafe { folder.Item(idx) }?;
-        // SAFETY: the PIDL belongs to the desktop and stays live for the call.
-        let state = unsafe { folder.GetSelectionState(pidl) };
-        // SAFETY: the caller owns the result of Item.
-        unsafe { CoTaskMemFree(Some(pidl.cast())) };
-        if state? & SVSI_SELECT.0 as u32 == 0 {
-            let flags =
-                SVSI_SELECT.0 | SVSI_DESELECTOTHERS.0 | SVSI_SELECTIONMARK.0 | SVSI_FOCUSED.0;
-            // SAFETY: select the clicked icon, preserving an existing multi-selection on a member.
-            unsafe { folder.SelectItem(idx, flags as u32) }?;
-        }
-    }
-    let sel = selection()?;
-    if (child == 0) != (sel.targets.is_empty() && !sel.virtual_items) {
-        return Err(windows::core::Error::from(
-            windows::Win32::Foundation::E_FAIL,
-        ));
-    }
-    Ok(sel)
+#[derive(Debug)]
+pub(crate) enum Request {
+    Menu(Selection),
+    Drop {
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+    },
 }
+
+pub(crate) use gesture::select_at;
 
 pub(crate) fn selection() -> Result<Selection> {
     let folder: IFolderView2 = view()?.cast()?;
@@ -419,6 +343,68 @@ pub(crate) fn selection() -> Result<Selection> {
         current.targets.push((path, dir));
     }
     Ok(current)
+}
+
+/// Some products register separate classic extensions for related commands.
+/// Only associate local, non-system servers with a product name. The registry
+/// supplies no command text: callers still have to match actual visible rows.
+pub(crate) fn extension_product(clsid: &str) -> Option<(PathBuf, String)> {
+    use arke_platform::windows::{is_network_path, read_reg_string};
+    use windows::Win32::{
+        Storage::EnhancedStorage::PKEY_Software_ProductName,
+        System::Registry::HKEY_CLASSES_ROOT,
+        UI::Shell::{IShellItem2, SHCreateItemFromParsingName},
+    };
+    let server = read_reg_string(
+        HKEY_CLASSES_ROOT,
+        &format!(r"CLSID\{clsid}\InprocServer32"),
+        "",
+    )?;
+    let path = PathBuf::from(server.trim().trim_matches('"'));
+    if !path.is_absolute()
+        || !path.extension()?.eq_ignore_ascii_case("dll")
+        || !matches!(path.components().next()?, std::path::Component::Prefix(p)
+            if matches!(p.kind(), std::path::Prefix::Disk(_)))
+        || path.starts_with(std::env::var_os("SystemRoot")?)
+        || is_network_path(&path)
+    {
+        return None;
+    }
+    let wide = arke_core::wide(&path);
+    // SAFETY: a local file name, NUL-terminated. Called on a COM worker.
+    let file: IShellItem2 =
+        unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }.ok()?;
+    let key = PKEY_Software_ProductName;
+    // SAFETY: read file metadata only; the string belongs to us.
+    let name = unsafe { file.GetString(&raw const key) }.ok()?;
+    if name.is_null() {
+        return None;
+    }
+    // SAFETY: GetString returned a non-null NUL-terminated string.
+    let title = unsafe { name.to_string() };
+    // SAFETY: release the result even on invalid UTF-16.
+    unsafe { CoTaskMemFree(Some(name.0.cast())) };
+    let title = title.ok()?.trim().to_owned();
+    (!title.is_empty()).then_some((path.parent()?.to_path_buf(), title))
+}
+
+#[cfg(test)]
+fn desktop_menu_list(shell: &windows::Win32::UI::Shell::IShellView) -> Result<HWND> {
+    use windows::Win32::{Foundation::E_ABORT, UI::WindowsAndMessaging::FindWindowExW};
+    // SAFETY: ask the desktop instead of hit-testing through the closing popup.
+    let desktop = unsafe { shell.GetWindow() }?;
+    // SAFETY: the class name is static and the parent belongs to the live shell.
+    let list = unsafe { FindWindowExW(Some(desktop), None, w!("SysListView32"), None) }?;
+    checked_list(list).ok_or_else(|| windows::core::Error::from(E_ABORT))?;
+    Ok(list)
+}
+
+#[cfg(test)]
+pub(crate) fn verify_desktop_menu_list() -> Result<()> {
+    on_sta(|| {
+        let shell = view()?;
+        gesture::verify_desktop_items(desktop_menu_list(&shell)?, &shell.cast()?)
+    })
 }
 
 pub(crate) fn on_sta<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -529,11 +515,7 @@ pub(crate) fn desktop_action(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn desktop_menu_no_drag_or_coordinate_wrap() {
-        assert!(super::stationary((-101, 100), (-100, 101)));
-        assert!(!super::stationary((0, 0), (4, 0)));
-        assert!(!super::stationary((0, 0), (0, -4)));
-        assert!(!super::stationary((i32::MAX, 0), (i32::MIN, 0)));
+    fn desktop_menu_no_coordinate_wrap() {
         assert_eq!(super::packed_point(-10, -1).0, -10);
         assert_eq!(super::packed_point(-1, 2).0, 0x2ffff);
     }

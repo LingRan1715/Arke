@@ -1,3 +1,5 @@
 * text=auto eol=lf
+/启动Arke便携版.cmd text eol=crlf
+/恢复Arke安装版.cmd text eol=crlf
 *.png binary
 *.ico binary

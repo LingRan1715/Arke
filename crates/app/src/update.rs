@@ -1306,24 +1306,22 @@ pub(crate) fn release_setup() {
 }
 
 /// Run the installer without its wizard. Arke stays open: the installer closes it once it starts
-/// installing (`arke --quit`, then Windows) and starts the new version when done. Windows first
-/// asks for approval when Arke is installed for all users; if that's declined the installer exits
+/// installing (`arke --quit`) and starts the new version when done. Windows first
+/// asks for approval for the all-users installation. If declined, the installer exits
 /// without changing anything, and Arke, still open, says the update didn't happen. Quitting right
 /// away would leave the user with no Arke and nothing to say why.
 fn run_setup(exe: &Path, cx: &mut App) {
-    use crate::update_quiet::Host as _;
     use std::sync::atomic::Ordering;
     if SETUP_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let per_user = crate::update_quiet::RealHost.installs_silently();
     let exe = exe.to_path_buf();
     // Checking reads the whole installer: not on the UI thread.
     let (tx, rx) = flume::bounded(1);
     crate::explorer::spawn_thread("update-setup-start", move || {
         let started = check_download(&exe).and_then(|checked| {
             let child = std::process::Command::new(&exe)
-                .args(setup_flags(per_user))
+                .args(SETUP_SILENT)
                 .arg(SETUP_LAUNCH)
                 .spawn()?;
             Ok((child, checked))
@@ -1347,22 +1345,6 @@ fn run_setup(exe: &Path, cx: &mut App) {
 
 /// The installer's flags for an update: no wizard, no questions (`installer/arke.iss`).
 pub(crate) const SETUP_SILENT: [&str; 3] = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"];
-/// With [`SETUP_SILENT`] for a per-user install: no RedirectionGuard. Inno Setup would pass it on
-/// to the Arke it starts, which then couldn't open junctions a standard user made (#406), and a
-/// Setup that runs as the user without approval has nothing for it to guard. An all-users install's
-/// Setup runs elevated and keeps it (Inno Setup 6.7.4 doesn't pass it on to the Arke it starts as
-/// the user).
-pub(crate) const SETUP_NO_REDIRECTION_GUARD: &str = "/NOREDIRECTIONGUARD";
-
-/// What [`run_setup`] and a background update pass the installer: [`SETUP_SILENT`], and
-/// [`SETUP_NO_REDIRECTION_GUARD`] when Arke is installed for this user (`per_user`).
-pub(crate) fn setup_flags(per_user: bool) -> Vec<&'static str> {
-    let mut flags = SETUP_SILENT.to_vec();
-    if per_user {
-        flags.push(SETUP_NO_REDIRECTION_GUARD);
-    }
-    flags
-}
 /// The installer starts Arke again when it is done, with the tabs that were open.
 pub(crate) const SETUP_LAUNCH: &str = "/LAUNCH";
 /// With [`SETUP_LAUNCH`]: in the background instead, no window (`--background`).
@@ -1563,19 +1545,9 @@ mod tests {
     }
 
     #[test]
-    fn per_user_updates_turn_redirection_guard_off() {
+    fn installer_updates_keep_windows_protection_and_use_the_fixed_scope() {
         assert_eq!(
-            setup_flags(true),
-            [
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/NORESTART",
-                "/NOREDIRECTIONGUARD"
-            ]
-        );
-        // An all-users install's Setup runs elevated: it keeps the protection.
-        assert_eq!(
-            setup_flags(false),
+            SETUP_SILENT,
             ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
         );
     }

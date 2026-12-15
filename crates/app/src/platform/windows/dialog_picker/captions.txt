@@ -1,7 +1,0 @@
-files|open|select file|select files|choose file|choose files|upload|attach
-files|打开|開啟|选择文件|選擇檔案|上传|上傳|附加
-files|öffnen|abrir|開く|открыть|ouvrir|열기|เปิด
-folder|select folder|choose folder|选择文件夹|選擇資料夾
-folder|ordner auswählen|seleccionar carpeta|selecionar pasta|フォルダーの選択
-folder|выбор папки|sélectionner un dossier|폴더 선택|เลือกโฟลเดอร์
-save|save|保存|儲存|speichern|guardar|salvar|сохранить|enregistrer|저장|บันทึก

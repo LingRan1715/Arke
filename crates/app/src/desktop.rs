@@ -4,7 +4,7 @@ use crate::{
     Services,
     explorer::Explorer,
     open_request,
-    platform::{SystemShell, desktop as win, spawn_thread},
+    platform::{desktop as win, spawn_thread},
     settings::{CopyPathStyle, SettingsStore},
     shell::{ClipboardFiles, Shell},
 };
@@ -50,8 +50,8 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             // the hook thread should wait for COM.
             let (send, receive) = flume::bounded(1);
             spawn_thread("desktop-selection", move || {
-                let selection = win::on_sta(|| win::select_at(click)).ok();
-                let _ = send.send(selection.zip(win::desktop_path()));
+                let request = win::on_sta(|| win::select_at(click)).ok().flatten();
+                let _ = send.send(request.zip(win::desktop_path()));
             });
             let result = receive.recv_async().await;
             if click.when.elapsed() >= Duration::from_secs(1) {
@@ -62,7 +62,7 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             } else {
                 false
             };
-            if !shown {
+            if !shown && click.drag_from.is_none() {
                 // Only a failure before showing Arke's first menu falls back to Windows.
                 win::native(click.at);
             }
@@ -74,7 +74,7 @@ fn show(
     services: &Services,
     root: PathBuf,
     at: (i32, i32),
-    selection: win::Selection,
+    request: win::Request,
     cx: &mut App,
 ) -> bool {
     let services = services.clone();
@@ -117,7 +117,12 @@ fn show(
                 window.remove_window();
                 return;
             }
-            this.desktop_menu(at, selection, window, cx);
+            match request {
+                win::Request::Menu(sel) => this.desktop_menu(at, sel, window, cx),
+                win::Request::Drop { sources, dest } => {
+                    this.desktop_drop_menu(at, sources, dest, window, cx);
+                }
+            }
         });
     })
     .detach();
@@ -142,7 +147,6 @@ pub(crate) enum Action {
     CopyPath,
     Terminal,
     Properties,
-    Reveal,
     ChooseApp,
     VirtualOpen,
     VirtualProperties,
@@ -164,17 +168,11 @@ pub(crate) fn invoke(
             open_request::open_target(cx, services, Target::Folder(folder.clone()), &[], None)
         }
         (A::Properties, _) => open_request::show_properties(cx, services, targets),
-        (A::Reveal, [(first, _), ..]) => first.parent().is_some_and(|folder| {
-            if !targets.iter().all(|(p, _)| p.parent() == Some(folder)) {
-                return false;
-            }
-            let files: Vec<_> = targets.iter().map(|(path, _)| path.clone()).collect();
-            open_request::select_items(cx, services, folder, &files)
-        }),
         _ => {
             let style = SettingsStore::global(cx).read(cx).settings.copy_path_style;
+            let shell = std::sync::Arc::clone(&services.shell);
             spawn_thread("desktop-command", move || {
-                if !execute(action, &targets, root, style) {
+                if !execute(action, &targets, root, style, shell.as_ref()) {
                     win::info(&t!("desktop.failed"));
                 }
             });
@@ -191,13 +189,22 @@ fn execute(
     targets: &[(PathBuf, bool)],
     dir: PathBuf,
     style: CopyPathStyle,
+    shell: &dyn Shell,
 ) -> bool {
     use Action as A;
     let files = || targets.iter().map(|t| t.0.clone()).collect::<Vec<_>>();
     let first = || targets.first().map_or(&dir, |t| &t.0);
     match action {
-        A::Open if targets.len() == 1 => SystemShell.open(first(), None).is_ok(),
-        A::Cut | A::Copy if !targets.is_empty() => SystemShell
+        A::Open if !targets.is_empty() => {
+            let mut ok = true;
+            for (path, dir) in targets {
+                if !dir {
+                    ok &= shell.open(path, None).is_ok();
+                }
+            }
+            ok
+        }
+        A::Cut | A::Copy if !targets.is_empty() => shell
             .set_clipboard_files(&ClipboardFiles {
                 paths: files(),
                 cut: action == A::Cut,
@@ -214,12 +221,10 @@ fn execute(
                 .map(|p| style.format(&p.display().to_string()))
                 .collect::<Vec<_>>()
                 .join("\r\n");
-            SystemShell.set_clipboard_text(&text).is_ok()
+            shell.set_clipboard_text(&text).is_ok()
         }
-        A::Terminal => SystemShell.open_terminal(first()).is_ok(),
-        A::ChooseApp if matches!(targets, [(_, false)]) => {
-            SystemShell.choose_app(first(), None).is_ok()
-        }
+        A::Terminal => shell.open_terminal(first()).is_ok(),
+        A::ChooseApp if matches!(targets, [(_, false)]) => shell.choose_app(first(), None).is_ok(),
         A::NewFolder | A::NewText => new_entry(&dir, action == A::NewFolder).is_ok(),
         _ => win::on_sta(|| win::desktop_action(action, targets)).is_ok(),
     }

@@ -1062,6 +1062,31 @@ fn drag_button(source: Source, cx: &App) -> Button {
 
 /// What a drag with no key does: the setting (`drag_default`), File Explorer's rule before the
 /// settings are there.
+#[cfg(windows)]
+pub(crate) fn desktop_drop(sources: &[PathBuf], dest: &Path, cx: &App) -> Op {
+    policy::decide(&DropInput {
+        source: Source::Files,
+        payload: Payload {
+            folders: Folders::NotAll,
+            in_temp: false,
+            volume: common_volume(sources).as_deref(),
+        },
+        allowed: Allowed::ALL,
+        target: Target::Folder(policy::Role::ListRow),
+        zone: Zone::Middle,
+        dest: Some(Dest {
+            kind: dest_kind(dest),
+            volume: volume(dest).as_deref(),
+            useful: useful_drop(sources, dest),
+            here: already_in(sources, dest),
+        }),
+        keys: Keys::default(),
+        button: Button::Right,
+        drag_default: drag_default(cx),
+    })
+    .op
+}
+
 fn drag_default(cx: &App) -> DragDefault {
     crate::settings::SettingsStore::try_global(cx).map_or(DragDefault::Explorer, |store| {
         store.read(cx).settings.drag_default

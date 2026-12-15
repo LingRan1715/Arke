@@ -300,6 +300,26 @@ impl Explorer {
         ))
     }
 
+    // Desktop icons and shortcuts in a tab can gain commands after first paint.
+    // Keep the panel in place. Its rows scroll and stay keyboard-accessible.
+    #[cfg(windows)]
+    fn file_menu_height(menu: &ContextMenu, level: usize, max_h: Pixels) -> Pixels {
+        if level == 0
+            && !menu.targets.is_empty()
+            && (menu.is_file_shortcut() || menu.entries.iter().any(
+                |e| matches!(e, MenuEntry::Item(i) if matches!(i.command, MenuCommand::Desktop(_))),
+            ))
+        {
+            menu.geometry
+                .borrow()
+                .panels
+                .get(&level)
+                .map_or(max_h, |b| max_h.min(b.size.height))
+        } else {
+            max_h
+        }
+    }
+
     /// One menu level: frame and rows. Row and frame bounds are recorded in `geometry` after paint
     /// for submenu alignment.
     fn render_menu_panel(
@@ -310,6 +330,12 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let entries = menu.level(level);
+        #[cfg(windows)]
+        let shortcut = level == 0 && menu.is_file_shortcut();
+        #[cfg(not(windows))]
+        let shortcut = false;
+        #[cfg(windows)]
+        let max_h = Self::file_menu_height(menu, level, max_h);
         // "More options" showing its one-time line: it doesn't come back.
         if level == 1
             && menu.pin_hint
@@ -365,7 +391,7 @@ impl Explorer {
             .role(gpui::Role::Menu)
             .when(level == 0, |d| d.aria_label(t!("a11y.context_menu")))
             .occlude()
-            .min_w(crate::theme::scaled_px(240.))
+            .min_w(crate::theme::scaled_px(if shortcut { 256. } else { 240. }))
             .max_w(crate::theme::scaled_px(420.))
             .max_h(max_h)
             .flex()
@@ -416,14 +442,24 @@ impl Explorer {
         lit: Option<usize>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // Reserve Share and Delete until the shell replies. Do not create
+        // actionable buttons for commands the current file hasn't provided.
+        #[cfg(windows)]
+        let waiting = menu.shortcut_space.is_some() && menu.shell_request.is_some() && level == 0;
+        #[cfg(not(windows))]
+        let waiting = false;
+        // Reserve Share's position so Delete stays under the same pointer.
+        let gap = items
+            .iter()
+            .position(|button| waiting && button.command == MenuCommand::Delete);
         div()
             .mx(theme::s_4())
             .flex()
             .gap(theme::s_2())
-            .children(items.iter().enumerate().map(|(ix, item)| {
+            .children(items.iter().enumerate().flat_map(|(ix, item)| {
                 let command = item.command;
                 let enabled = item.enabled;
-                div()
+                let button = div()
                     .id(("menu-action", ix))
                     .debug_selector(move || format!("menu-action-{command:?}"))
                     .a11y_menu_item(item.label.clone(), enabled, false, lit == Some(ix))
@@ -484,7 +520,11 @@ impl Explorer {
                         item.label.clone(),
                         button_text_access(item.access),
                         menu.cues,
-                    ))
+                    ));
+                (gap == Some(ix))
+                    .then(|| div().flex_1().into_any_element())
+                    .into_iter()
+                    .chain([button.into_any_element()])
             }))
             .into_any_element()
     }
@@ -660,6 +700,39 @@ impl Explorer {
                 .bg(theme::line())
                 .into_any_element();
         };
+        // One non-interactive loading row occupies the remaining space, without
+        // adding empty items to keyboard navigation or the accessibility tree.
+        #[cfg(windows)]
+        if level == 0
+            && !enabled
+            && !danger
+            && command == Some(MenuCommand::MoreOptions)
+            && menu.shell_slot == Some(ix + 1)
+            && let Some(rows) = menu.shortcut_space
+        {
+            let remaining = rows.saturating_sub(menu.pinned_rows);
+            let height = theme::h_ctl_sm() + theme::s_4();
+            return div()
+                .mx(theme::s_12())
+                .child(
+                    div()
+                        .h(height)
+                        .flex()
+                        .items_center()
+                        .text_color(theme::text_disabled())
+                        .child(label),
+                )
+                .children((0..remaining).map(|n| {
+                    div().h(height).flex().items_center().child(
+                        div()
+                            .h(theme::s_8())
+                            .w(theme::scaled_px([96., 132., 112.][n % 3]))
+                            .rounded(theme::r_8())
+                            .bg(theme::wash()),
+                    )
+                }))
+                .into_any_element();
+        }
         let key = level * LEVEL_STRIDE + ix;
         let geometry = Rc::clone(&menu.geometry);
         let popups = menu.group.clone();

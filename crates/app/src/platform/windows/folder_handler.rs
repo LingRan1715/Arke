@@ -216,6 +216,39 @@ pub(crate) fn shell_allowed() -> bool {
     !crate::paths::is_portable() && allowed_here(|name| std::env::var_os(name).is_some())
 }
 
+// The project switcher passes the exact executable and a one-use readiness event.
+// Children such as other Arke copies must not inherit the switch.
+fn session_id<'a>(value: &'a str, exe: &Path) -> Option<&'a str> {
+    let (path, id) = value.rsplit_once('|')?;
+    (exe == Path::new(path) && id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(id)
+}
+
+pub(crate) fn test_session() -> Option<String> {
+    if !crate::paths::is_portable() || !allowed_here(|name| std::env::var_os(name).is_some()) {
+        return None;
+    }
+    let value = std::env::var("ARKE_PORTABLE_TEST").ok()?;
+    let exe = std::env::current_exe().ok()?;
+    session_id(&value, &exe).map(str::to_owned)
+}
+
+pub(crate) fn notify_test_ready(id: &str) {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
+    };
+    use windows::core::PCWSTR;
+    let name = arke_core::wide(format!(r"Local\Arke-Portable-Ready-{id}"));
+    // SAFETY: the launcher owns the event; name is a live NUL-terminated UTF-16 buffer.
+    if let Ok(event) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(name.as_ptr())) } {
+        // SAFETY: the event was opened with permission to signal.
+        let _ = unsafe { SetEvent(event) };
+        // SAFETY: close this reference exactly once.
+        let _ = unsafe { CloseHandle(event) };
+    }
+}
+
 /// Live checks (`ARKE_TAKEOVER_TEST_ROOT`) and `ARKE_NO_FOLDER_HANDLER` never touch the shell
 /// registration; `is_set` answers whether an environment variable exists.
 fn allowed_here(is_set: impl Fn(&str) -> bool) -> bool {
@@ -389,6 +422,18 @@ mod tests {
             assert!(Instant::now() < deadline, "timed out waiting for: {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn portable_test_session_is_scoped_to_one_executable() {
+        let exe = Path::new(r"D:\中文 路径\arke.exe");
+        let id = "0123456789abcdef0123456789abcdef";
+        let value = format!("{}|{id}", exe.display());
+        assert_eq!(session_id(&value, exe), Some(id));
+        assert_eq!(session_id(&value, Path::new(r"C:\Arke\arke.exe")), None);
+        assert_eq!(session_id(&value[..value.len() - 1], exe), None);
+        assert_eq!(session_id(&value.replace('9', "/"), exe), None);
+        assert_eq!(session_id("1", exe), None);
     }
 
     #[test]

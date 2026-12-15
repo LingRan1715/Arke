@@ -83,6 +83,12 @@ pub(crate) enum ShellMenuEvent {
         source: MenuHandler,
         result: PartResult,
     },
+    /// Product names and the labels supplied by each product's classic extensions.
+    #[cfg(windows)]
+    ShortcutGroups {
+        request: u64,
+        groups: Vec<(String, Vec<String>)>,
+    },
     /// The file types under a folder's "New" were read (`explorer/menu/new_types.rs`, #735).
     NewTypes(Box<super::new_types::NewRead>),
     /// The apps Windows offers for a file's type were read for the "Open with" submenu of the
@@ -107,14 +113,36 @@ pub(crate) enum ShellMenuEvent {
     },
 }
 
-impl ShellMenuEvent {
-    /// The transient desktop window may already be gone when an extension answers.
-    pub(super) fn send(self, tx: &flume::Sender<AppEvent>, shell: &dyn crate::shell::Shell) {
-        if let Err(flume::SendError(AppEvent::ShellMenu(event))) =
-            tx.send(AppEvent::ShellMenu(self))
-        {
-            event.release(shell);
+/// Until the UI takes a reply, the queue owns its shell session. A successful
+/// send does not guarantee delivery: a transient desktop window can disappear
+/// after enqueueing but before its event loop handles the reply.
+pub(crate) struct MenuReply {
+    event: Option<ShellMenuEvent>,
+    shell: Arc<dyn crate::shell::Shell>,
+}
+
+impl MenuReply {
+    pub(in crate::explorer) fn deliver(mut self, view: &mut Explorer, cx: &mut Context<Explorer>) {
+        if let Some(event) = self.event.take() {
+            view.handle_shell_menu_event(event, cx);
         }
+    }
+}
+
+impl Drop for MenuReply {
+    fn drop(&mut self) {
+        if let Some(event) = self.event.take() {
+            event.release(self.shell.as_ref());
+        }
+    }
+}
+
+impl ShellMenuEvent {
+    pub(super) fn send(self, tx: &flume::Sender<AppEvent>, shell: &Arc<dyn crate::shell::Shell>) {
+        let _ = tx.send(AppEvent::MenuReply(MenuReply {
+            event: Some(self),
+            shell: Arc::clone(shell),
+        }));
     }
 
     pub(super) fn release(self, shell: &dyn crate::shell::Shell) {
@@ -244,7 +272,7 @@ impl Explorer {
                 let noted = match handler.kind {
                     HandlerKind::Extension => true,
                     HandlerKind::Verb { extended: only } => !only && !extended,
-                    HandlerKind::Command | HandlerKind::DesktopBackground => false,
+                    _ => false,
                 };
                 let kind = noted.then(|| kind.clone()).flatten();
                 spawn_thread("menu-extension", move || {
@@ -257,7 +285,7 @@ impl Explorer {
                         kind,
                         result,
                     }
-                    .send(&tx, shell.as_ref());
+                    .send(&tx, &shell);
                 });
             }
         });
@@ -427,7 +455,7 @@ impl Explorer {
         if menu.whole_request == Some(request) {
             menu.add_extra_rows();
             #[cfg(windows)]
-            if self.desktop_root.is_some() && menu.targets.is_empty() {
+            if (self.desktop_root.is_some() && menu.targets.is_empty()) || menu.is_file_shortcut() {
                 let pinned = &SettingsStore::global(cx).read(cx).settings.menu_pinned;
                 menu.sync_pinned(pinned);
                 self.run_pending_pin(cx);
@@ -550,6 +578,16 @@ impl Explorer {
                 #[cfg(windows)]
                 if source.kind == HandlerKind::DesktopBackground {
                     self.fill_open_desktop_new();
+                }
+            }
+            #[cfg(windows)]
+            ShellMenuEvent::ShortcutGroups { request, groups } => {
+                if let Some(menu) = self.context_menu.open.as_mut()
+                    && menu.whole_request == Some(request)
+                    && menu.is_file_shortcut()
+                {
+                    menu.finish_shortcut(groups, cx);
+                    cx.notify();
                 }
             }
             ShellMenuEvent::NewTypes(read) => self.new_types_read(*read, cx),

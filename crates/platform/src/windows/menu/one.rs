@@ -90,11 +90,75 @@ pub(super) fn build(
             let built = command(&pidls, first, background, handler)?;
             (pidls, built)
         }
-        HandlerKind::Extension | HandlerKind::DesktopBackground => {
+        HandlerKind::DesktopShortcut if !background && paths.len() == 1 => {
+            (Pidls(Vec::new()), desktop_shortcut(first)?)
+        }
+        HandlerKind::Extension | HandlerKind::DesktopBackground | HandlerKind::DesktopShortcut => {
             return Err(PlatformError::Unsupported);
         }
     };
     fill_single(menu, window, pidls, directory, entries)
+}
+
+/// The desktop's own automation object includes verbs omitted by a file's
+/// IContextMenu. Retain the actual command objects in this STA session. An
+/// unnamed verb can be a submenu and is handled by the regular menu instead.
+fn desktop_shortcut(path: &Path) -> Result<(IContextMenu, Vec<ShellMenuEntry>), PlatformError> {
+    use windows::Win32::{
+        System::{Com::IDispatch, Variant::VARIANT},
+        UI::Shell::{IShellFolderViewDual, SVGIO_BACKGROUND},
+    };
+    use windows::core::BSTR;
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+        return Err(PlatformError::Unsupported);
+    };
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+    {
+        return Err(PlatformError::Unsupported);
+    }
+    let shell = crate::windows::desktop_view()?;
+    // SAFETY: standard COM calls on the menu thread. No changes to the active selection.
+    let object: IDispatch = unsafe { shell.GetItemObject(SVGIO_BACKGROUND) }?;
+    let desktop: IShellFolderViewDual = object.cast()?;
+    // SAFETY: only a single file name in Explorer's desktop namespace.
+    let folder = unsafe { desktop.Folder() }?;
+    // SAFETY: the file name is a live BSTR for this call.
+    let file = unsafe { folder.ParseName(&BSTR::from(name)) }?;
+    // The public and user desktops can contain shortcuts with identical names.
+    // SAFETY: the returned path is owned and copied before the call's result is dropped.
+    let actual = PathBuf::from(unsafe { file.Path() }?.to_string());
+    if !arke_core::path::same(&actual, path) || !path.is_file() {
+        return Err(PlatformError::Unsupported);
+    }
+    // SAFETY: the verified desktop link, queried on this thread.
+    let verbs = unsafe { file.Verbs() }?;
+    let mut actions = Vec::new();
+    let mut entries = Vec::new();
+    // SAFETY: read only, never invoke while querying.
+    for n in 0..unsafe { verbs.Count() }?.min(256) {
+        // SAFETY: n is an index in this collection. Skip entries that disappeared.
+        let Ok(command) = (unsafe { verbs.Item(&VARIANT::from(n)) }) else {
+            continue;
+        };
+        // SAFETY: name is an owned BSTR from this command.
+        let Ok(title) = (unsafe { command.Name() }) else {
+            continue;
+        };
+        let label = title.to_string();
+        if label.trim().is_empty() {
+            continue;
+        }
+        actions.push(Action::Desktop {
+            command,
+            path: path.to_path_buf(),
+        });
+        let id = u32::try_from(actions.len()).unwrap_or(u32::MAX);
+        entries.push(item(id, "", &label, true, false, None));
+    }
+    Ok((Single(actions, None).into(), entries))
 }
 
 /// A registry command: its label (`MUIVerb`, else the key's value, else the verb) and `Icon`.
@@ -450,6 +514,10 @@ fn expand_env(text: &str) -> String {
 }
 
 enum Action {
+    Desktop {
+        command: windows::Win32::UI::Shell::FolderItemVerb,
+        path: PathBuf,
+    },
     Verb {
         /// Class key under `HKEY_CLASSES_ROOT` holding the verb.
         class: String,
@@ -801,7 +869,7 @@ fn drop_on(target: &Path, items: &IShellItemArray, owner: HWND) -> windows::core
 )]
 mod single {
     use super::{
-        Action, CMINVOKECOMMANDINFO, E_NOTIMPL, HMENU, HRESULT, HWND, IContextMenu,
+        Action, CMINVOKECOMMANDINFO, E_FAIL, E_NOTIMPL, HMENU, HRESULT, HWND, IContextMenu,
         IContextMenu_Impl, IObjectWithSite, PSTR, drop_on, run_verb,
     };
 
@@ -843,6 +911,13 @@ mod single {
                 } => run_verb(class, verb, file, folder, owner),
                 // SAFETY: plain COM call on the thread that created it.
                 Action::Command { command, items } => unsafe { command.Invoke(items, None) },
+                Action::Desktop { command, path } => {
+                    if !path.is_file() {
+                        return Err(E_FAIL.into());
+                    }
+                    // SAFETY: this is the command retained for this item in this very session.
+                    unsafe { command.DoIt() }
+                }
                 Action::Drop { target, items } => drop_on(target, items, owner),
                 Action::None => Err(E_NOTIMPL.into()),
             }

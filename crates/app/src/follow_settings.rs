@@ -204,15 +204,15 @@ pub(crate) fn follow_takeover_setting(
     .detach();
     let watcher: std::rc::Rc<std::cell::RefCell<Option<platform::takeover::Watcher>>> =
         std::rc::Rc::default();
+    let test = platform::takeover::portable_test();
     let apply = move |store: &settings::SettingsStore| {
         // Before settings load the values are defaults.
         if !store.loaded {
             return;
         }
-        // Not in portable mode: it is the folder registration's half (#345).
-        let wanted = store.settings.open_folders_in_arke
-            && store.settings.keep_running
-            && !paths::is_portable();
+        // The project launcher lends the portable resident the existing folder routes.
+        let wanted = store.settings.keep_running
+            && (test || (store.settings.open_folders_in_arke && !paths::is_portable()));
         platform::tray::set_takeover(wanted);
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {
@@ -243,7 +243,8 @@ pub(crate) fn follow_win_e_hook(
     // `ARKE_WIN_E_HOOK` acts as if Windows sent Win+E straight to File Explorer, so the hook can be
     // checked end to end on a PC without that (live checks also set `ARKE_NO_FOLDER_HANDLER`).
     let forced = std::env::var_os("ARKE_WIN_E_HOOK").is_some();
-    if !forced && !platform::takeover::registration_allowed() {
+    let test = platform::takeover::portable_test();
+    if !forced && !test && !platform::takeover::registration_allowed() {
         return;
     }
     let (tx, rx) = flume::bounded::<()>(4);
@@ -271,7 +272,7 @@ pub(crate) fn follow_win_e_hook(
                 return;
             }
             let s = &store.settings;
-            let on = s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running;
+            let on = s.keep_running && (test || (s.open_folders_in_arke && s.win_e_opens_arke));
             // The platform logs a File Explorer at Home or This PC with no hook running only
             // while Win+E is to open Arke.
             platform::takeover::set_key_wanted(on);

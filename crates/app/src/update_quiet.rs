@@ -779,28 +779,9 @@ impl Host for RealHost {
     }
 
     fn installs_silently(&self) -> bool {
-        static WRITABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        // Elevated write access to Program Files is not a per-user, silent install.
-        if crate::platform::sys::installed_admin() {
-            return false;
-        }
-        *WRITABLE.get_or_init(|| {
-            let Some(dir) = std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(Path::to_path_buf))
-            else {
-                return false;
-            };
-            // Program Files (an all-users install) can't be written without approval.
-            let probe = dir.join(format!(".arke-update-{}", std::process::id()));
-            let writable = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&probe)
-                .is_ok();
-            let _ = std::fs::remove_file(&probe);
-            writable
-        })
+        // All setup updates now target Program Files. Only an explicit update may
+        // prompt for elevation, even if an older per-user folder is writable.
+        false
     }
 
     fn shutting_down(&self) -> bool {
@@ -811,7 +792,7 @@ impl Host for RealHost {
         if update::is_setup(file) {
             let checked = update::check_download(file)?;
             let mut setup = std::process::Command::new(file);
-            setup.args(update::setup_flags(self.installs_silently()));
+            setup.args(update::SETUP_SILENT);
             match launch {
                 Launch::Nothing => {}
                 Launch::Background => {

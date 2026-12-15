@@ -188,6 +188,12 @@ mod tests {
             return;
         }
         println!();
+        // Only the opt-in, read-only desktop shortcut test uses the real host.
+        #[cfg(windows)]
+        if std::env::var_os("ARKE_TEST_DESKTOP_SHORTCUT").is_some() {
+            crate::shell_host::run();
+            return;
+        }
         let say = |id: u64, reply: Reply| {
             let line = serde_json::to_string(&HostReply {
                 id,

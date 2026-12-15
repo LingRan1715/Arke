@@ -33,3 +33,8 @@ and local signing support for the release tool.
 On 2026-12-14 LingRan1715 added an opt-in file picker for supported
 Windows dialogs in version 1.0.3. It keeps the calling application's
 dialog available and leaves final save confirmation to the user.
+
+On 2026-12-16 LingRan1715 released version 1.1.0 with shared desktop and
+window menus, right-button dragging and portable test preferences. The
+installer now targets all users, Arke requests elevation per operation,
+and external applications handle their own file dialogs again.

@@ -62,7 +62,7 @@ pub(crate) use access::{Cues, assign_access};
 #[cfg(test)]
 use access::{button_key, button_text_access, drawn_text};
 pub(crate) use archive::Archives;
-pub(crate) use parts::ShellMenuEvent;
+pub(crate) use parts::{MenuReply, ShellMenuEvent};
 use render::footer_start;
 pub(crate) use render::{access_key_text, access_text, submenu_chevron};
 pub(crate) use side::{SideMenu, SideRow, SideRows};
@@ -807,6 +807,12 @@ pub(crate) struct ContextMenu {
     /// Commands read beside the whole menu (packaged apps and the shell desktop).
     /// Kept until we can tell which ones the whole menu already supplied.
     extra_rows: Vec<MenuEntry>,
+    /// Only the open menu keeps its desktop lookup alive while the file menu loads.
+    #[cfg(windows)]
+    shortcut_query: Option<desktop::shortcut::Query>,
+    /// Space held until the desktop link's separate command sources finish.
+    #[cfg(windows)]
+    shortcut_space: Option<usize>,
     /// Pinned commands known to show here (registry and packaged-app commands), drawn as soon
     /// as that is known, before their sources answer, so the menu doesn't move (#278).
     pub(super) coming: Vec<String>,
@@ -922,6 +928,10 @@ impl ContextMenu {
             extended: false,
             new_list: None,
             extra_rows: Vec::new(),
+            #[cfg(windows)]
+            shortcut_query: None,
+            #[cfg(windows)]
+            shortcut_space: None,
             coming: Vec::new(),
             pending: None,
             type_apps: Vec::new(),

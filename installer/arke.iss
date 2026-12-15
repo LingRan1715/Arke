@@ -2,23 +2,13 @@
 ;
 ;   iscc /DAppVersion=0.4.0 /DArch=x64 /DSourceExe=..\dist\arke-0.4.0.exe /O..\dist installer\arke.iss
 ;
-; `cargo xtask build` runs this when Inno Setup is installed. It installs for the current user by
-; default (%LOCALAPPDATA%\Programs\Arke-Integrated, no administrator approval); the first dialog also offers
-; "all users" (Program Files). Besides the files it only writes the uninstall entry Windows lists
-; under Settings > Apps, and for all users Arke's COM class (see [Registry]).
+; One machine-wide install in a protected 64-bit directory. Setup alone requests
+; elevation. Ordinary launches, the user's preferences and logon shortcut stay
+; with the interactive account. Keep the system COM registration for elevated
+; clients such as Task Manager.
 ;
-; Arke's own updater runs a newer setup with /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-; /NOREDIRECTIONGUARD, and /LAUNCH to start Arke again when it is done (with /BACKGROUND: in the
-; background, no window). Without /LAUNCH (Arke was quit) nothing starts; the next start is the new
-; version.
-;
-; RedirectionGuard (#406): Inno Setup 6.7.0 and later turn on this Windows mitigation for Setup,
-; and a process with it can't follow junctions a standard user made (Scoop's `current`: os error
-; 448). 6.7.0 to 6.7.3 pass it on to the Arke started by [Run], and so does 6.7.4 when Setup didn't
-; have to ask for elevation, as in a per-user install; Arke then starts itself again through the
-; desktop shell (crates/app/src/platform/windows/redirection_guard.rs). An update is per-user and
-; silent, so the updater turns the mitigation off for it (/NOREDIRECTIONGUARD); an install started
-; by hand keeps it.
+; The updater uses /VERYSILENT /SUPPRESSMSGBOXES /NORESTART. /LAUNCH reopens the
+; user session, /BACKGROUND keeps it in the tray. Never auto-approve a prompt.
 ; Uninstalling runs `arke.exe --uninstall --quiet` first, which undoes what Arke changed itself
 ; (the search service, "Open folders in Arke", saved passwords, its data folders). Settings are
 ; kept or removed as asked; /KEEPSETTINGS or /REMOVESETTINGS answer for the in-app "Remove Arke".
@@ -61,11 +51,12 @@ AppUpdatesURL=https://github.com/LingRan1715/Arke/releases
 VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
 VersionInfoProductName=Arke
 VersionInfoDescription=Arke - LingRan Edition Setup
-DefaultDirName={autopf}\Arke-Integrated
+DefaultDirName={commonpf64}\Arke-Integrated
+DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog commandline
+PrivilegesRequired=admin
 ArchitecturesAllowed={#ArchAllowed}
 ArchitecturesInstallIn64BitMode={#ArchAllowed}
 MinVersion=10.0.17763
@@ -87,8 +78,7 @@ WizardImageBackColorDynamicDark=$272727
 Compression=lzma2/max
 SolidCompression=yes
 ; Ask the app to finish its work. Never force-close a file operation.
-CloseApplications=yes
-CloseApplicationsFilter=arke.exe
+CloseApplications=no
 RestartApplications=no
 
 ; Traditional and Simplified Chinese when this Inno Setup has them (they ship as unofficial
@@ -111,25 +101,30 @@ en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform
 
 [CustomMessages]
 en.EditionName=Arke (LingRan Edition)
-en.AdminMode=Run Arke as administrator for this account. Programs opened from Arke may inherit these rights.
-en.AdminFailed=Windows could not configure the Arke administrator session. Check Task Scheduler and run Setup again.
+en.MigrateFailed=Could not migrate the previous Arke logon task. Check Task Scheduler and run Setup again from your normal desktop.
+en.PriorUser=Uninstall the per-user copy of Arke first, keep your settings, then run this installer again.
+en.Busy=Arke is still in use. Finish any file operations, exit Arke and retry.
+en.UnsafePath=Install Arke in its default Program Files directory. Choose a normal directory without a link or junction.
 en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?
 #if ZhTw
 zhtw.EditionName=Arke 桌面增強版
-zhtw.AdminMode=以系統管理員身分執行 Arke（僅目前帳戶）。從 Arke 開啟的程式也可能取得此權限。
-zhtw.AdminFailed=Windows 無法設定 Arke 管理員工作階段。請檢查工作排程器後重新執行安裝。
+zhtw.MigrateFailed=無法遷移舊版 Arke 的登入工作。請檢查工作排程器，從一般桌面重新執行安裝程式。
+zhtw.PriorUser=請先解除安裝僅供目前使用者使用的 Arke，保留設定，再重新執行安裝程式。
+zhtw.Busy=Arke 仍在使用中。請等檔案操作完成，結束 Arke 後重試。
+zhtw.UnsafePath=請使用 Program Files 下的預設安裝目錄，且不要使用連結或接合點。
 zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
 #endif
 #if ZhCn
 zhcn.EditionName=Arke 桌面增强版
-zhcn.AdminMode=以管理员身份运行 Arke（仅当前账户）。从 Arke 打开的程序也可能获得管理员权限。
-zhcn.AdminFailed=Windows 无法配置 Arke 管理员会话。请检查任务计划程序后重新运行安装程序。
+zhcn.MigrateFailed=无法迁移旧版 Arke 的登录任务。请检查任务计划程序，从普通桌面重新运行安装程序。
+zhcn.PriorUser=请先卸载仅为当前用户安装的 Arke，选择保留设置，再重新运行安装程序。
+zhcn.Busy=Arke 仍在使用中。请等文件操作完成，退出 Arke 后重试。
+zhcn.UnsafePath=请使用 Program Files 下的默认安装目录，且不要使用链接或联接点。
 zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "adminsession"; Description: "{cm:AdminMode}"; Flags: unchecked; Check: CanConfigureAdmin
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe"; Flags: ignoreversion
@@ -169,49 +164,86 @@ Filename: "{app}\arke.exe"; Parameters: "--from-setup --background"; Check: Laun
 
 [Code]
 var
-  KeepSettings: Boolean;
+  KeepSettings, Upgrading: Boolean;
+
+function FileAttributes(Path: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+function OpenExisting(Path: String; Access, Share, Security, Disposition, Flags, Template: LongWord): LongWord;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseExisting(Handle: LongWord): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function NormalPath(Path: String): Boolean;
+var
+  Attr: LongWord;
+begin
+  Attr := FileAttributes(Path);
+  Result := (Attr <> $FFFFFFFF) and ((Attr and $400) = 0);
+end;
 
 function ProtectedInstall: Boolean;
-begin
-  Result := IsAdmin and
-    (CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\Arke-Integrated')) = 0);
-end;
-
-function CanConfigureAdmin: Boolean;
-begin
-  Result := IsAdmin and
-    (CompareText(WizardDirValue, ExpandConstant('{commonpf64}\Arke-Integrated')) = 0);
-end;
-
-function SetAdminSession(Enable: Boolean): Boolean;
 var
-  Params: String;
-  Code, I: Integer;
+  Dir, Exe: String;
 begin
-  if Enable then
-  begin
-    Params := '--admin-enable';
-    { Restore the existing search service only during an explicitly requested migration. }
-    for I := 1 to ParamCount do
-      if CompareText(ParamStr(I), '/RESTOREINDEX') = 0 then
-        Params := Params + ' --restore-index';
-  end
-  else
-    Params := '--admin-disable';
-  Result := Exec(ExpandConstant('{app}\arke.exe'), Params, ExpandConstant('{app}'),
-    SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if (CurStep = ssPostInstall) and ProtectedInstall then
-    if not SetAdminSession(WizardIsTaskSelected('adminsession')) then
-      RaiseException(CustomMessage('AdminFailed'));
+  Dir := ExpandConstant('{app}');
+  Exe := AddBackslash(Dir) + 'arke.exe';
+  Result := IsAdminInstallMode and
+    (CompareText(Dir, ExpandConstant('{commonpf64}\Arke-Integrated')) = 0) and
+    (not DirExists(Dir) or NormalPath(Dir)) and
+    (not FileExists(Exe) or NormalPath(Exe));
 end;
 
 function HasParam(Name: String): Boolean;
+var
+  I: Integer;
 begin
-  Result := Pos(Uppercase(Name), Uppercase(GetCmdTail)) > 0;
+  Result := True;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then
+      Exit;
+  Result := False;
+end;
+
+function SetupAction(Params: String; var Code: Integer): Boolean;
+begin
+  Result := ProtectedInstall and Exec(ExpandConstant('{app}\arke.exe'), Params,
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function MigrateLogon: Boolean;
+var
+  Code: Integer;
+begin
+  Result := False;
+  if not SetupAction('--check-legacy-logon', Code) then
+    Exit;
+  { 0 means no task. 10 means this account owns the exact legacy action. }
+  if Code = 0 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if Code <> 10 then
+    Exit;
+  if not ExecAsOriginalUser(ExpandConstant('{app}\arke.exe'), '--restore-user-logon',
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Exit;
+  { Validate the task again before retiring it. }
+  Result := SetupAction('--migrate-legacy-logon', Code) and (Code = 0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if Upgrading and not MigrateLogon then
+      RaiseException(CustomMessage('MigrateFailed'));
+    if HasParam('/RESTOREINDEX') then
+      if not SetupAction('--restore-index', Code) or (Code <> 0) then
+        RaiseException(CustomMessage('MigrateFailed'));
+  end;
 end;
 
 { Arke's updater passes /LAUNCH so the new version starts when the silent update is done. }
@@ -233,17 +265,51 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
-{ Ask a running Arke to quit before its exe is replaced. Nothing happens when none is running. }
+{ Probe exclusive write access without creating, truncating or modifying the file.
+  --quit waits for file jobs but older versions also return 0 on timeout. }
+function Released(Exe: String): Boolean;
+var
+  Handle: LongWord;
+begin
+  Handle := OpenExisting(Exe, $40000000, 0, 0, 3, 0, 0);
+  Result := Handle <> $FFFFFFFF;
+  if Result then
+    CloseExisting(Handle);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Code: Integer;
+  Code, I: Integer;
+  Exe, UninstallKey: String;
 begin
-  Result := '';
-  if FileExists(ExpandConstant('{app}\arke.exe')) then
+  Result := CustomMessage('UnsafePath');
+  if not ProtectedInstall then
+    Exit;
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B19CB57D-B67F-427C-A48C-134CD1D8031F}_is1';
+  if RegKeyExists(HKCU64, UninstallKey) or RegKeyExists(HKCU32, UninstallKey) then
   begin
-    { Returns once Arke is gone (up to 10 s); whatever is left is closed by Windows. }
-    Exec(ExpandConstant('{app}\arke.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Result := CustomMessage('PriorUser');
+    Exit;
   end;
+  Exe := ExpandConstant('{app}\arke.exe');
+  Upgrading := FileExists(Exe);
+  if Upgrading then
+  begin
+    if not FileExists(ExpandConstant('{app}\unins000.exe')) then
+      Exit;
+    Result := CustomMessage('Busy');
+    if not SetupAction('--quit', Code) or (Code <> 0) then
+      Exit;
+    for I := 1 to 30 do
+    begin
+      if Released(Exe) then
+        Break;
+      Sleep(100);
+    end;
+    if not Released(Exe) then
+      Exit;
+  end;
+  Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -254,8 +320,8 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     if ProtectedInstall and FileExists(ExpandConstant('{app}\arke.exe')) then
-      if not SetAdminSession(False) then
-        Log(CustomMessage('AdminFailed'));
+      if not SetupAction('--migrate-legacy-logon', Code) or (Code <> 0) then
+        Log(CustomMessage('MigrateFailed'));
     if HasParam('/KEEPSETTINGS') then
       KeepSettings := True
     else if HasParam('/REMOVESETTINGS') then

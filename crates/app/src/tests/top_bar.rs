@@ -31,26 +31,18 @@ fn the_title_row_marks_an_administrators_arke(cx: &mut TestAppContext) {
     settle(cx);
     assert!(cx.debug_bounds("admin-mark").is_none());
     screen::connect(cx);
-    for (mode, label) in [
-        (AdminMode::Standalone, rust_i18n::t!("title.admin")),
-        (AdminMode::Resident, rust_i18n::t!("title.admin_resident")),
-    ] {
-        cx.update(|_, cx| cx.set_global(mode));
-        settle(cx);
-        let mark = cx.debug_bounds("admin-mark").expect("the shield");
-        let row = cx.debug_bounds("title-row").expect("the title row");
-        assert!(mark.left() > row.center().x && mark.right() <= row.right());
-        assert!(screen::Screen::read(cx).find(&label).is_some());
-    }
+    let label = rust_i18n::t!("title.admin");
+    cx.update(|_, cx| cx.set_global(AdminMode));
+    settle(cx);
+    let mark = cx.debug_bounds("admin-mark").expect("the shield");
+    let row = cx.debug_bounds("title-row").expect("the title row");
+    assert!(mark.left() > row.center().x && mark.right() <= row.right());
+    assert!(screen::Screen::read(cx).find(&label).is_some());
     cx.dispatch_action(crate::workspace::OpenSettings);
     settle(cx);
     let settings = screen::Screen::read(cx);
     assert!(cx.debug_bounds("settings-page-title").is_some());
-    assert!(
-        settings
-            .find(&rust_i18n::t!("title.admin_resident"))
-            .is_some()
-    );
+    assert!(settings.find(&label).is_some());
     assert!(cx.debug_bounds("admin-mark").is_some());
 }
 

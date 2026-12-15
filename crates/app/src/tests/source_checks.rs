@@ -681,10 +681,6 @@ fn every_file_drop_asks_the_drop_policy() {
 /// `path NAME`; a key covers every static of that name in the file.
 const SHARED_STATE: &[(&str, &str)] = &[
     (
-        "platform/sys.rs ADMIN_SESSION",
-        "validated once before any pipe or window opens and immutable afterwards",
-    ),
-    (
         "api.rs WINDOWS",
         "what the integration API reports of each window; never drawn",
     ),
@@ -1165,10 +1161,6 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "update_quiet.rs RESIDENT",
         "whether this process stays in the background; never drawn",
-    ),
-    (
-        "update_quiet.rs WRITABLE",
-        "whether the install folder is writable, read once",
     ),
     (
         "update_route.rs CURRENT",

@@ -2,14 +2,14 @@
 
 本分支是 [LingRan1715](https://github.com/LingRan1715/Arke/tree/lingran) 维护的 Windows x64 个人适配版，从 1.0.0 开始独立编号。1.0.1 基于原版 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，1.0.2 已合入 [v0.13.0-rc.3](https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f)。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
 
-1.0.3 沿用 1.0.2 的上游基线，新增[实验性文件选择窗口](system-changes.md#使用-arke-选择文件)。从旧版本更新后需在“设置 → 集成”手动开启。
+1.0.3 沿用 1.0.2 的上游基线，曾提供[实验性文件选择窗口](https://github.com/LingRan1715/Arke/blob/v1.0.3/docs/system-changes.md#使用-arke-选择文件)。1.1.0 继续使用同一上游基线，已移除该功能。
 
 ## 安装或升级
 
-从 1.0.1 起，可选用[管理员模式](admin-preview.md)。登录任务仅适用于 Program Files 下受保护的安装目录。普通安装仍按以下流程操作。
+1.1.0 固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。
 
 1. 打开[增强版发布页](https://github.com/LingRan1715/Arke/releases)，下载对应版本的 `arke-版本号-setup.exe`。目前仅提供 Windows x64 版本。
-2. 退出正在运行的 Arke。选择为当前用户安装，默认目录为 `%LOCALAPPDATA%\Programs\Arke-Integrated`。旧整合版可在同一目录升级，升级前建议备份 `%APPDATA%\Arke`。原版和增强版会共用用户数据和搜索服务，请避免同时接管系统。
+2. 完成文件操作并备份 `%APPDATA%\Arke`。已安装到 `%ProgramFiles%\Arke-Integrated` 的个人版可原地升级。早期仅当前用户安装请先按迁移说明处理。原版和增强版共用部分用户数据和搜索服务，请避免同时接管系统。
 3. 在“关于与更新”确认显示 LingRan1715、lingran 分支和当前版本。桌面右键由“设置 → 集成”控制。按住 Shift 再右键可使用 Windows 菜单。
 4. 可从 Windows 的“已安装的应用”卸载。卸载最后一份 Arke 可能移除搜索服务、索引和已保存的连接密码，保留设置也不等于保留这些数据。
 

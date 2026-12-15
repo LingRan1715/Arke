@@ -10,8 +10,8 @@ use arke_indexd::sec::{
     OwnedHandle, SecurityDescriptor, current_user_sid, is_plain_sid, token_user_sid,
 };
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GetLastError,
-    HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
+    GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
 use windows::Win32::Storage::FileSystem::{
@@ -20,10 +20,10 @@ use windows::Win32::Storage::FileSystem::{
     SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, PIPE_READMODE_MESSAGE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
-    SetNamedPipeHandleState, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    ImpersonateNamedPipeClient, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_MESSAGE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, SetNamedPipeHandleState,
+    WaitNamedPipeW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThread, OpenThreadToken};
@@ -53,14 +53,7 @@ fn pipe_name() -> Vec<u16> {
         let key = dir.to_string_lossy().to_lowercase();
         format!("-p{:016x}", arke_core::hash::fnv1a(key.as_bytes()))
     });
-    // The portable preview is separate. The installed session is the *only* Arke
-    // handling normal launches, so its restricted channel has the ordinary name.
-    let level = if crate::platform::sys::admin_resident() && !portable.is_empty() {
-        "-admin"
-    } else {
-        ""
-    };
-    let name = format!(r"\\.\pipe\arke{profile}{portable}{level}.{session}.{user}");
+    let name = format!(r"\\.\pipe\arke{profile}{portable}.{session}.{user}");
     arke_core::wide(name)
 }
 
@@ -90,19 +83,6 @@ pub(crate) struct Listener {
     sid: String,
     /// Reuse the same access policy for the first instance and every later one.
     sddl: String,
-}
-
-/// Installed clients can navigate without creating new server instances. The portable
-/// preview keeps its separate high-integrity pipe.
-fn admin_sddl(user: &str, installed: bool) -> Option<String> {
-    if !is_plain_sid(user) {
-        return None;
-    }
-    Some(if installed {
-        format!("O:BAG:BAD:P(A;;GA;;;BA)(A;;0x0012018b;;;{user})S:(ML;;NWNR;;;ME)")
-    } else {
-        format!("D:P(A;;GA;;;{user})S:(ML;;NWNR;;;HI)")
-    })
 }
 
 /// Ordinary sessions grant access to SYSTEM and the current user only.
@@ -183,11 +163,7 @@ fn listen_at(name: Vec<u16>) -> Option<Listener> {
 
 /// [`listen_at`] for the user `sid`.
 fn listen_as(name: Vec<u16>, sid: String) -> Option<Listener> {
-    let sddl = if crate::platform::sys::admin_resident() {
-        admin_sddl(&sid, crate::platform::sys::installed_admin())?
-    } else {
-        pipe_sddl(&sid)?
-    };
+    let sddl = pipe_sddl(&sid)?;
     let first = create_instance(&name, true, &sddl)?;
     Some(Listener {
         first,
@@ -248,6 +224,15 @@ fn serve_for<R: Into<Reply>>(
                 if let Err(err) = connected
                     && err.code() != ERROR_PIPE_CONNECTED.to_hresult()
                 {
+                    // A client opened and closed the pending instance before ConnectNamedPipe.
+                    // Retrying that same instance keeps returning ERROR_NO_DATA forever.
+                    // Replace it before dropping it to keep the single-resident name reserved.
+                    if err.code() == ERROR_NO_DATA.to_hresult()
+                        && let Some(next) = create_instance(&name, false, &sddl)
+                    {
+                        current = next;
+                        continue;
+                    }
                     log::warn!("resident pipe connect failed: {err}");
                     std::thread::sleep(Duration::from_millis(50));
                     continue;
@@ -278,64 +263,6 @@ fn serve_for<R: Into<Reply>>(
     }
 }
 
-fn installed_client(pipe: &Pipe) -> bool {
-    let mut pid = 0;
-    let (mut client, mut server) = (0, 0);
-    // SAFETY: connected server end, valid out parameter.
-    if unsafe { GetNamedPipeClientProcessId(*pipe.0, &raw mut pid) }.is_err() {
-        return false;
-    }
-    // SAFETY: the server is this process.
-    let own = unsafe { GetCurrentProcessId() };
-    // SAFETY: the session IDs below are valid out parameters.
-    if unsafe { ProcessIdToSessionId(pid, &raw mut client) }.is_err()
-        // SAFETY: as above for this process.
-        || unsafe { ProcessIdToSessionId(own, &raw mut server) }.is_err()
-        || client != server
-    {
-        return false;
-    }
-    process_exe(pid)
-        .zip(std::env::current_exe().ok())
-        .is_some_and(|(a, b)| same_file(&a, &b))
-}
-
-/// File manager navigation only. No device namespace, alternate streams, URLs,
-/// parent traversal or output files supplied by a lower-integrity process.
-fn local_path(path: &Path) -> bool {
-    use std::path::{Component, Prefix};
-    let mut parts = path.components();
-    matches!(parts.next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)))
-        && matches!(parts.next(), Some(Component::RootDir))
-        && parts.all(
-            |part| matches!(part, Component::Normal(s) if !s.as_encoded_bytes().contains(&b':')),
-        )
-}
-
-fn allowed_navigation(req: &Request) -> bool {
-    match req {
-        Request::Open(open) => {
-            open.bench.is_none()
-                && open.bench_out.is_none()
-                && open.path.as_deref().is_none_or(local_path)
-        }
-        Request::Select { folder, items } => {
-            local_path(folder)
-                && !items.is_empty()
-                && items.iter().all(|path| {
-                    local_path(path)
-                        && path.parent().is_some_and(|p| {
-                            p.as_os_str().eq_ignore_ascii_case(folder.as_os_str()) || p == folder
-                        })
-                })
-        }
-        Request::Search(text) => !text.is_empty() && text.len() <= 4096,
-        // Setup uses the application's normal, wait-for-file-operations exit path.
-        Request::Quit => true,
-        Request::Api(_) | Request::Properties(_) => false,
-    }
-}
-
 fn handle_connection<R: Into<Reply>>(pipe: &Pipe, allowed: &str, handler: &impl Fn(Request) -> R) {
     let mut buf = vec![0u8; MAX_MESSAGE_BYTES];
     let mut read = 0u32;
@@ -360,20 +287,7 @@ fn handle_connection<R: Into<Reply>>(pipe: &Pipe, allowed: &str, handler: &impl 
         log::warn!("resident pipe read failed: {err}");
         Reply::Status(false)
     } else if let Some(req) = decode(&buf[..read as usize]) {
-        if crate::platform::sys::installed_admin()
-            && (!installed_client(pipe) || !allowed_navigation(&req))
-        {
-            if matches!(req, Request::Api(_)) {
-                Reply::Data(crate::api::error_reply(&crate::api::ApiError::new(
-                    crate::api::ErrorCode::Unavailable,
-                    "Integration API disabled for administrator sessions",
-                )))
-            } else {
-                Reply::Status(false)
-            }
-        } else {
-            handler(req).into()
-        }
+        handler(req).into()
     } else {
         log::warn!("resident pipe got an unparsable message ({read} bytes)");
         Reply::Status(false)
@@ -688,47 +602,15 @@ mod tests {
     use crate::instance::OpenRequest;
 
     #[test]
-    fn administrator_pipe_requires_a_valid_descriptor() {
+    fn ordinary_pipe_requires_a_valid_account_descriptor() {
         use windows::Win32::Security::IsValidSecurityDescriptor;
         let user = current_user_sid().unwrap();
-        for installed in [false, true] {
-            assert!(admin_sddl("invalid", installed).is_none());
-            let policy = admin_sddl(&user, installed).expect("admin pipe policy");
-            let descriptor = SecurityDescriptor::from_sddl(&policy).unwrap();
-            // SAFETY: the descriptor owns the allocation for the whole call.
-            assert!(unsafe { IsValidSecurityDescriptor(descriptor.0) }.as_bool());
-        }
-    }
-
-    #[test]
-    fn administrator_session_accepts_navigation_only() {
-        let mut request = open_req(0);
-        assert!(allowed_navigation(&request));
-        let Request::Open(ref mut open) = request else {
-            unreachable!()
-        };
-        open.bench_out = Some(PathBuf::from(r"C:\output.txt"));
-        assert!(!allowed_navigation(&request));
-        assert!(!allowed_navigation(&Request::Api("run".into())));
-        assert!(!allowed_navigation(&Request::Properties(vec![])));
-        let select = |name| Request::Select {
-            folder: PathBuf::from(r"C:\Apps"),
-            items: vec![PathBuf::from(name)],
-        };
-        assert!(allowed_navigation(&select(r"C:\Apps\arke.exe")));
-        assert!(!allowed_navigation(&select(r"C:\other\arke.exe")));
-        for path in [
-            r"\\.\pipe\sample",
-            r"\\?\C:\temp",
-            r"\\host\share",
-            r"C:relative",
-            r"C:\a\..\b",
-            r"C:\a:stream",
-            "shell:startup",
-            "https://example.org",
-        ] {
-            assert!(!local_path(Path::new(path)), "{path}");
-        }
+        assert!(pipe_sddl("invalid").is_none());
+        let policy = pipe_sddl(&user).expect("per-user pipe policy");
+        let descriptor = SecurityDescriptor::from_sddl(&policy).unwrap();
+        // SAFETY: the descriptor owns the allocation for the whole call.
+        assert!(unsafe { IsValidSecurityDescriptor(descriptor.0) }.as_bool());
+        assert!(!client_allowed(&user, "S-1-5-18"));
     }
 
     /// Each test uses its own pipe name so it never touches a running Arke.
@@ -747,6 +629,34 @@ mod tests {
             new_window: false,
             from_handler: false,
         })
+    }
+
+    #[test]
+    fn early_disconnect_does_not_block_following_open_and_quit() {
+        let name = test_pipe("early-disconnect");
+        let listener = listen_at(name.clone()).unwrap();
+        // A launcher can disappear between CreateNamedPipe and ConnectNamedPipe.
+        drop(connect(&name).unwrap());
+        let (tx, rx) = flume::unbounded();
+        serve(listener, move |req| tx.send(req).is_ok());
+        assert_eq!(
+            send_to(name.clone(), &open_req(1), Duration::from_secs(3)),
+            SendOutcome::Delivered
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            open_req(1)
+        );
+        let me = std::env::current_exe().unwrap();
+        // The fake resident records the request without terminating this test process.
+        assert_eq!(
+            quit_at(&name, &me, Duration::from_millis(100)),
+            Quit::StillRunning
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Request::Quit
+        );
     }
 
     #[test]

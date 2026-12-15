@@ -100,3 +100,26 @@ pub(crate) use super::windows::folder_handler::{
     describe as describe_registration, follow_registration, restore_cli,
     shell_allowed as registration_allowed,
 };
+
+/// A project test may serve the existing user entry points, never register or repair them.
+pub(crate) fn portable_test() -> bool {
+    #[cfg(windows)]
+    return super::windows::folder_handler::test_session().is_some();
+    #[cfg(not(windows))]
+    false
+}
+
+pub(crate) fn start_resident_server() {
+    if registration_allowed() {
+        let _ = serve();
+    }
+    #[cfg(windows)]
+    if let Some(id) = super::windows::folder_handler::test_session() {
+        let ready = serve();
+        super::spawn_thread("portable-test-ready", move || {
+            if ready.recv().unwrap_or(false) {
+                super::windows::folder_handler::notify_test_ready(&id);
+            }
+        });
+    }
+}

@@ -4,7 +4,6 @@
 
 pub(crate) mod admin_session;
 pub(crate) mod desktop;
-pub(crate) mod dialog_picker;
 pub(crate) mod folder_com;
 pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;
@@ -165,11 +164,6 @@ fn appdata() -> Result<PathBuf, ShellError> {
 /// Creates or removes the Startup folder shortcut. It points at this exe with `--background`
 /// (stay resident without a window). Just a file in the profile, no registry. Background thread.
 fn set_autostart(on: bool) -> Result<(), ShellError> {
-    if super::sys::installed_admin() {
-        // Never race two residents at sign-in. Only this account's trigger changes.
-        admin_session::set_logon(on)?;
-        return Ok(());
-    }
     set_shortcut(&autostart_shortcut(&appdata()?), on, "--background")
 }
 

@@ -3,7 +3,7 @@
 启动器、对话框助手和脚本可以读取普通 Arke 窗口的状态、打开目录或执行允许的命令。两种调用方式共用一套 JSON 数据格式。
 
 > [!IMPORTANT]
-> **个人版的[管理员会话](admin-preview.md)关闭了本页的自动化接口。** 管理员窗口不注册 `WM_COPYDATA` 请求处理器。转交给管理员会话的 `--api` 请求会收到 `unavailable`。系统的本地文件夹打开请求、`Win+E` 和“打开文件所在的位置”另走文件导航流程。需要本页接口时，请使用普通模式。
+> 1.1.0 使用[普通权限常驻](admin-preview.md)。如果手动以管理员身份启动，且无法转交普通会话，独立的管理员窗口不会注册 `WM_COPYDATA` 请求处理器。任务管理器的“打开文件所在的位置”使用单独的系统登记。
 
 ## 兼容约定
 
@@ -175,7 +175,7 @@ echo {"v":1,"cmd":"state"} | arke.exe --api -
 | `unsupported_version` | `v` 不等于 1 |
 | `not_allowed` | `run` 尝试执行会修改文件的命令 |
 | `not_found` | `open` 指向不存在的路径 |
-| `unavailable` | 实例未响应、管理员会话禁用接口、索引不可用、搜索超时或通过窗口消息请求搜索 |
+| `unavailable` | 实例未响应、索引不可用、搜索超时或通过窗口消息请求搜索 |
 
 ## 不能通过接口执行的命令
 
@@ -257,4 +257,4 @@ $request = @{ v = 1; cmd = 'open'; path = 'D:\Work'; new_tab = $true } | Convert
 arke.exe --api $request
 ```
 
-[返回首页](../README.md) · [普通模式和管理员模式](admin-preview.md) · [更多开发说明](../CONTRIBUTING.md)
+[返回首页](../README.md) · [运行权限与升级迁移](admin-preview.md) · [更多开发说明](../CONTRIBUTING.md)

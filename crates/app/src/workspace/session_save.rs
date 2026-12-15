@@ -220,9 +220,6 @@ impl Workspace {
     /// Writes window position and size to settings 400 ms after it stops changing, so a drag does
     /// not notify every view on each frame.
     pub(super) fn remember_bounds(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.window_handle().downcast::<Self>().is_none() {
-            return;
-        }
         let place = window_place(window);
         let id = window.window_handle().window_id();
         self.session.bounds_task = Some(cx.spawn(async move |_, cx| {

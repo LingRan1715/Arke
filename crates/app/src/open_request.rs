@@ -354,7 +354,7 @@ fn open_target_timed(
 }
 
 /// [`open_target_timed`], giving the window `target` now shows in (its active tab).
-fn open_target_in(
+pub(crate) fn open_target_in(
     cx: &mut App,
     services: &Services,
     target: Target,

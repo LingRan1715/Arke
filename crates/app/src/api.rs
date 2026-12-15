@@ -1315,6 +1315,10 @@ mod tests {
         assert_eq!(code(r#"{"v":0}"#), "unsupported_version");
         assert_eq!(code(r#"{"v":1,"cmd":"explode"}"#), "unknown_command");
         assert_eq!(
+            code(r#"{"v":1,"cmd":"pick","kind":"open"}"#),
+            "unknown_command"
+        );
+        assert_eq!(
             code(r#"{"v":1,"cmd":"run","id":"no_such_thing"}"#),
             "unknown_command"
         );

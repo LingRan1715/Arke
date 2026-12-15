@@ -247,6 +247,16 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> ContextMenu {
         let targets = self.menu_targets();
+        self.target_menu(position, targets, extended, cx)
+    }
+
+    pub(super) fn target_menu(
+        &mut self,
+        position: Point<Pixels>,
+        targets: Vec<(PathBuf, bool)>,
+        extended: bool,
+        cx: &mut Context<Self>,
+    ) -> ContextMenu {
         let pinned = {
             let store = SettingsStore::global(cx);
             let settings = &store.read(cx).settings;
@@ -333,6 +343,10 @@ impl Explorer {
         if row.is_some_and(|row| row.toggles_folded()) && self.pane.pair_toggles {
             add_rows(&mut entries, self.dual_toggle_items());
         }
+        #[cfg(windows)]
+        if self.desktop_root.is_some() {
+            super::desktop::adapt_items(&mut entries, &targets);
+        }
         let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), targets);
         // Shift held, as File Explorer: the Windows menu includes commands registered to show
         // only then (#272).
@@ -377,6 +391,8 @@ impl Explorer {
                 self.request_menu_parts(&mut menu, request, cx);
             }
             // Not asked for after all (nothing to ask about): no rows held.
+            #[cfg(windows)]
+            menu.reserve_shortcut_space(cx);
             menu.refresh_inline();
         }
         menu
@@ -813,7 +829,7 @@ impl Explorer {
             entries.push(MenuEntry::Separator);
             let zip = menu_name(&format!(
                 "{}.zip",
-                zip_stem_for_targets(self.current_path(), targets)
+                zip_stem_for_targets(self.current_path().or_else(|| path.parent()), targets)
             ));
             entries.push(item(
                 lab_with("compress", t!("menu.compress", name = zip), &zip),
@@ -910,7 +926,7 @@ impl Explorer {
         ));
         entries.push(item(
             lab("copy_path", t!("menu.copy_path")),
-            None,
+            cfg!(windows).then_some("Ctrl+Shift+C"),
             C::CopyPath,
         ));
         // The tree names nested rows by their path below the folder shown.

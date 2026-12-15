@@ -84,6 +84,40 @@ use crate::types::WindowRef;
 /// `GetDriveTypeW`: a fixed disk.
 const DRIVE_FIXED: u32 = 3;
 
+/// The shell's desktop, shared by the click handler and the menu host.
+/// Call on a COM apartment and keep the view on the calling thread.
+pub fn desktop_view() -> windows::core::Result<windows::Win32::UI::Shell::IShellView> {
+    use windows::Win32::{
+        System::{
+            Com::{CLSCTX_ALL, CoCreateInstance, IServiceProvider},
+            Variant::VARIANT,
+        },
+        UI::Shell::{
+            IShellBrowser, IShellWindows, SID_STopLevelBrowser, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+            ShellWindows,
+        },
+    };
+    use windows::core::Interface;
+    // SAFETY: all interfaces live and are used only on the calling COM thread.
+    let windows: IShellWindows = unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }?;
+    let mut hwnd = 0;
+    // SAFETY: the two VARIANTs and the window output live through FindWindowSW.
+    let dispatch = unsafe {
+        windows.FindWindowSW(
+            &VARIANT::from(0i32),
+            &VARIANT::default(),
+            SWC_DESKTOP,
+            &raw mut hwnd,
+            SWFO_NEEDDISPATCH,
+        )
+    }?;
+    let provider: IServiceProvider = dispatch.cast()?;
+    // SAFETY: standard shell top-level browser service.
+    let browser: IShellBrowser = unsafe { provider.QueryService(&SID_STopLevelBrowser) }?;
+    // SAFETY: a checked COM result owned by this thread.
+    unsafe { browser.QueryActiveShellView() }
+}
+
 /// Lowers this thread's I/O, CPU and memory priority so index builds don't compete for the disk.
 pub fn lower_io_priority() {
     use windows::Win32::System::Threading::{

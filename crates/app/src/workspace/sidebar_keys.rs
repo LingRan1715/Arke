@@ -441,12 +441,6 @@ impl Workspace {
             return true;
         }
         let at = ring.iter().position(|s| *s == now).unwrap_or(0);
-        #[cfg(windows)]
-        if ((forward && at + 1 == ring.len()) || (!forward && at == 0))
-            && crate::dialog_picker::focus_buttons(forward, window, cx)
-        {
-            return true;
-        }
         let next = if forward {
             ring[(at + 1) % ring.len()]
         } else {
@@ -458,26 +452,6 @@ impl Workspace {
         }
         self.focus_stop(next, forward, window, cx);
         true
-    }
-
-    #[cfg(windows)]
-    pub(crate) fn focus_from_picker(
-        &mut self,
-        forward: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let ring = self.stops(cx);
-        self.focus_stop(
-            if forward {
-                ring[0]
-            } else {
-                ring[ring.len() - 1]
-            },
-            forward,
-            window,
-            cx,
-        );
     }
 
     fn focus_stop(
