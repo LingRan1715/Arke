@@ -69,7 +69,10 @@ body:
     id: log
     attributes:
       label: 相关日志 / Log
-      description: 只粘贴问题发生前后的必要片段。Windows 日志在 `%LOCALAPPDATA%\Arke\arke.log`，Linux 日志在 `~/.local/state/arke/arke.log`。请先检查并删除敏感内容。
+      description: |
+        请先删除私人路径和敏感信息，再按 Ctrl+V 粘贴相关片段。如果内容过长，可将脱敏后的报告文件拖入此框。
+        Paste relevant details with Ctrl+V or drag a sanitized report file here.
+        Windows 日志在 `%LOCALAPPDATA%\Arke\arke.log`，Linux 日志在 `~/.local/state/arke/arke.log`。
       render: text
   - type: checkboxes
     id: searched

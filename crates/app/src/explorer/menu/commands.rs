@@ -15,6 +15,7 @@ use crate::explorer::ops::{
 use crate::explorer::preview::PreviewPane;
 use crate::explorer::{AppEvent, Explorer, ExplorerEvent, Refresh, ViewDetails, spawn_thread};
 use crate::settings::SettingsStore;
+use crate::shell::SHARE_VERB;
 
 /// Only command data survives the popup. In particular a desktop command
 /// must not keep its owner, subscriptions or keyboard focus alive.
@@ -65,6 +66,31 @@ impl Explorer {
             return;
         };
         self.give_back_keys(&menu, window, cx);
+        // The menu of a place outside the list: the window runs Arke's rows, as they aren't about
+        // what is selected here, and Windows' run as below.
+        if menu.by_window && keep.is_none() {
+            Self::run_side_row(command, cx);
+            cx.notify();
+            return;
+        }
+        if keep.is_some()
+            && menu
+                .verb_of(command)
+                .is_some_and(|verb| verb.eq_ignore_ascii_case(SHARE_VERB))
+        {
+            for session in keep.into_iter().chain(others) {
+                self.services.shell.release_shell_menu(session);
+            }
+            #[cfg(windows)]
+            if self.desktop_root.is_some() {
+                self.share_desktop(menu.targets, cx);
+                menu.group.refresh(cx);
+                window.remove_window();
+                return;
+            }
+            self.share_files(&menu.targets, cx);
+            return;
+        }
         let selected = Invocation {
             command,
             targets: menu.targets,
@@ -143,7 +169,9 @@ impl Explorer {
             }
             C::Open => self.open_targets(&targets, cx),
             C::OpenInNewTab => {
-                if let Some((path, true)) = targets.first().cloned() {
+                if !Self::open_folders_in_tabs(&targets, cx)
+                    && let Some((path, true)) = targets.first().cloned()
+                {
                     cx.emit(ExplorerEvent::OpenInNewTab {
                         path,
                         activate: true,
@@ -246,7 +274,12 @@ impl Explorer {
             C::MoveToNewFolder => self.move_into_new_folder(cx),
             C::CopyToPeer | C::MoveToPeer => self.transfer_to_peer(command == C::MoveToPeer, cx),
             C::OpenInNewWindow => {
-                if let Some((path, true)) = targets.first().cloned() {
+                // Several folders: as many windows as "Open in new tab" opens tabs.
+                for (path, _) in targets
+                    .into_iter()
+                    .filter(|(_, is_dir)| *is_dir)
+                    .take(crate::explorer::search_select::MAX_LOCATION_TABS)
+                {
                     crate::instance::open_new_window(Some(path));
                 }
             }
@@ -387,8 +420,8 @@ impl Explorer {
                     });
                 }
             }
+            C::Side(_) => Self::run_side_row(command, cx),
             // Disabled rows like "Loading..."; never executed.
-            C::Side(ix) => Self::run_side_row(ix, cx),
             C::DropCancel | C::MoreOptions | C::PinPending(_) => {}
             C::Shell(id) => {
                 if let Some(session) = menu.shell_session {
@@ -398,39 +431,7 @@ impl Explorer {
             C::ShellPart { session, id } => {
                 self.invoke_shell_menu(session, id, others, menu.position, window);
             }
-            C::TogglePin => {
-                // A single file: a favorite of its own, in the list (#348).
-                if let [(file, false)] = targets.as_slice() {
-                    let file = file.clone();
-                    let mut went = None;
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(|st| went = st.toggle_pin_file(&file), cx);
-                    });
-                    if went.is_some() {
-                        crate::workspace::flash_pin(file);
-                    }
-                    cx.notify();
-                    return;
-                }
-                let path = match targets.first() {
-                    Some((path, true)) => Some(path.clone()),
-                    Some(_) => None,
-                    None => self.current_path().map(PathBuf::from),
-                };
-                if let Some(path) = path {
-                    let places = Arc::clone(&self.places);
-                    let mut went = None;
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(|st| went = st.toggle_pin(&path, &places), cx);
-                    });
-                    if went == Some(crate::settings::PinPlace::List) {
-                        self.notice.text = Some(t!("sidebar.pinned_to_list").into_owned());
-                        crate::workspace::flash_pin(path);
-                    } else if went == Some(crate::settings::PinPlace::AsList) {
-                        crate::workspace::flash_pin(path);
-                    }
-                }
-            }
+            C::TogglePin => self.toggle_favorite(&targets, cx),
         }
         cx.notify();
     }
@@ -553,13 +554,18 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         crate::explorer::spawn_thread("create-shortcuts", move || {
-            if let Err(err) = shell.create_shortcuts(&sources, &dest) {
-                let _ = tx.send(crate::explorer::AppEvent::Notice(Err(t!(
-                    "dnd.shortcut_failed",
-                    error = err
-                )
-                .into_owned())));
-            }
+            let event = match shell.create_shortcuts(&sources, &dest) {
+                Ok(items) if items.is_empty() => return,
+                Ok(items) => {
+                    let verb = "menu.new_shortcut";
+                    AppEvent::Made { verb, items }
+                }
+                Err(err) => {
+                    let why = t!("dnd.shortcut_failed", error = err);
+                    AppEvent::Notice(Err(why.into_owned()))
+                }
+            };
+            let _ = tx.send(event);
         });
         cx.notify();
     }

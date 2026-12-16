@@ -7,7 +7,7 @@
 <p align="center">
   原作者 <a href="https://github.com/Koimsurai">Koimsurai</a> ·
   <a href="https://github.com/Koimsurai/Arke">原项目 Arke</a> ·
-  个人版 1.1.0 已合入 <a href="https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f">v0.13.0-rc.3</a>
+  个人版 1.1.1 已合入 <a href="https://github.com/Koimsurai/Arke/tree/4cad40ee2b63a7b6bec084c3e57eff5e8dc6f7a3">v0.13.2</a>
 </p>
 
 <p align="center">
@@ -18,25 +18,24 @@
 
 我把 Arke 的右键菜单带到了 Windows 桌面。这个版本按我的日常使用习惯调整，由 [LingRan1715](https://github.com/LingRan1715) 独立维护和发布。
 
-## 最近一次更新 · 1.1.0（2026-12-16）
+## 最近一次更新 · 1.1.1（2026-12-16）
 
-**桌面和 Arke 窗口现在共用同一套文件右键菜单。** 在 **设置 → 集成** 开启 **在桌面使用 Arke 右键菜单** 后，两处使用相同的排序、隐藏项和固定项。
+**右键菜单现在可以逐层展开第三方命令。** 在桌面或 Arke 窗口右键文件，打开“更多选项”，即可查看已安装扩展提供的子菜单。
 
-- **文件与快捷方式**　右键压缩包可以直接解压。Windows 提供相应命令时，两处都能看到“以管理员身份运行”和“共享”。菜单为加载中的扩展预留空间，避免分几次变高。
-- **桌面右键拖动**　从空白处拖动可以框选图标。拖动文件后可以选择移动、复制或创建快捷方式，按 `Esc` 取消。按住 `Shift` 再右键可打开 Windows 菜单。
-- **安装与权限**　安装程序统一为所有用户安装。Arke 日常以普通权限运行，写入受保护目录等操作单独请求授权。旧版管理员常驻改为普通登录启动，保留原来的自启偏好。
-- **文件选择窗口**　移除 1.0.3 的实验性接管功能。其他应用的打开文件、选择文件夹和另存为窗口由原应用或 Windows 处理。
-- **便携测试**　用[项目启动脚本](docs/installation.md#项目便携测试)开启新测试会话时，自动备份并单向同步安装版的菜单、外观、文件显示、快捷键和收藏等偏好。
+- **批量打开文件夹**　在文件列表中选中多个文件夹，按 `Ctrl+Enter` 分别在新标签页打开，一次最多 8 个。右键菜单还可以分别打开新窗口。
+- **菜单和共享**　侧边栏、主页和地址栏的文件夹菜单也会应用固定、排序和隐藏设置。从桌面共享文件时，Arke 会用主窗口显示 Windows 共享面板。
+- **文件传输**　修复跨盘拖出压缩包内容时文件可能不完整的问题。“发送到”会复制文件并保留原件。
+- **更新恢复**　更新失败时优先恢复旧版。如果新旧程序都不可用，文件夹将交回 Windows 打开。
 
 **升级前请确认安装位置。** 安装在默认系统目录的用户可原地升级。旧版若仅为当前用户安装，请先阅读[迁移说明](docs/admin-preview.md)，备份设置和连接信息后再卸载旧版。
 
-[1.1.0 发布页](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) · [桌面菜单用法](docs/desktop-menu.md#快捷方式菜单) · [完整更新日志](CHANGELOG.zh-CN.md#110-2026-12-16)
+[1.1.1 发布页](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) · [桌面菜单用法](docs/desktop-menu.md#快捷方式菜单) · [完整更新日志](CHANGELOG.zh-CN.md#111-2026-12-16)
 
 ## 相比原版，改了什么？
 
 原版已经支持多标签、双栏、预览、搜索、文件夹接管和 `Win+E`。个人版保留这些功能，并提供以下 Windows 集成选项。
 
-| 原版 v0.13.0-rc.3 | 个人版 1.1.0 |
+| 原版 v0.13.2 | 个人版 1.1.1 |
 | --- | --- |
 | **桌面右键** 由 Windows 处理 | 可以让 Arke 接管桌面空白处和图标的右键，任务栏保持原样 |
 | **更多选项** 在桌面沿用系统菜单 | 像 Arke 文件夹窗口一样，在旁边展开子菜单，按所选项目加载扩展命令 |
@@ -44,7 +43,7 @@
 | **登录启动** 支持普通权限自启 | 按账户保留自启偏好，升级时核对并清理旧版高权限任务 |
 | **安装与更新** 跟随原作者的版本和发布渠道 | 所有用户安装，只接收本分支的签名正式版更新 |
 
-[查看原版基线到个人版 1.1.0 的代码差异](https://github.com/LingRan1715/Arke/compare/b7254b96c246b9927871c9611f3a24505cf2d61f...v1.1.0) · [查看修改声明](NOTICE)
+[查看原版基线到个人版 1.1.1 的代码差异](https://github.com/LingRan1715/Arke/compare/4cad40ee2b63a7b6bec084c3e57eff5e8dc6f7a3...v1.1.1) · [查看修改声明](NOTICE)
 
 ## 第一次使用
 
@@ -65,7 +64,7 @@
 | 需要什么 | 去哪里找 |
 | --- | --- |
 | 最新个人版 | [最新正式发布](https://github.com/LingRan1715/Arke/releases/latest) · [全部历史版本](https://github.com/LingRan1715/Arke/releases) |
-| 1.1.0 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.1.0/arke-1.1.0-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.1.0/arke-1.1.0.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.1.0/arke-1.1.0-source.zip) |
+| 1.1.1 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.1.1/arke-1.1.1-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.1.1/arke-1.1.1.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.1.1/arke-1.1.1-source.zip) |
 | 原作者发布的版本 | [Koimsurai 的原版发布页](https://github.com/Koimsurai/Arke/releases) |
 
 个人版从 `1.0.0` 开始独立编号，版本号不能和原版直接比较。从 `1.0.2` 起只接收 `LingRan1715/Arke` 发布的签名正式版更新。原版和个人版共用部分用户数据及搜索服务，切换前请备份设置，避免同时接管系统。

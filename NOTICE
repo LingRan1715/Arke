@@ -38,3 +38,8 @@ On 2026-12-16 LingRan1715 released version 1.1.0 with shared desktop and
 window menus, right-button dragging and portable test preferences. The
 installer now targets all users, Arke requests elevation per operation,
 and external applications handle their own file dialogs again.
+
+On 2026-12-16 LingRan1715 integrated Koimsurai/Arke v0.13.2 (4cad40ee)
+for version 1.1.1. The desktop menu now supports nested extension commands,
+sharing through an Arke window and opening multiple folders in tabs.
+The all-users installer includes recovery for interrupted upgrades.

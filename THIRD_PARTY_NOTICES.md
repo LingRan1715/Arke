@@ -21,8 +21,9 @@ gpui-pre) and at <https://www.apache.org/licenses/LICENSE-2.0>
 - License: Mozilla Public License 2.0
 - Source: <https://github.com/helix-editor/nucleo>
 
-Used unmodified from crates.io for fuzzy matching. MPL-2.0 is a file-level copyleft and is
-compatible with Arke's AGPL-3.0 license. Source is available at the link above or on crates.io.
+Arke uses nucleo from crates.io and a modified [nucleo-matcher 0.3.1](third_party/nucleo-matcher/)
+for fuzzy matching. The [local patch](third_party/README.md#nucleo-matcher-031) fixes matches
+at the end of non-ASCII names. The modified files remain available under MPL-2.0.
 
 ## Unicode CLDR pinyin readings (data)
 

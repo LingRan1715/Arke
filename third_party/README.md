@@ -186,11 +186,17 @@
 - 原实现只能读单一 UTF-8 或 JIS X 0208 片段。Xlib 在不同地区会把中文写成扩展片段或 GB 2312，拉丁字母也可能直接用单字节。旧版 zed-xim 遇到解析错误会终止程序，因此本地补丁加入了基于 Xlib 实际输出的回归样例。
 - 上游基线追踪的改进包括 xim-ctext 0.5 对 ISO 2022 字符集的处理、[扩展片段支持](https://github.com/Riey/xim-rs/pull/64)和[输入法错误传递](https://github.com/zed-industries/xim-rs/pull/4)。升级时核实 zed-xim 是否已同时包含这两方面的修复。该包也需与 crates.io 同版本原包手动比较。
 
+## nucleo-matcher 0.3.1
+
+本地保留 [nucleo-matcher 源码](nucleo-matcher/) 和 [MPL-2.0 许可](nucleo-matcher/LICENSE)。修正了 `src/exact.rs` 的 `substring_match_non_ascii` 漏掉最后一个匹配位置的问题。例如，现在能用 `.png` 找到 `4_🌷_x.png`。待上游发布包含此修复的版本后可移除此副本。见上游问题 1648。
+
 ## gpui-pre 0.3.14
 
 [GPUI 核心副本](gpui-pre/)来自 Zed，采用 Apache-2.0。以下为本地保留的差异。
 
 ### 文本方向、换行和字体
+
+- **截断文件名**　`src/text_system/line_wrapper.rs` 的 `trim_before_affix` 会保留仅剩的标点，避免以连字符开头的名称被截成单独的省略号。见上游问题 1345。
 
 - **按字节位置拆分**　`src/text_system/line_layout.rs` 的 `LineLayout::split_at` 与 `line.rs` 的测试配合 Windows 的从右向左字形排列。视觉顺序中的字节索引可能递减，逐个检查字形索引可以避免拆分时溢出。源自 [Zed 67281](https://github.com/zed-industries/zed/pull/67281)。见问题 277。
 - **双向文字换行**　`LineLayout::is_visually_reordered`、`wrap_reordered` 和 `LineLayoutCache::layout_wrapped_line` 参考 [Zed 67197](https://github.com/zed-industries/zed/pull/67197)。按视觉顺序从左边量换行点，可能让阿拉伯语等文件名的结尾跑到第一行。修改后按阅读顺序与字形前进量选择断点，单行内保留原视觉次序，再首尾连接交给 `paint_line`，无需重新塑造字形。从左向右文字继续原流程。

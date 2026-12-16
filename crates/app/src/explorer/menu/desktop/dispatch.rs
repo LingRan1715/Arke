@@ -16,6 +16,35 @@ use std::{
 };
 
 impl Explorer {
+    // The transient menu owner is gone when Windows requests the files.
+    pub(in crate::explorer::menu) fn share_desktop(
+        &self,
+        targets: Vec<(std::path::PathBuf, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        let services = self.services.clone();
+        App::defer(cx, move |cx| {
+            let host = app_windows::last_window(cx).or_else(|| {
+                let folder = targets.first()?.0.parent()?.to_owned();
+                open_request::open_target_in(cx, &services, Target::Folder(folder), &[], None, None)
+            });
+            let Some(host) = host else {
+                failed();
+                return;
+            };
+            if host
+                .update(cx, |ws, window, cx| {
+                    app_windows::bring_to_front(window, None);
+                    ws.active_view()
+                        .update(cx, |tab, cx| tab.share_files(&targets, cx));
+                })
+                .is_err()
+            {
+                failed();
+            }
+        });
+    }
+
     pub(in crate::explorer::menu) fn dispatch_desktop(
         &mut self,
         mut action: Invocation,
@@ -25,8 +54,12 @@ impl Explorer {
         match action.command {
             C::ChooseApp => action.command = C::Desktop(A::ChooseApp),
             C::OpenInNewTab => {
-                if let [(dir, true)] = action.targets.as_slice() {
-                    let dir = dir.clone();
+                for (dir, _) in action
+                    .targets
+                    .into_iter()
+                    .filter(|(_, is_dir)| *is_dir)
+                    .take(crate::explorer::search_select::MAX_LOCATION_TABS)
+                {
                     let services = self.services.clone();
                     App::defer(cx, move |cx| {
                         if let Some(host) = app_windows::last_window(cx)

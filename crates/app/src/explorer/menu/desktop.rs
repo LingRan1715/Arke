@@ -375,8 +375,9 @@ impl Explorer {
             self.target_menu(position, sel.targets, false, cx)
         } else {
             let entries = special_entries(&sel, self.services.shell.clipboard_has_files());
-            let menu = ContextMenu::new(position, entries, cx.focus_handle(), sel.targets);
-            self.with_more_options(menu, cx)
+            let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), sel.targets);
+            self.add_windows_menu(&mut menu, cx);
+            menu
         };
         window.focus(&menu.focus, cx);
         self.show_menu(menu, window, cx);

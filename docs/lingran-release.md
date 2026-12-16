@@ -4,9 +4,11 @@
 
 1.0.3 沿用 1.0.2 的上游基线，曾提供[实验性文件选择窗口](https://github.com/LingRan1715/Arke/blob/v1.0.3/docs/system-changes.md#使用-arke-选择文件)。1.1.0 继续使用同一上游基线，已移除该功能。
 
+1.1.1 已合入上游 [v0.13.2](https://github.com/Koimsurai/Arke/tree/4cad40ee2b63a7b6bec084c3e57eff5e8dc6f7a3)，保留个人版的桌面菜单、安装路径和独立签名更新渠道。
+
 ## 安装或升级
 
-1.1.0 固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。
+从 1.1.0 起固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。
 
 1. 打开[增强版发布页](https://github.com/LingRan1715/Arke/releases)，下载对应版本的 `arke-版本号-setup.exe`。目前仅提供 Windows x64 版本。
 2. 完成文件操作并备份 `%APPDATA%\Arke`。已安装到 `%ProgramFiles%\Arke-Integrated` 的个人版可原地升级。早期仅当前用户安装请先按迁移说明处理。原版和增强版共用部分用户数据和搜索服务，请避免同时接管系统。

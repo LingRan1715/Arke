@@ -1,4 +1,4 @@
-﻿; Arke's installer (Inno Setup 6.7.4 or later; 6.6 brought dark mode).
+; Arke's installer (Inno Setup 6.7.4 or later; 6.6 brought dark mode).
 ;
 ;   iscc /DAppVersion=0.4.0 /DArch=x64 /DSourceExe=..\dist\arke-0.4.0.exe /O..\dist installer\arke.iss
 ;
@@ -12,6 +12,18 @@
 ; Uninstalling runs `arke.exe --uninstall --quiet` first, which undoes what Arke changed itself
 ; (the search service, "Open folders in Arke", saved passwords, its data folders). Settings are
 ; kept or removed as asked; /KEEPSETTINGS or /REMOVESETTINGS answer for the in-app "Remove Arke".
+;
+; The program file goes in as arke.exe.new, is started once to see that it runs, and takes the name
+; arke.exe by two renames, the old one becoming arke.exe.kept (`PutNewIn`). Left to Inno Setup, the
+; old file is deleted before the new one takes its name, and rolling back doesn't bring it back, so
+; a rename that failed left no Arke at all (#1723); and whatever runs from arke.exe had to be ended
+; first, with the windows of the programs in Arke's menu helper (#1739). A running program can be
+; renamed, and goes on with the file it started from.
+; When an update fails, the old version is there or goes back, and is started again. If no arke.exe
+; can be had at all, folders are handed back to File Explorer. Setup's log is kept as
+; setup-failed.log beside Arke's own log, and the download's signature is renamed to .failed: no
+; Arke runs a download without its signature, and one that knows the mark doesn't put that version
+; in by itself again (crates/app/src/update.rs, `failed_setups`).
 
 ; 6.7.0 to 6.7.3 pass RedirectionGuard on to the programs [Run] starts (see above).
 #if Ver < EncodeVer(6,7,4)
@@ -80,6 +92,8 @@ SolidCompression=yes
 ; Ask the app to finish its work. Never force-close a file operation.
 CloseApplications=no
 RestartApplications=no
+; A log in the temp folder every time: an update runs unseen, and its log says why it failed.
+SetupLogging=yes
 
 ; Traditional and Simplified Chinese when this Inno Setup has them (they ship as unofficial
 ; translations in some versions).
@@ -98,6 +112,17 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 [Messages]
 ; The tasks page starts the install (no Ready page), and its button says so.
 en.SelectTasksLabel2=Select the additional tasks you would like Setup to perform while installing [name], then click Install.
+#if Arch == "arm64"
+; What Setup says on a PC `ArchitecturesAllowed` leaves out (a Windows too old has a message of its
+; own). Its usual text blames the version of Windows (#1507).
+en.WindowsVersionNotSupported=This is the ARM64 version of Arke, for Windows PCs with an ARM processor. This PC needs the other one: arke-setup.exe, on the same download page.
+#if ZhTw
+zhtw.WindowsVersionNotSupported=這是 Arke 的 ARM64 版，給使用 ARM 處理器的 Windows 電腦。這台電腦要用另一個安裝檔：同一個下載頁的 arke-setup.exe。
+#endif
+#if ZhCn
+zhcn.WindowsVersionNotSupported=这是 Arke 的 ARM64 版，给使用 ARM 处理器的 Windows 电脑。这台电脑要用另一个安装包：同一个下载页的 arke-setup.exe。
+#endif
+#endif
 
 [CustomMessages]
 en.EditionName=Arke (LingRan Edition)
@@ -127,13 +152,18 @@ zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，�
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\desktop-menu.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\admin-preview.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "arke.exe.new"; Flags: ignoreversion; AfterInstall: PutNewIn
+
+[UninstallDelete]
+; Setup only knows arke.exe.new.
+Type: files; Name: "{app}\arke.exe"
+Type: files; Name: "{app}\arke.exe.kept*"
 
 [Icons]
 ; The installed copy's AppUserModelID (`crates/platform/src/windows/app_id.rs`): pinned from
@@ -163,8 +193,20 @@ Filename: "{app}\arke.exe"; Parameters: "--after-update 0"; Check: LaunchAfterUp
 Filename: "{app}\arke.exe"; Parameters: "--from-setup --background"; Check: LaunchInBackground; Flags: nowait runasoriginaluser
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B19CB57D-B67F-427C-A48C-134CD1D8031F}_is1';
+  { Setup's exit code when the old version is back although the files went in. }
+  ExitPutBack = 100;
+
 var
   KeepSettings, Upgrading: Boolean;
+
+  { The program file, the name the old one gets, and the version Windows lists for it. }
+  Exe, Kept, KeptVersion: String;
+  { The new program file is in place and starts. }
+  Installed: Boolean;
+  { Only after migration succeeds can [Run] restart the user session. }
+  ReadyToRun: Boolean;
 
 function FileAttributes(Path: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -190,7 +232,9 @@ begin
   Result := IsAdminInstallMode and
     (CompareText(Dir, ExpandConstant('{commonpf64}\Arke-Integrated')) = 0) and
     (not DirExists(Dir) or NormalPath(Dir)) and
-    (not FileExists(Exe) or NormalPath(Exe));
+    (not FileExists(Exe) or NormalPath(Exe)) and
+    (not FileExists(Exe + '.new') or NormalPath(Exe + '.new')) and
+    (not FileExists(Exe + '.kept') or NormalPath(Exe + '.kept'));
 end;
 
 function HasParam(Name: String): Boolean;
@@ -236,7 +280,9 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
-  if CurStep = ssPostInstall then
+  if CurStep <> ssPostInstall then
+    Exit;
+  if Installed then
   begin
     if Upgrading and not MigrateLogon then
       RaiseException(CustomMessage('MigrateFailed'));
@@ -244,18 +290,19 @@ begin
       if not SetupAction('--restore-index', Code) or (Code <> 0) then
         RaiseException(CustomMessage('MigrateFailed'));
   end;
+  ReadyToRun := FileExists(Exe);
 end;
 
 { Arke's updater passes /LAUNCH so the new version starts when the silent update is done. }
 function LaunchAfterUpdate: Boolean;
 begin
-  Result := WizardSilent and HasParam('/LAUNCH') and not HasParam('/BACKGROUND');
+  Result := ReadyToRun and WizardSilent and HasParam('/LAUNCH') and not HasParam('/BACKGROUND');
 end;
 
 { /LAUNCH /BACKGROUND: Arke ran in the background with no window, and goes back to that. }
 function LaunchInBackground: Boolean;
 begin
-  Result := WizardSilent and HasParam('/LAUNCH') and HasParam('/BACKGROUND');
+  Result := ReadyToRun and WizardSilent and HasParam('/LAUNCH') and HasParam('/BACKGROUND');
 end;
 
 { Without the Ready page, the page before it starts the install: say so on its button. }
@@ -277,26 +324,97 @@ begin
     CloseExisting(Handle);
 end;
 
+{ Renames a file, trying for up to 10 s: security software may have it open for a moment. }
+function RenamePatiently(From, Target: String): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 20 do
+  begin
+    Result := RenameFile(From, Target);
+    if Result then
+      Break;
+    Sleep(500);
+  end;
+  Log(Format('%s to %s: %d', [ExtractFileName(From), ExtractFileName(Target), Ord(Result)]));
+end;
+
+{ Frees the name arke.exe.kept. What an update before left there is deleted, or moved aside while
+  something still runs from it; the next Arke that starts deletes those too
+  (crates/app/src/update.rs, `clean_up_old`). }
+procedure FreeKept;
+var
+  I: Integer;
+begin
+  for I := 1 to 99 do
+    DeleteFile(Kept + IntToStr(I));
+  if not FileExists(Kept) or DeleteFile(Kept) then
+    Exit;
+  for I := 1 to 99 do
+    if not FileExists(Kept + IntToStr(I)) and RenameFile(Kept, Kept + IntToStr(I)) then
+      Break;
+end;
+
+{ Puts the old program file back when there is none. Returns whether there is one now. }
+function PutOldBack: Boolean;
+begin
+  Result := FileExists(Exe) or (FileExists(Kept) and RenamePatiently(Kept, Exe));
+end;
+
+{ Remove only our two values. Other tools may have added values or subkeys. }
+procedure HandBack(Key, Top, Arguments: String);
+var
+  Command, Delegate: String;
+begin
+  Key := Key + '\command';
+  if not RegQueryStringValue(HKCU, Key, '', Command) then
+    Exit;
+  if CompareText(Command, '"' + Exe + '" ' + Arguments) <> 0 then
+    Exit;
+  if not RegDeleteValue(HKCU, Key, '') then
+    Exit;
+  if RegQueryStringValue(HKCU, Key, 'DelegateExecute', Delegate) and
+    ((Delegate = '') or (CompareText(Delegate, '{8F3B6C21-4E7A-4D2B-9C5E-A1D04F7E3340}') = 0)) then
+    RegDeleteValue(HKCU, Key, 'DelegateExecute');
+  while (CompareText(Key, Top) <> 0) and RegDeleteKeyIfEmpty(HKCU, Key) do
+    Key := ExtractFileDir(Key);
+  Log('Handed back to File Explorer: ' + Key);
+end;
+
+{ No Arke is left to open folders with: File Explorer opens them again, and Win+E. What
+  `arke --restore-explorer` does, for when there is no program to run
+  (crates/core/src/folder_handler.rs). The setting and Arke's own record of what was there before
+  stay, so an Arke installed later takes folders over again. }
+procedure HandFoldersBack;
+begin
+  HandBack('Software\Classes\Folder\shell\open', 'Software\Classes\Folder', '"%1"');
+  HandBack('Software\Classes\Folder\shell\explore', 'Software\Classes\Folder', '"%1"');
+  HandBack('Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow',
+    'Software\Classes\CLSID', '--home');
+end;
+
+{ Ask a running Arke to quit. Nothing happens when none is running. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code, I: Integer;
-  Exe, UninstallKey: String;
 begin
   Result := CustomMessage('UnsafePath');
   if not ProtectedInstall then
     Exit;
-  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B19CB57D-B67F-427C-A48C-134CD1D8031F}_is1';
   if RegKeyExists(HKCU64, UninstallKey) or RegKeyExists(HKCU32, UninstallKey) then
   begin
     Result := CustomMessage('PriorUser');
     Exit;
   end;
+  Upgrading := FileExists(ExpandConstant('{app}\arke.exe'));
+  if Upgrading and not FileExists(ExpandConstant('{app}\unins000.exe')) then
+    Exit;
   Exe := ExpandConstant('{app}\arke.exe');
-  Upgrading := FileExists(Exe);
+  Kept := Exe + '.kept';
+  if not RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', KeptVersion) then
+    KeptVersion := '';
   if Upgrading then
   begin
-    if not FileExists(ExpandConstant('{app}\unins000.exe')) then
-      Exit;
     Result := CustomMessage('Busy');
     if not SetupAction('--quit', Code) or (Code <> 0) then
       Exit;
@@ -310,6 +428,110 @@ begin
       Exit;
   end;
   Result := '';
+end;
+
+{ The new program file is there as arke.exe.new (before [Run]): it takes the place of the old one if
+  it starts, which security software may prevent. On a first install there is nothing to lose. }
+procedure PutNewIn;
+var
+  New: String;
+  Code: Integer;
+begin
+  New := Exe + '.new';
+  if Exec(New, '--version', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0)
+    or not FileExists(Exe) and not FileExists(Kept) then
+  begin
+    if not FileExists(Exe) then
+      Installed := RenamePatiently(New, Exe)
+    else
+    begin
+      FreeKept;
+      Installed := RenamePatiently(Exe, Kept) and RenamePatiently(New, Exe);
+    end;
+  end
+  else
+    Log(Format('The new version does not start: %d', [Code]));
+  if Installed then
+    Exit;
+  PutOldBack;
+  DeleteFile(New);
+  { By hand: the last page says Arke was installed. }
+  if not WizardSilent then
+    MsgBox(SetupMessage(msgSetupAborted), mbError, MB_OK);
+end;
+
+{ What is done after a failure, with the old version back or not. }
+procedure AfterFailure(Back: Boolean);
+var
+  Code: Integer;
+  Source, Arguments: String;
+begin
+  { Arke would find the download again and put it in by itself, over and over. The file itself is
+    in use while Setup runs. }
+  Source := ExpandConstant('{srcexe}');
+  if Pos('\arke\updates\', Lowercase(Source)) > 0 then
+  begin
+    DeleteFile(Source + '.failed');
+    RenameFile(Source + '.minisig', Source + '.failed');
+  end;
+  { Windows' list of apps got the new version's number when the files went in. }
+  if Back and (KeptVersion <> '') then
+    RegWriteStringValue(HKA, UninstallKey, 'DisplayVersion', KeptVersion);
+  if not Back then
+    HandFoldersBack
+  else if not ReadyToRun and WizardSilent and HasParam('/LAUNCH') then
+  begin
+    Arguments := '--after-update 0';
+    if HasParam('/BACKGROUND') then
+      Arguments := '--from-setup --background';
+    ExecAsOriginalUser(Exe, Arguments, '', SW_SHOWNORMAL, ewNoWait, Code);
+  end;
+  Log(Format('Arke was not installed. The version from before is there: %d', [Ord(Back)]));
+  if DirExists(ExpandConstant('{localappdata}\Arke')) then
+    CopyFile(ExpandConstant('{log}'), ExpandConstant('{localappdata}\Arke\setup-failed.log'), False);
+end;
+
+{ The last thing Setup does, after a failure and a cancel too. }
+procedure DeinitializeSetup;
+var
+  Back: Boolean;
+begin
+  if Exe = '' then
+    Exit;
+  { Setup can still fail after the rename, e.g. during logon migration.
+    Keep a usable executable even if restoring the old one fails. }
+  if Installed and Upgrading and not ReadyToRun and FileExists(Kept) then
+  begin
+    if RenamePatiently(Exe, Exe + '.new') then
+    begin
+      if PutOldBack then
+      begin
+        Installed := False;
+        DeleteFile(Exe + '.new');
+      end
+      else
+        RenamePatiently(Exe + '.new', Exe);
+    end;
+  end;
+  { Looked at again: the new one may be gone by now, before or after [Run] tried to start it. }
+  if not FileExists(Exe) then
+  begin
+    Installed := False;
+    ReadyToRun := False;
+  end;
+  Back := PutOldBack;
+  { Stays while something still runs from it. }
+  if Installed and Back and ReadyToRun then
+    DeleteFile(Kept);
+  if not Installed or not Back then
+    AfterFailure(Back);
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if not Installed or not FileExists(Exe) then
+    Result := ExitPutBack;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -343,5 +565,12 @@ begin
         Break;
       Sleep(500);
     end;
+  end;
+  { There was no arke.exe to undo it (#1723): folders would stay with a program that is gone. }
+  if CurUninstallStep = usPostUninstall then
+  begin
+    Exe := ExpandConstant('{app}\arke.exe');
+    if not FileExists(Exe) then
+      HandFoldersBack;
   end;
 end;

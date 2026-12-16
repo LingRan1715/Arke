@@ -31,12 +31,12 @@ version="${TAG#v}"
 if [ "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true ]; then
   seen="/releases/tag/v${version%%-*}-"
   marker="<!-- release-notice:preview -->"
-  text="The fix is in the preview [Arke $version]($url). To try it now, set Settings › Updates › Channel to RC; the stable release will follow."
+  text="The fix is in the preview [Arke $version]($url). If it still happens, please review a new problem report from Settings › About › Report a problem and share the relevant details here."
 else
   seen="/releases/tag/$TAG)"
   marker="<!-- release-notice:stable -->"
-  text="The fix is out in [Arke $version]($url). Arke updates itself, or you can get it from the release page. If it still happens for you, please say so here."
-  ask="A fix is out in [Arke $version]($url). Arke updates itself, or you can get it from the release page. Could you try it and say here whether it works for you? This issue stays open until then."
+  text="The fix is out in [Arke $version]($url). If it still happens, please review a new problem report from Settings › About › Report a problem and share the relevant details here."
+  ask="Could you try [Arke $version]($url) and let us know whether the fix works? If it still happens, please review a new problem report from Settings › About › Report a problem and share the relevant details here. This issue stays open until then."
 fi
 
 # "(#N)", or several fixed together: "(#253, #255)" or "(#253 #255)".

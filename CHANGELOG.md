@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.1](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
 | [1.1.0](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
 | [1.0.3](https://github.com/LingRan1715/Arke/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
 | [1.0.2](https://github.com/LingRan1715/Arke/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
@@ -13,6 +14,20 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.1 (2026-12-16)
+
+### Features
+
+- Browse nested commands from Windows extensions under More options. Folder menus in the sidebar, Home and the path bar now respect your pinned, reordered and hidden commands.
+- Select up to eight folders and press Ctrl+Enter to open each in a tab. The context menu can also open them in separate windows.
+
+### Fixes
+
+- Share now opens the Windows share panel in an Arke window, including when you start from a desktop shortcut. If no window is open, Arke opens the containing folder first.
+- Fixed incomplete files when dragging items out of archives across drives. Send to copies files instead of moving them. Improved cancellation and undo for file operations.
+- If an update fails, Setup tries to restore the previous version. If neither version is available, Windows can open folders again.
+- Fixed searches that missed a match at the end of a name containing non-ASCII characters.
 
 ## 1.1.0 (2026-12-16)
 
