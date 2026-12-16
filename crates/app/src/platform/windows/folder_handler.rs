@@ -315,7 +315,10 @@ pub(crate) fn follow_registration(store: &Entity<SettingsStore>, resident: bool,
     };
     // Only the resident Arke asks for approval to register the class machine-wide: one prompt
     // for one change, whichever window it was made in.
-    let handler = if resident {
+    let handler = if resident && cx.try_global::<crate::explorer::AdminMode>().is_some() {
+        // Replace stale COM verbs too. Elevated residents only accept the command path.
+        handler.with_com_check(Arc::new(|| false))
+    } else if resident {
         let machine = Arc::new(machine_class::SystemMachine::new(handler.exe.clone()));
         let jobs = machine_class::start(machine, cx);
         handler

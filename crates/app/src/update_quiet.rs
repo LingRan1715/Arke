@@ -896,7 +896,7 @@ impl Host for RealHost {
     }
 
     fn installs_silently(&self) -> bool {
-        // All setup updates now target Program Files. Only an explicit update may
+        // All setup updates now target a protected machine directory. Only an explicit update may
         // prompt for elevation, even if an older per-user folder is writable.
         false
     }

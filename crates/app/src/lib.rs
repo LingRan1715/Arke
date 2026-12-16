@@ -395,14 +395,17 @@ fn app_main(mut args: Args) {
         crashlog::flush(Duration::from_millis(200));
         return;
     }
-    // A request from an elevated program can be handed to the desktop's normal
-    // process. Never run the resident UI or the COM server with an elevated token.
+    // An elevated desktop can host a restricted resident, never a COM server.
     let admin = platform::sys::elevation_plan();
-    if args.embedding && admin != platform::sys::ElevationPlan::Normal {
+    let elevated = admin != platform::sys::ElevationPlan::Normal;
+    if args.embedding && elevated {
         return;
     }
-    let elevated = admin != platform::sys::ElevationPlan::Normal;
-    let relaunch_tried = elevated && !instance::resident_exists();
+    #[cfg(windows)]
+    let standalone_only = elevated && admin != platform::sys::ElevationPlan::ElevatedDesktop;
+    #[cfg(not(windows))]
+    let standalone_only = false;
+    let relaunch_tried = standalone_only && !instance::resident_exists();
     if relaunch_tried && platform::sys::start_unelevated(admin) {
         crashlog::flush(Duration::from_millis(200));
         return;
@@ -411,9 +414,10 @@ fn app_main(mut args: Args) {
     let listener = if args.background || args.embedding {
         // Background launch: if a resident process exists we're not needed; otherwise become
         // resident without a window. Started by COM, the folders come through the class.
-        // Elevated, there is nothing to do (see above).
+        if standalone_only {
+            return;
+        }
         match instance::listen() {
-            Some(_) if elevated => return,
             Some(listener) => Some(listener),
             None if args.embedding => {
                 platform::takeover::forward_until_idle();
@@ -448,7 +452,7 @@ fn app_main(mut args: Args) {
             }
             // The resident Arke went away or doesn't answer: the copy started as the user deals
             // with it; failing that, a window here without residency.
-            outcome if elevated => {
+            outcome if standalone_only => {
                 // Closes the pipe first, so the new copy can become the resident Arke.
                 drop(outcome);
                 if !relaunch_tried && platform::sys::start_unelevated(admin) {
@@ -478,12 +482,14 @@ fn app_main(mut args: Args) {
     let start_search = args.search;
     let resident = listener.is_some();
     // The folder verbs may call the resident Arke over COM (#340).
-    if resident && bench.is_none() {
+    if resident && !elevated && bench.is_none() {
         platform::takeover::start_resident_server();
     }
     log::info!(
         "{}",
-        if resident {
+        if elevated && resident {
+            "restricted resident mode (elevated desktop)"
+        } else if resident {
             "resident mode"
         } else {
             "standalone mode"
@@ -498,8 +504,12 @@ fn app_main(mut args: Args) {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::Explicit);
     app.run(move |cx: &mut App| {
-        if elevated && !resident {
-            cx.set_global(explorer::AdminMode);
+        if elevated {
+            cx.set_global(if resident {
+                explorer::AdminMode::Desktop
+            } else {
+                explorer::AdminMode::Standalone
+            });
         }
         start_type_names(cx);
         platform::sys::sync_ui_settings(cx);

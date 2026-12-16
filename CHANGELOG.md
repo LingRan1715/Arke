@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.2](https://github.com/LingRan1715/Arke/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
 | [1.1.1](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
 | [1.1.0](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
 | [1.0.3](https://github.com/LingRan1715/Arke/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
@@ -14,6 +15,17 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.2 (2026-12-16)
+
+### Features
+
+- Choose a protected folder on a local fixed drive when installing for all users for the first time. Updates keep the registered location.
+
+### Fixes
+
+- Restored the notification area icon, single-window mode and desktop context menu when the Windows desktop and Arke both run elevated under the same account. The shield remains visible and the resident process restricts requests across privilege levels.
+- Setup now explains how to back up settings and remove a previous per-user installation while keeping settings, even when an older version starts a silent update. Setup never uninstalls it automatically.
 
 ## 1.1.1 (2026-12-16)
 

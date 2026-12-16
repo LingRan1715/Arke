@@ -1,4 +1,4 @@
-//! Upgrade-only compatibility for the old, per-account high-privilege logon task.
+//! Setup directory checks and compatibility for the old, per-account high-privilege logon task.
 //! This module can inspect and retire an exact match. It cannot start or register a task.
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,10 +11,10 @@ use windows::Win32::System::TaskScheduler::{
     TaskScheduler,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 use windows::core::{BSTR, Error, Interface, Result};
 
 use super::{elevation, fileops::Com};
+use arke_platform::windows::install_dir;
 
 const SESSION: &str = "--admin-session";
 const CHECK: &str = "--check-legacy-logon";
@@ -23,23 +23,33 @@ const RESTORE: &str = "--restore-user-logon";
 const RESTORE_INDEX: &str = "--restore-index";
 const FOUND: u8 = 10;
 
+fn machine_dir() -> Option<PathBuf> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    let read = |value| {
+        super::read_reg_string(
+            HKEY_LOCAL_MACHINE,
+            crate::uninstall::SETUP_UNINSTALL_KEY,
+            value,
+        )
+    };
+    if read("Publisher")? != "LingRan1715" {
+        return None;
+    }
+    let dir = PathBuf::from(read("InstallLocation")?);
+    dir.is_absolute().then_some(dir)
+}
+
+pub(crate) fn machine_install(exe: &Path) -> bool {
+    machine_dir().is_some_and(|dir| same_path(exe, &dir.join("arke.exe")))
+}
+
 fn protected_exe() -> Option<PathBuf> {
-    use std::os::windows::fs::MetadataExt as _;
-    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     let exe = std::env::current_exe().ok()?;
-    if !crate::update::installed_by_setup() || crate::paths::is_portable() {
+    if crate::paths::is_portable()
+        || !machine_install(&exe)
+        || !install_dir::check(exe.parent()?, true, false)
+    {
         return None;
-    }
-    let expected = super::known_folder(&FOLDERID_ProgramFiles)?
-        .join("Arke-Integrated")
-        .join("arke.exe");
-    if !same_path(&exe, &expected) {
-        return None;
-    }
-    for path in [exe.parent()?, exe.as_path()] {
-        if path.symlink_metadata().ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-            return None;
-        }
     }
     Some(exe)
 }
@@ -234,6 +244,26 @@ fn migrate(action: &str) -> Result<ExitCode> {
 
 pub(crate) fn migration_command(args: &[String]) -> Option<ExitCode> {
     let mut rest = args.get(1..)?;
+    // Setup runs its own bundled copy before touching or starting an installed file.
+    if matches!(
+        rest.first()?.as_str(),
+        "--setup-check-dir" | "--setup-create-dir" | "--setup-upgrade-dir"
+    ) {
+        let [action, dir] = rest else {
+            return Some(ExitCode::FAILURE);
+        };
+        let path = Path::new(dir);
+        let upgrade = action == "--setup-upgrade-dir";
+        let create = action == "--setup-create-dir";
+        let allowed = (!create || elevation::is_elevated())
+            && (!upgrade || machine_install(&path.join("arke.exe")))
+            && install_dir::check(path, upgrade, create);
+        return Some(if allowed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
     if let [first, second] = rest
         && first == super::redirection_guard::RELAUNCHED_ARG
         && second == RESTORE
@@ -258,6 +288,23 @@ pub(crate) fn migration_command(args: &[String]) -> Option<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_probes_reject_missing_extra_or_unregistered_destinations() {
+        for action in [
+            "--setup-check-dir",
+            "--setup-create-dir",
+            "--setup-upgrade-dir",
+        ] {
+            let mut args = vec!["arke".into(), action.into()];
+            assert_eq!(migration_command(&args), Some(ExitCode::FAILURE));
+            args.push(r"relative\Arke".into());
+            assert_eq!(migration_command(&args), Some(ExitCode::FAILURE));
+            args.push("extra".into());
+            assert_eq!(migration_command(&args), Some(ExitCode::FAILURE));
+        }
+        assert!(!machine_install(Path::new(r"D:\Other\not-arke.exe")));
+    }
 
     #[test]
     fn no_legacy_action_starts_a_session_or_takes_extra_parameters() {
@@ -297,10 +344,7 @@ mod tests {
     #[test]
     #[ignore = "read-only inspection of an existing administrator task"]
     fn verify_installed_legacy_definition_without_changes() {
-        let exe = super::super::known_folder(&FOLDERID_ProgramFiles)
-            .unwrap()
-            .join("Arke-Integrated")
-            .join("arke.exe");
+        let exe = machine_dir().unwrap().join("arke.exe");
         let mut scheduler = Scheduler::connect(exe).unwrap();
         let task = scheduler
             .existing()

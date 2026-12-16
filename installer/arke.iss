@@ -64,8 +64,8 @@ VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
 VersionInfoProductName=Arke
 VersionInfoDescription=Arke - LingRan Edition Setup
 DefaultDirName={commonpf64}\Arke-Integrated
-DisableDirPage=yes
-UsePreviousAppDir=no
+DisableDirPage=auto
+UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 PrivilegesRequired=admin
@@ -127,24 +127,45 @@ zhcn.WindowsVersionNotSupported=这是 Arke 的 ARM64 版，给使用 ARM 处理
 [CustomMessages]
 en.EditionName=Arke (LingRan Edition)
 en.MigrateFailed=Could not migrate the previous Arke logon task. Check Task Scheduler and run Setup again from your normal desktop.
-en.PriorUser=Uninstall the per-user copy of Arke first, keep your settings, then run this installer again.
+en.PriorTitle=Arke needs to migrate from a per-user installation
+en.PriorUser=This version installs for all users. Back up your settings and connection details. Uninstall only the per-user copy of Arke, choose to keep settings, then run Setup again. Saved passwords and the search index may be removed. Nothing has been uninstalled.
+en.BothScopes=Both installation types were found. Keep the all-users copy.
+en.OpenApps=Open installed apps
+en.OpenGuide=View migration guide
+en.Later=Not now
+en.ScopeError=Could not check the original user's installation. Run Setup again from that user's desktop.
+en.WrongDir=Arke is already installed for all users. Update it in its registered folder. If the installation record is incomplete, repair the existing installation first.
 en.Busy=Arke is still in use. Finish any file operations, exit Arke and retry.
-en.UnsafePath=Install Arke in its default Program Files directory. Choose a normal directory without a link or junction.
+en.UnsafePath=Use the default location or a new folder on a fixed local drive under an existing protected parent. Avoid links, shared writable folders and unrelated files.
 en.KeepSettings=Keep your Arke settings, pinned folders and workspaces for next time?
 #if ZhTw
 zhtw.EditionName=Arke 桌面增強版
 zhtw.MigrateFailed=無法遷移舊版 Arke 的登入工作。請檢查工作排程器，從一般桌面重新執行安裝程式。
-zhtw.PriorUser=請先解除安裝僅供目前使用者使用的 Arke，保留設定，再重新執行安裝程式。
+zhtw.PriorTitle=需要遷移舊版 Arke
+zhtw.PriorUser=新版為所有使用者安裝。請先備份設定和連線資訊，僅解除安裝「僅供目前使用者使用」的 Arke，選擇保留設定，再重新執行安裝程式。解除安裝可能移除已儲存的密碼和搜尋索引。目前尚未解除安裝。
+zhtw.BothScopes=偵測到兩種安裝方式，請保留為所有使用者安裝的版本。
+zhtw.OpenApps=開啟已安裝的應用程式
+zhtw.OpenGuide=檢視遷移說明
+zhtw.Later=稍後處理
+zhtw.ScopeError=無法確認原使用者的安裝記錄。請從原使用者的桌面重新執行安裝程式。
+zhtw.WrongDir=已為所有使用者安裝 Arke。請在原安裝目錄更新。若安裝記錄不完整，請先修復原安裝。
 zhtw.Busy=Arke 仍在使用中。請等檔案操作完成，結束 Arke 後重試。
-zhtw.UnsafePath=請使用 Program Files 下的預設安裝目錄，且不要使用連結或接合點。
+zhtw.UnsafePath=請使用預設位置，或在本機固定磁碟上已有的受保護目錄下新建專用資料夾。請避開連結、一般使用者可改寫的位置和含有其他檔案的目錄。
 zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，下次安裝時繼續使用嗎？
 #endif
 #if ZhCn
 zhcn.EditionName=Arke 桌面增强版
 zhcn.MigrateFailed=无法迁移旧版 Arke 的登录任务。请检查任务计划程序，从普通桌面重新运行安装程序。
-zhcn.PriorUser=请先卸载仅为当前用户安装的 Arke，选择保留设置，再重新运行安装程序。
+zhcn.PriorTitle=需要迁移旧版 Arke
+zhcn.PriorUser=新版为所有用户安装。请先备份设置和连接信息，只卸载“仅为当前用户安装”的 Arke，选择保留设置，再重新运行安装包。卸载可能移除已保存的密码和搜索索引。目前尚未卸载任何程序。
+zhcn.BothScopes=检测到两种安装方式，请保留为所有用户安装的版本。
+zhcn.OpenApps=打开已安装的应用
+zhcn.OpenGuide=查看迁移说明
+zhcn.Later=稍后处理
+zhcn.ScopeError=无法确认原用户的安装记录。请从原用户的桌面重新运行安装程序。
+zhcn.WrongDir=已为所有用户安装 Arke，请在原目录更新。如果安装记录不完整，请先修复原安装。
 zhcn.Busy=Arke 仍在使用中。请等文件操作完成，退出 Arke 后重试。
-zhcn.UnsafePath=请使用 Program Files 下的默认安装目录，且不要使用链接或联接点。
+zhcn.UnsafePath=请使用默认位置，或在本地固定磁盘上已有的受保护目录下新建专用文件夹。请避开链接、普通用户可改写的位置和含有其他文件的目录。
 zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
 
@@ -152,6 +173,8 @@ zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，�
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+; Only this bundled copy checks the destination. Never probe it by running a file there.
+Source: "{#SourceExe}"; DestName: "arke-setup-check.exe"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -207,6 +230,124 @@ var
   Installed: Boolean;
   { Only after migration succeeds can [Run] restart the user session. }
   ReadyToRun: Boolean;
+  CheckExe: String;
+
+function MachineInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, UninstallKey);
+end;
+
+function RegisteredDir(Dir: String): Boolean;
+var
+  Previous, Publisher: String;
+begin
+  Result := RegQueryStringValue(HKLM64, UninstallKey, 'Publisher', Publisher) and
+    (Publisher = 'LingRan1715') and
+    RegQueryStringValue(HKLM64, UninstallKey, 'InstallLocation', Previous) and
+    (Previous <> '') and (CompareText(RemoveBackslashUnlessRoot(Previous), Dir) = 0);
+end;
+
+function PriorUserInstall(var Found: Boolean): Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  Found := RegKeyExists(HKCU64, UninstallKey) or RegKeyExists(HKCU32, UninstallKey);
+  if Found then
+    Exit;
+  { UAC may have switched accounts. Query the original user's hive without
+    running any program from it. HKCU\Software\Microsoft is shared across views. }
+  Result := ExecAsOriginalUser(ExpandConstant('{sys}\reg.exe'),
+    'query "HKCU\' + UninstallKey + '" /reg:64', ExpandConstant('{sys}'),
+    SW_HIDE, ewWaitUntilTerminated, Code) and ((Code = 0) or (Code = 1));
+  Found := Result and (Code = 0);
+end;
+
+procedure ExplainMigration(Both: Boolean);
+var
+  Body, Target: String;
+  Choice, Code: Integer;
+begin
+  Body := CustomMessage('PriorUser');
+  if Both then
+    Body := CustomMessage('BothScopes') + #13#10#13#10 + Body;
+  { 1.0.x passes /VERYSILENT /SUPPRESSMSGBOXES. This dialog must remain visible. }
+  Choice := TaskDialogMsgBox(CustomMessage('PriorTitle'), Body, mbInformation,
+    MB_YESNOCANCEL, [CustomMessage('OpenApps'), CustomMessage('OpenGuide'),
+    CustomMessage('Later')], 0);
+  case Choice of
+    IDYES: Target := 'ms-settings:appsfeatures';
+    IDNO: Target := 'https://github.com/LingRan1715/Arke/blob/lingran/docs/admin-preview.md';
+  else
+    Exit;
+  end;
+  ShellExecAsOriginalUser('open', Target, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+function CheckScope: Boolean;
+var
+  Found: Boolean;
+begin
+  Result := False;
+  if not PriorUserInstall(Found) then
+    MsgBox(CustomMessage('ScopeError'), mbError, MB_OK)
+  else if Found then
+  begin
+    Log('Arke: per-user installation requires migration');
+    ExplainMigration(MachineInstalled);
+  end
+  else
+    Result := True;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := CheckScope;
+end;
+
+function CheckDirectory(Dir: String; CreateNew: Boolean): String;
+var
+  Mode: String;
+  Code: Integer;
+begin
+  Result := CustomMessage('UnsafePath');
+  if not IsAdminInstallMode or (Pos('"', Dir) <> 0) then
+    Exit;
+  if MachineInstalled then
+  begin
+    if not RegisteredDir(Dir) then
+    begin
+      Result := CustomMessage('WrongDir');
+      Exit;
+    end;
+    Mode := '--setup-upgrade-dir';
+  end
+  else if CreateNew then
+    Mode := '--setup-create-dir'
+  else
+    Mode := '--setup-check-dir';
+  if CheckExe = '' then
+  begin
+    ExtractTemporaryFile('arke-setup-check.exe');
+    CheckExe := ExpandConstant('{tmp}\arke-setup-check.exe');
+  end;
+  if Exec(CheckExe, Mode + ' "' + Dir + '"', ExpandConstant('{tmp}'),
+    SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Result := '';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Problem: String;
+begin
+  Result := True;
+  if (CurPageID <> wpSelectDir) or WizardSilent then
+    Exit;
+  Problem := CheckDirectory(WizardDirValue, False);
+  Result := Problem = '';
+  if not Result then
+    MsgBox(Problem, mbError, MB_OK);
+end;
 
 function FileAttributes(Path: String): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -230,8 +371,7 @@ begin
   Dir := ExpandConstant('{app}');
   Exe := AddBackslash(Dir) + 'arke.exe';
   Result := IsAdminInstallMode and
-    (CompareText(Dir, ExpandConstant('{commonpf64}\Arke-Integrated')) = 0) and
-    (not DirExists(Dir) or NormalPath(Dir)) and
+    RegisteredDir(Dir) and NormalPath(Dir) and
     (not FileExists(Exe) or NormalPath(Exe)) and
     (not FileExists(Exe + '.new') or NormalPath(Exe + '.new')) and
     (not FileExists(Exe + '.kept') or NormalPath(Exe + '.kept'));
@@ -398,17 +538,17 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code, I: Integer;
 begin
-  Result := CustomMessage('UnsafePath');
-  if not ProtectedInstall then
+  Result := CustomMessage('PriorUser');
+  if not CheckScope then
     Exit;
-  if RegKeyExists(HKCU64, UninstallKey) or RegKeyExists(HKCU32, UninstallKey) then
+  Upgrading := MachineInstalled;
+  Result := CheckDirectory(ExpandConstant('{app}'), True);
+  if Result <> '' then
   begin
-    Result := CustomMessage('PriorUser');
+    if WizardSilent then
+      MsgBox(Result, mbError, MB_OK);
     Exit;
   end;
-  Upgrading := FileExists(ExpandConstant('{app}\arke.exe'));
-  if Upgrading and not FileExists(ExpandConstant('{app}\unins000.exe')) then
-    Exit;
   Exe := ExpandConstant('{app}\arke.exe');
   Kept := Exe + '.kept';
   if not RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', KeptVersion) then
@@ -541,6 +681,8 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    if not ProtectedInstall then
+      RaiseException(CustomMessage('UnsafePath'));
     if ProtectedInstall and FileExists(ExpandConstant('{app}\arke.exe')) then
       if not SetupAction('--migrate-legacy-logon', Code) or (Code <> 0) then
         Log(CustomMessage('MigrateFailed'));

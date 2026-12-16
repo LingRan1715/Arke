@@ -57,7 +57,10 @@ pub(super) fn tray_icon(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElem
 pub(super) fn keep_running(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     // Run as administrator or another account alone, this copy never stays in the background
     // (#1118): said, so the switch doesn't seem to do nothing.
-    let alone = cx.try_global::<crate::explorer::AdminMode>().is_some();
+    let alone = matches!(
+        cx.try_global::<crate::explorer::AdminMode>(),
+        Some(crate::explorer::AdminMode::Standalone)
+    );
     card(
         Icon::Power,
         t!("settings.keep_running"),

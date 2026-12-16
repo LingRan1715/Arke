@@ -13,7 +13,9 @@ use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ,
     GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
-use windows::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
+use windows::Win32::Security::{
+    GetTokenInformation, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenSessionId,
+};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_MODE, FILE_WRITE_ATTRIBUTES,
     FILE_WRITE_DATA, FlushFileBuffers, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
@@ -30,6 +32,7 @@ use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThread, O
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{Owned, PCWSTR};
 
+use super::elevation;
 use crate::instance::{
     Asked, CLIENT_TIMEOUT, QUITS_LATER, Quit, Reply, Request, SendOutcome, decode, encode,
     same_file,
@@ -81,8 +84,44 @@ pub(crate) struct Listener {
     name: Vec<u16>,
     /// Only clients running as this user may deliver requests.
     sid: String,
+    policy: Policy,
     /// Reuse the same access policy for the first instance and every later one.
     sddl: String,
+}
+
+#[derive(Clone, Copy)]
+enum Policy {
+    Standard,
+    ElevatedDesktop(u32),
+}
+
+impl Policy {
+    fn allows_token(self, session: u32, elevated: Option<bool>) -> bool {
+        match self {
+            Self::Standard => true,
+            Self::ElevatedDesktop(own) => session == own && elevated == Some(true),
+        }
+    }
+
+    fn descriptor(self, sid: &str) -> Option<String> {
+        let mut sddl = pipe_sddl(sid)?;
+        if let Self::ElevatedDesktop(_) = self {
+            // Mandatory high integrity on every instance, even for the same user.
+            sddl.push_str("S:(ML;;NWNR;;;HI)");
+        }
+        Some(sddl)
+    }
+
+    fn accepts(self, req: &Request) -> bool {
+        match self {
+            Self::Standard => true,
+            Self::ElevatedDesktop(_) => match req {
+                Request::Open(open) => open.bench.is_none() && open.bench_out.is_none(),
+                Request::Select { .. } | Request::Search(_) | Request::Quit => true,
+                Request::Api(_) | Request::Properties(_) => false,
+            },
+        }
+    }
 }
 
 /// Ordinary sessions grant access to SYSTEM and the current user only.
@@ -150,25 +189,37 @@ pub(crate) fn resident_exists() -> bool {
 
 /// Try to become the resident process. Returns `None` if another one already is.
 pub(crate) fn listen() -> Option<Listener> {
-    listen_at(pipe_name())
+    // Check again at the point of acquiring residency, including simultaneous launches.
+    let policy = match elevation::plan() {
+        elevation::Plan::Normal => Policy::Standard,
+        elevation::Plan::ElevatedDesktop => {
+            let mut session = 0;
+            // SAFETY: the session ID is a valid out parameter for this process.
+            unsafe { ProcessIdToSessionId(std::process::id(), &raw mut session) }.ok()?;
+            Policy::ElevatedDesktop(session)
+        }
+        _ => return None,
+    };
+    listen_with(pipe_name(), policy)
 }
 
+#[cfg(test)]
 fn listen_at(name: Vec<u16>) -> Option<Listener> {
+    listen_with(name, Policy::Standard)
+}
+
+fn listen_with(name: Vec<u16>, policy: Policy) -> Option<Listener> {
     let Some(sid) = current_user_sid() else {
         log::error!("resident pipe: cannot read this user's SID, not serving");
         return None;
     };
-    listen_as(name, sid)
-}
-
-/// [`listen_at`] for the user `sid`.
-fn listen_as(name: Vec<u16>, sid: String) -> Option<Listener> {
-    let sddl = pipe_sddl(&sid)?;
+    let sddl = policy.descriptor(&sid)?;
     let first = create_instance(&name, true, &sddl)?;
     Some(Listener {
         first,
         name,
         sid,
+        policy,
         sddl,
     })
 }
@@ -176,7 +227,7 @@ fn listen_as(name: Vec<u16>, sid: String) -> Option<Listener> {
 /// The user SID of the process on the other end of a connected server pipe, read by impersonating
 /// it for an instant (identification only; the thread reverts before anything else runs). Only
 /// works once data has been read from the pipe.
-fn client_sid(pipe: &Pipe) -> Option<String> {
+fn client_sid(pipe: &Pipe, policy: Policy) -> Option<String> {
     // SAFETY: pipe.0 is a valid, connected pipe handle.
     unsafe { ImpersonateNamedPipeClient(*pipe.0) }.ok()?;
     let mut token = HANDLE::default();
@@ -192,6 +243,25 @@ fn client_sid(pipe: &Pipe) -> Option<String> {
     }
     opened.ok()?;
     let token = OwnedHandle(token);
+    if let Policy::ElevatedDesktop(_) = policy {
+        // Use the token of the message just read, never a PID supplied by the sender.
+        let mut client = 0u32;
+        let mut len = 0;
+        // SAFETY: the token is queryable and both outputs are valid DWORD buffers.
+        unsafe {
+            GetTokenInformation(
+                token.0,
+                TokenSessionId,
+                Some((&raw mut client).cast()),
+                size_of::<u32>() as u32,
+                &raw mut len,
+            )
+        }
+        .ok()?;
+        if !policy.allows_token(client, elevation::token_elevated(token.0)) {
+            return None;
+        }
+    }
     token_user_sid(token.0)
 }
 
@@ -215,7 +285,11 @@ fn serve_for<R: Into<Reply>>(
         .name("arke-instance".into())
         .spawn(move || {
             let Listener {
-                first, name, sddl, ..
+                first,
+                name,
+                sddl,
+                policy,
+                ..
             } = listener;
             let mut current = first;
             loop {
@@ -244,7 +318,7 @@ fn serve_for<R: Into<Reply>>(
                     log::error!("cannot create next pipe instance, stopping resident service");
                     return;
                 };
-                handle_connection(&current, &allowed, &handler);
+                handle_connection(&current, &allowed, policy, &handler);
                 // Logged only: the next connection goes to the next instance either way, and this
                 // one is closed below.
                 // SAFETY: current.0 is a valid, connected pipe HANDLE.
@@ -263,7 +337,12 @@ fn serve_for<R: Into<Reply>>(
     }
 }
 
-fn handle_connection<R: Into<Reply>>(pipe: &Pipe, allowed: &str, handler: &impl Fn(Request) -> R) {
+fn handle_connection<R: Into<Reply>>(
+    pipe: &Pipe,
+    allowed: &str,
+    policy: Policy,
+    handler: &impl Fn(Request) -> R,
+) {
     let mut buf = vec![0u8; MAX_MESSAGE_BYTES];
     let mut read = 0u32;
     // SAFETY: buf is valid and writable for the call; read is a valid out pointer.
@@ -271,7 +350,7 @@ fn handle_connection<R: Into<Reply>>(pipe: &Pipe, allowed: &str, handler: &impl 
     // The client can only be identified after something was read from the pipe. Whoever isn't the
     // user (or can't be told) gets no reply and nothing is handled.
     if ok.is_ok() {
-        match client_sid(pipe) {
+        match client_sid(pipe, policy) {
             Some(sid) if client_allowed(allowed, &sid) => {}
             Some(sid) => {
                 log::warn!("resident pipe: dropped a client running as {sid}");
@@ -287,7 +366,11 @@ fn handle_connection<R: Into<Reply>>(pipe: &Pipe, allowed: &str, handler: &impl 
         log::warn!("resident pipe read failed: {err}");
         Reply::Status(false)
     } else if let Some(req) = decode(&buf[..read as usize]) {
-        handler(req).into()
+        if policy.accepts(&req) {
+            handler(req).into()
+        } else {
+            Reply::Status(false)
+        }
     } else {
         log::warn!("resident pipe got an unparsable message ({read} bytes)");
         Reply::Status(false)
@@ -629,6 +712,74 @@ mod tests {
             new_window: false,
             from_handler: false,
         })
+    }
+
+    #[test]
+    fn elevated_desktop_requires_high_integrity_and_a_verified_session() {
+        let policy = Policy::ElevatedDesktop(7);
+        let user = current_user_sid().unwrap();
+        let sddl = policy.descriptor(&user).unwrap();
+        assert!(sddl.ends_with("S:(ML;;NWNR;;;HI)"));
+        assert!(SecurityDescriptor::from_sddl(&sddl).is_ok());
+        assert!(policy.descriptor("invalid").is_none());
+        assert!(policy.allows_token(7, Some(true)));
+        assert!(!policy.allows_token(8, Some(true)));
+        assert!(!policy.allows_token(7, Some(false)));
+        assert!(!policy.allows_token(7, None));
+    }
+
+    #[test]
+    fn elevated_desktop_accepts_navigation_but_no_automation_or_bench_output() {
+        let policy = Policy::ElevatedDesktop(7);
+        assert!(policy.accepts(&open_req(1)));
+        assert!(policy.accepts(&Request::Search("query".into())));
+        assert!(policy.accepts(&Request::Select {
+            folder: PathBuf::from(r"C:\folder"),
+            items: vec![PathBuf::from(r"C:\folder\a")],
+        }));
+        assert!(policy.accepts(&Request::Quit));
+        assert!(!policy.accepts(&Request::Properties(vec![])));
+        let api = Request::Api("{}".into());
+        assert!(!policy.accepts(&api));
+        assert!(Policy::Standard.accepts(&api));
+        let Request::Open(mut open) = open_req(1) else {
+            unreachable!()
+        };
+        open.bench_out = Some(PathBuf::from("output"));
+        assert!(!policy.accepts(&Request::Open(open.clone())));
+        open.bench_out = None;
+        open.bench = Some(crate::bench::BenchMode::Startup);
+        assert!(!policy.accepts(&Request::Open(open)));
+    }
+
+    #[test]
+    fn restricted_resident_checks_the_actual_pipe_client_before_dispatch() {
+        let name = test_pipe("restricted");
+        let mut session = 0;
+        // SAFETY: the session ID is a valid out parameter for this process.
+        unsafe { ProcessIdToSessionId(std::process::id(), &raw mut session) }.unwrap();
+        let policy = Policy::ElevatedDesktop(session);
+        let elevated = elevation::is_elevated();
+        let listener = if elevated {
+            listen_with(name.clone(), policy).unwrap()
+        } else {
+            // Allow a standard test client to connect so the token check itself is exercised.
+            let mut listener = listen_at(name.clone()).unwrap();
+            listener.policy = policy;
+            listener
+        };
+        let (tx, rx) = flume::unbounded();
+        serve(listener, move |req| tx.send(req).is_ok());
+        let timeout = Duration::from_secs(3);
+        assert_eq!(ask_at(name.clone(), "{}", timeout), Asked::Failed);
+        let result = send_to(name, &open_req(1), timeout);
+        if elevated {
+            assert_eq!(result, SendOutcome::Delivered);
+            assert_eq!(rx.try_recv().unwrap(), open_req(1));
+        } else {
+            assert_eq!(result, SendOutcome::Failed);
+        }
+        assert!(rx.is_empty());
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod folder_visit;
 pub mod hotkey;
 pub mod http;
 pub mod icons;
+pub mod install_dir;
 pub(crate) mod inuse;
 pub mod jumplist;
 pub mod long_path;

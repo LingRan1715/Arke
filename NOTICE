@@ -43,3 +43,7 @@ On 2026-12-16 LingRan1715 integrated Koimsurai/Arke v0.13.2 (4cad40ee)
 for version 1.1.1. The desktop menu now supports nested extension commands,
 sharing through an Arke window and opening multiple folders in tabs.
 The all-users installer includes recovery for interrupted upgrades.
+
+On 2026-12-16 LingRan1715 restored restricted background operation on
+elevated Windows desktops in version 1.1.2. Setup supports custom protected
+installation paths and explains how to migrate per-user installations.

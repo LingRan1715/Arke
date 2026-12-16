@@ -48,16 +48,21 @@ use crate::chrome::ChromeExt as _;
 use crate::theme;
 use crate::workspace::TooltipBelowExt as _;
 
-/// Only a standalone window may retain an elevated token.
-pub(crate) struct AdminMode;
+/// Both elevated modes show the shield and disable window automation.
+pub(crate) enum AdminMode {
+    Standalone,
+    Desktop,
+}
 
 impl gpui::Global for AdminMode {}
 
 /// Windows' shield in the title row, which says on hover that Arke runs as administrator and what
 /// that means.
 pub(super) fn admin_mark(cx: &gpui::App) -> Option<AnyElement> {
-    cx.try_global::<AdminMode>()?;
-    let text = t!("title.admin");
+    let text = match cx.try_global::<AdminMode>()? {
+        AdminMode::Standalone => t!("title.admin"),
+        AdminMode::Desktop => t!("title.admin_desktop"),
+    };
     Some(
         div()
             .id("admin-mark")

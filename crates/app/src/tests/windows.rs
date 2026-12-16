@@ -178,6 +178,16 @@ fn saved_window(paths: &[&str], place: Option<WindowPlace>) -> SessionWindow {
 /// a tab in that window, no second window.
 #[gpui::test]
 fn single_window_mode_opens_what_comes_from_outside_as_tabs(cx: &mut TestAppContext) {
+    check_single_window_handoff(cx);
+}
+
+#[gpui::test]
+fn elevated_desktop_reuses_tabs_and_honors_explicit_new_windows(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::explorer::AdminMode::Desktop));
+    check_single_window_handoff(cx);
+}
+
+fn check_single_window_handoff(cx: &mut TestAppContext) {
     let fs = fake_fs();
     let (ws, vcx) = setup_workspace(cx, Arc::clone(&fs), r"C:\a");
     let first = ws.update(vcx, |ws, _| ws.active_view().clone());

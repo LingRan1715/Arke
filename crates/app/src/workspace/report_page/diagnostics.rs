@@ -135,18 +135,18 @@ pub(super) fn exe_place(
     (ExePlace::Other, format!("{root}{}", mask_names(rest)))
 }
 
-/// How this copy was installed, from what owns the exe: a package manager, the installer (for
-/// all users when it put Arke in Program Files), or nobody (a plain exe); and whether it keeps
+/// How this copy was installed, from what owns the exe: a package manager, the installer
+/// (including registered custom locations), or nobody (a plain exe); and whether it keeps
 /// its files next to it (portable).
 pub(super) fn install_method(
     manager: Option<PackageManager>,
     setup: bool,
     portable: bool,
-    place: ExePlace,
+    all_users: bool,
 ) -> String {
     let method = match manager {
         Some(manager) => manager.name(),
-        None if setup && place == ExePlace::ProgramFiles => "installer, all users",
+        None if setup && all_users => "installer, all users",
         None if setup => "installer, this user",
         None if portable => return "portable".to_owned(),
         None => "plain exe",
@@ -163,13 +163,17 @@ fn install_line() -> String {
     let exe = std::env::current_exe()
         .map_or_else(|_| String::new(), |exe| exe.to_string_lossy().into_owned());
     let (place, path) = exe_place(&exe, &exe_roots());
+    #[cfg(windows)]
+    let all_users = crate::platform::sys::machine_install(std::path::Path::new(&exe));
+    #[cfg(not(windows))]
+    let all_users = place == ExePlace::ProgramFiles;
     format!(
         "- Install: {} ({}: {path})\n",
         install_method(
             crate::update::package_manager(),
             crate::update::installed_by_setup(),
             crate::platform::paths::portable_dir().is_some(),
-            place,
+            all_users,
         ),
         place.name()
     )
@@ -619,23 +623,22 @@ mod tests {
 
     #[test]
     fn the_install_method_follows_what_owns_the_exe() {
-        use ExePlace::{LocalAppData, Other, ProgramFiles};
         assert_eq!(
-            install_method(None, true, false, ProgramFiles),
+            install_method(None, true, false, true),
             "installer, all users"
         );
         assert_eq!(
-            install_method(None, true, false, LocalAppData),
+            install_method(None, true, false, false),
             "installer, this user"
         );
-        assert_eq!(install_method(None, false, true, Other), "portable");
-        assert_eq!(install_method(None, false, false, Other), "plain exe");
+        assert_eq!(install_method(None, false, true, false), "portable");
+        assert_eq!(install_method(None, false, false, false), "plain exe");
         assert_eq!(
-            install_method(Some(PackageManager::Scoop), false, false, Other),
+            install_method(Some(PackageManager::Scoop), false, false, false),
             "Scoop"
         );
         assert_eq!(
-            install_method(Some(PackageManager::Winget), false, true, LocalAppData),
+            install_method(Some(PackageManager::Winget), false, true, false),
             "winget, portable"
         );
     }

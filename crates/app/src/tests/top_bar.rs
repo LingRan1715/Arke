@@ -32,7 +32,7 @@ fn the_title_row_marks_an_administrators_arke(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("admin-mark").is_none());
     screen::connect(cx);
     let label = rust_i18n::t!("title.admin");
-    cx.update(|_, cx| cx.set_global(AdminMode));
+    cx.update(|_, cx| cx.set_global(AdminMode::Standalone));
     settle(cx);
     let mark = cx.debug_bounds("admin-mark").expect("the shield");
     let row = cx.debug_bounds("title-row").expect("the title row");
@@ -44,6 +44,18 @@ fn the_title_row_marks_an_administrators_arke(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("settings-page-title").is_some());
     assert!(settings.find(&label).is_some());
     assert!(cx.debug_bounds("admin-mark").is_some());
+    cx.update(|_, cx| {
+        cx.set_global(AdminMode::Desktop);
+        cx.refresh_windows();
+    });
+    settle(cx);
+    let desktop = screen::Screen::read(cx);
+    assert!(
+        desktop
+            .find(&rust_i18n::t!("title.admin_desktop"))
+            .is_some()
+    );
+    assert!(desktop.find(&label).is_none());
 }
 
 /// Whether a screen reader reads the pane row's button `id` as focused: the one the keyboard is

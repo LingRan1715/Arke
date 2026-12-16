@@ -468,10 +468,9 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..usize::try_from(len).unwrap_or(0)])
 }
 
-/// Whether the window belongs to a process above Arke's integrity level (an elevated File Explorer
-/// next to a normal Arke), or one that can't be inspected: not ours to touch. With UAC turned off
-/// every program, Arke included, runs at the same high level, and those windows are Arke's (#343).
-fn above_us(hwnd: HWND) -> bool {
+/// Ignore unverified windows and higher levels. An elevated resident also ignores
+/// lower levels, while same-level elevated desktops still work (#343).
+fn outside_takeover_level(hwnd: HWND) -> bool {
     let (theirs, ours) = levels(window_pid(hwnd));
     leaves_to_explorer(theirs, ours)
 }
@@ -510,7 +509,7 @@ fn describe_used_before(opened: HWND) -> String {
     };
     let pid = window_pid(window);
     let (theirs, ours) = levels(pid);
-    let exe = if leaves_to_explorer(theirs, ours) {
+    let exe = if above_or_unknown(theirs, ours) {
         super::inuse::exe_name(pid)
     } else {
         None
@@ -524,7 +523,7 @@ fn used_before_text(found: Option<(Option<u32>, Option<u32>)>, exe: Option<&str>
     let named = exe.map_or_else(String::new, |exe| format!(" ({exe})"));
     match found {
         None => "no program in use before found".to_owned(),
-        Some((theirs, ours)) if !leaves_to_explorer(theirs, ours) => {
+        Some((theirs, ours)) if !above_or_unknown(theirs, ours) => {
             "program in use before not above Arke's level".to_owned()
         }
         Some((Some(_), Some(_))) => format!("program in use before{named} above Arke's level"),
@@ -572,11 +571,15 @@ fn cloaked(hwnd: HWND) -> bool {
 }
 
 /// Unknown levels count as above.
-const fn leaves_to_explorer(theirs: Option<u32>, ours: Option<u32>) -> bool {
+const fn above_or_unknown(theirs: Option<u32>, ours: Option<u32>) -> bool {
     match (theirs, ours) {
         (Some(theirs), Some(ours)) => theirs > ours,
         _ => true,
     }
+}
+
+fn leaves_to_explorer(theirs: Option<u32>, ours: Option<u32>) -> bool {
+    above_or_unknown(theirs, ours) || (ours.is_some_and(|level| level >= 0x3000) && theirs != ours)
 }
 
 /// The mandatory integrity level (the RID: 0x2000 medium, 0x3000 high) of `process`'s token.
@@ -995,9 +998,9 @@ impl Watch {
             log::info!("takeover: Shift held, leaving {parsing} to Explorer");
             return None;
         }
-        if above_us(hwnd) {
+        if outside_takeover_level(hwnd) {
             log::info!(
-                "takeover: window above Arke's integrity level, leaving {parsing} to Explorer"
+                "takeover: incompatible window integrity level, leaving {parsing} to Explorer"
             );
             return None;
         }
@@ -1438,7 +1441,7 @@ impl Early {
             return None;
         }
         if leaves_to_explorer(integrity_level(*process.0), self.ours) {
-            log::info!("takeover: early: launcher above Arke's integrity level, leaving it");
+            log::info!("takeover: early: incompatible launcher integrity level, leaving it");
             return None;
         }
         let Some(launched) = takeover::launch_target(&launch, on_disk) else {
@@ -2435,12 +2438,12 @@ mod tests {
     }
 
     /// #343: with UAC turned off File Explorer and Arke run at the same high level, and Arke takes
-    /// the window. Only a level above Arke's, or one it can't read, is left to File Explorer.
+    /// the window. A restricted resident must not take over a standard window.
     #[test]
-    fn only_a_level_above_arkes_is_left_to_explorer() {
+    fn elevated_desktop_takeover_requires_the_same_integrity_level() {
         assert!(!leaves_to_explorer(Some(0x3000), Some(0x3000)));
         assert!(!leaves_to_explorer(Some(0x2000), Some(0x2000)));
-        assert!(!leaves_to_explorer(Some(0x2000), Some(0x3000)));
+        assert!(leaves_to_explorer(Some(0x2000), Some(0x3000)));
         assert!(leaves_to_explorer(Some(0x3000), Some(0x2000)));
         assert!(leaves_to_explorer(None, Some(0x2000)));
         // SAFETY: the pseudo handle of this process needs no closing.
@@ -2454,6 +2457,10 @@ mod tests {
     #[test]
     fn the_program_before_is_named_only_above_arkes_level() {
         let (medium, high) = (Some(0x2000), Some(0x3000));
+        assert_eq!(
+            used_before_text(Some((medium, high)), None),
+            "program in use before not above Arke's level"
+        );
         assert_eq!(
             used_before_text(Some((high, medium)), Some("Tool.exe")),
             "program in use before (Tool.exe) above Arke's level"

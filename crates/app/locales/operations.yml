@@ -2522,6 +2522,18 @@ title.admin:
   fr: "Exécuté en tant qu'administrateur : chaque dossier ouvert par un autre programme a sa propre fenêtre. Démarrez Arke normalement pour l'éviter."
   ko: "관리자 권한으로 실행 중: 다른 프로그램이 여는 폴더마다 창이 따로 열립니다. Arke를 일반 모드로 시작하면 이런 일이 없습니다."
   th: "กำลังทำงานในฐานะผู้ดูแลระบบ: โฟลเดอร์ที่เปิดจากโปรแกรมอื่นจะเปิดในหน้าต่างของตัวเอง เริ่ม Arke แบบปกติเพื่อหลีกเลี่ยงปัญหานี้"
+title.admin_desktop:
+  en: "Arke and the desktop are running as administrator. Only elevated apps in this session can forward folders."
+  zh-TW: "Arke 和桌面都以系統管理員身分執行。只有本次登入中已提升權限的程式能轉交資料夾。"
+  zh-CN: "Arke 和桌面均以管理员身份运行。仅允许本次登录中已提升权限的程序转交文件夹。"
+  de: "Arke und der Desktop laufen als Administrator. Nur Programme mit erhöhten Rechten in dieser Sitzung können Ordner übergeben."
+  es: "Arke y el escritorio se ejecutan como administrador. Solo las aplicaciones con privilegios elevados de esta sesión pueden enviar carpetas."
+  pt-BR: "O Arke e a área de trabalho estão em modo administrador. Apenas aplicativos com privilégios elevados nesta sessão podem encaminhar pastas."
+  ja: "Arke とデスクトップは管理者として実行中です。このセッションで昇格したアプリのみフォルダーを転送できます。"
+  ru: "Arke и рабочий стол запущены от имени администратора. Передавать папки могут только приложения с повышенными правами в этом сеансе."
+  fr: "Arke et le bureau fonctionnent en mode administrateur. Seules les applications avec des droits élevés dans cette session peuvent transmettre des dossiers."
+  ko: "Arke와 데스크톱이 관리자 권한으로 실행 중입니다. 이 세션에서 권한이 상승된 앱만 폴더를 전달할 수 있습니다."
+  th: "Arke และเดสก์ท็อปทำงานในฐานะผู้ดูแลระบบ เฉพาะแอปที่ยกระดับสิทธิ์ในเซสชันนี้เท่านั้นที่ส่งต่อโฟลเดอร์ได้"
 ops.center_title:
   en: "File operations"
   zh-TW: "檔案操作"

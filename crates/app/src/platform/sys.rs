@@ -327,7 +327,7 @@ pub(crate) use super::windows::elevation::{
 };
 
 #[cfg(windows)]
-pub(crate) use super::windows::admin_session::migration_command;
+pub(crate) use super::windows::admin_session::{machine_install, migration_command};
 
 #[cfg(windows)]
 pub(crate) use super::windows::redirection_guard::{

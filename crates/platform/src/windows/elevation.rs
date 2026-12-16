@@ -10,8 +10,8 @@
 //! says so in the log. So does an Arke started as another account (an administrator's, typed into
 //! the UAC prompt): the shell would start it as the account signed in (#1036).
 //!
-//! If the whole desktop is elevated there is no normal shell to relaunch through.
-//! Keep any explicitly opened window standalone and never change the UAC policy.
+//! An already elevated desktop of the same account can host a restricted resident.
+//! Never request elevation or change UAC policy to obtain one.
 
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
 use windows::Win32::Security::{
@@ -28,20 +28,21 @@ use windows::core::Owned;
 pub(crate) enum Shell {
     /// No desktop shell window (Explorer isn't running, or another shell replaces it).
     Missing,
-    /// The shell runs as administrator too (UAC off, the built-in Administrator account): what it
-    /// starts is elevated as well.
+    /// The shell runs elevated under the same verified user.
     Elevated,
     /// The shell runs as the user: what it starts isn't elevated.
     Standard,
-    /// The shell runs as another account than this Arke, not elevated.
+    /// The shell runs as another account or its account cannot be verified.
     OtherUser,
 }
 
 /// What a starting Arke does about running as administrator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
-    /// Only a verified non-elevated process may become resident.
+    /// Ordinary residency and shell integration.
     Normal,
+    /// Already elevated like the desktop. No COM or automation, restricted pipe only.
+    ElevatedDesktop,
     /// Elevated alone: never become resident; with no resident Arke to hand over to, start again
     /// through the desktop shell and exit.
     Relaunch,
@@ -66,7 +67,8 @@ pub enum Why {
 pub(crate) const fn decide(elevated: bool, relaunched: bool, shell: Shell) -> Plan {
     match (elevated, relaunched, shell) {
         (false, ..) => Plan::Normal,
-        (true, _, Shell::Elevated) | (true, true, _) => Plan::Standalone(Why::StillElevated),
+        (true, _, Shell::Elevated) => Plan::ElevatedDesktop,
+        (true, true, _) => Plan::Standalone(Why::StillElevated),
         (true, false, Shell::Missing) => Plan::Standalone(Why::NoShell),
         (true, false, Shell::OtherUser) => Plan::Standalone(Why::OtherUser),
         (true, false, Shell::Standard) => Plan::Relaunch,
@@ -88,7 +90,7 @@ pub fn plan() -> Plan {
 /// this one exits now; `false`: it runs here, without residency (the log says why).
 pub fn start_unelevated(plan: Plan) -> bool {
     match plan {
-        Plan::Normal => false,
+        Plan::Normal | Plan::ElevatedDesktop => false,
         Plan::Relaunch => match super::redirection_guard::relaunch() {
             Ok(()) => {
                 log::info!("started as administrator: started again through the desktop shell");
@@ -159,10 +161,14 @@ fn shell() -> Shell {
     drop(process);
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let ours = process_user(unsafe { GetCurrentProcess() });
-    if elevated == Some(true) {
-        Shell::Elevated
-    } else if theirs.is_some() && ours.is_some() && theirs != ours {
+    classify_shell(elevated, ours.as_deref(), theirs.as_deref())
+}
+
+fn classify_shell(elevated: Option<bool>, ours: Option<&[u8]>, theirs: Option<&[u8]>) -> Shell {
+    if ours.is_none() || ours != theirs {
         Shell::OtherUser
+    } else if elevated == Some(true) {
+        Shell::Elevated
     } else {
         Shell::Standard
     }
@@ -212,19 +218,23 @@ fn process_elevated(process: HANDLE) -> Option<bool> {
     unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
     // SAFETY: OpenProcessToken returned a new handle that only this function holds.
     let token = unsafe { Owned::new(token) };
+    token_elevated(*token)
+}
+
+/// Elevation of an open process or impersonation token. Unknown is not authorization.
+pub fn token_elevated(token: HANDLE) -> Option<bool> {
     let mut elevation = TOKEN_ELEVATION::default();
     let mut len = 0u32;
     // SAFETY: the buffer is the TOKEN_ELEVATION above and the length passed is its size.
     let read = unsafe {
         GetTokenInformation(
-            *token,
+            token,
             TokenElevation,
             Some((&raw mut elevation).cast()),
             size_of::<TOKEN_ELEVATION>() as u32,
             &raw mut len,
         )
     };
-    drop(token);
     read.ok()?;
     Some(elevation.TokenIsElevated != 0)
 }
@@ -412,12 +422,23 @@ mod tests {
     }
 
     #[test]
-    fn an_elevated_desktop_cannot_create_a_resident_session() {
+    fn only_a_verified_same_user_elevated_desktop_can_host_a_restricted_resident() {
+        let me = Some(&[1u8][..]);
+        let other = Some(&[2u8][..]);
         for relaunched in [false, true] {
             assert_eq!(
-                decide(true, relaunched, Shell::Elevated),
-                Plan::Standalone(Why::StillElevated)
+                decide(true, relaunched, classify_shell(Some(true), me, me)),
+                Plan::ElevatedDesktop
             );
+            for (ours, theirs) in [(me, other), (me, None), (None, me), (None, None)] {
+                let shell = classify_shell(Some(true), ours, theirs);
+                assert!(matches!(
+                    decide(true, relaunched, shell),
+                    Plan::Standalone(_)
+                ));
+            }
         }
+        assert_eq!(classify_shell(None, me, me), Shell::Standard);
+        assert_eq!(classify_shell(Some(false), me, me), Shell::Standard);
     }
 }
