@@ -2,7 +2,7 @@
 # Keep this list aligned with Settings in crates/app/src/settings.rs. Startup,
 # system integration, updates, remote accounts, history and sessions stay local.
 $preferenceKeys = @(
-    'desktop_menu', 'menu_hidden', 'menu_order', 'menu_pinned', 'menu_pin_owners',
+    'desktop_menu', 'menu_hidden', 'menu_order', 'menu_layout', 'menu_pinned', 'menu_pin_owners',
     'menu_pin_types', 'menu_pin_seen', 'expand_more_options', 'copy_path_style', 'open_with_extra',
     'theme', 'dark_shade', 'accent', 'tint', 'material', 'backdrop', 'font', 'language',
     'background_image', 'background_opacity', 'ui_scale', 'density', 'tab_layout', 'tab_strip_place',
@@ -28,7 +28,7 @@ function Read-ArkePreferences([string]$File, [string]$Label) {
         $raw = [IO.File]::ReadAllText($File, [Text.UTF8Encoding]::new($false, $true))
         $obj = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
         if (!$raw.TrimStart().StartsWith('{') -or !$obj.tab_layout -or !$obj.density) { throw 'invalid settings' }
-        foreach ($key in 'menu_hidden','menu_order','menu_pinned','pinned','favorite_files','favorites') {
+        foreach ($key in 'menu_hidden','menu_order','menu_layout','menu_pinned','pinned','favorite_files','favorites') {
             if ($null -ne $obj.$key -and $obj.$key -isnot [array]) { throw 'invalid list' }
         }
         foreach ($key in 'desktop_menu','expand_more_options','show_hidden','keep_running') {
@@ -72,6 +72,16 @@ function Get-ArkePreferencePlan {
             $field = $to.PSObject.Properties[$key]
             if ($field) { $field.Value = $value.Value }
             else { $to | Add-Member -NotePropertyName $key -NotePropertyValue $value.Value }
+        }
+    }
+    # Only the menu came from another schema. Never downgrade the target file
+    # (that would rerun unrelated migrations, including network thumbnails).
+    $to.PSObject.Properties.Remove('portable_menu_version')
+    if ($from.PSObject.Properties['menu_layout'] -or $from.PSObject.Properties['menu_order']) {
+        if (!$from.PSObject.Properties['menu_layout']) { $to.PSObject.Properties.Remove('menu_layout') }
+        if (!$from.PSObject.Properties['menu_order']) { $to.PSObject.Properties.Remove('menu_order') }
+        if (([int]$from.version -lt 3) -ne ([int]$to.version -lt 3)) {
+            $to | Add-Member -NotePropertyName portable_menu_version -NotePropertyValue ([int]$from.version)
         }
     }
     # Acrylic is saved as material=mica plus backdrop=acrylic. Leaving the

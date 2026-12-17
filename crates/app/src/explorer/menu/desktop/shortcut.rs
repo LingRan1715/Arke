@@ -63,8 +63,9 @@ pub(in crate::explorer::menu) fn prefetch(
     shell: Arc<dyn Shell>,
     tx: flume::Sender<AppEvent>,
     paths: Vec<PathBuf>,
-    request: u64,
+    pending: Arc<super::super::windows_menu::PackagedReads>,
 ) -> Query {
+    let request = pending.request;
     let (send, ready): (Query, _) = flume::bounded(1);
     crate::explorer::spawn_thread("shortcut-verbs", move || {
         let source = MenuHandler::desktop_shortcut();
@@ -87,6 +88,7 @@ pub(in crate::explorer::menu) fn prefetch(
             result,
         }
         .send(&tx, &shell);
+        drop(pending);
         let groups = if known.loose >= 2 && !tx.is_disconnected() {
             read_groups(shell.as_ref(), &tx, &paths, request)
         } else {
@@ -294,27 +296,42 @@ impl ContextMenu {
 
     /// Use the existing pinned-row layout so late commands keep the highlight
     /// and open popup in place. This does not change the user's saved pins.
-    pub(in crate::explorer::menu) fn file_action_rows(&mut self, found: &mut Vec<E>) {
+    pub(in crate::explorer::menu) fn file_action_rows(
+        &mut self,
+        found: &mut Vec<(String, E)>,
+        pinned: &[String],
+    ) {
         let Some(rows) = self.shell_children() else {
             return;
         };
-        let share = rows.iter().find_map(|row| {
-            let E::Item(item) = row else { return None };
-            if !command_item(row, "Windows.ModernShare") {
+        let action = |verb: &str| {
+            rows.iter().enumerate().find_map(|(ix, row)| {
+                if !command_item(row, verb) || self.hides_item(ix, row) {
+                    return None;
+                }
+                let key = entry_pin(row)?;
+                if pinned.iter().any(|k| k == key) {
+                    return None;
+                }
+                Some((key.to_owned(), row.clone()))
+            })
+        };
+        let mut share = action("Windows.ModernShare");
+        if let Some(admin) = action("runas") {
+            found.push(admin);
+        }
+        if !self.entries.iter().any(|e| matches!(e, E::Actions(_)))
+            && let Some(row) = share.take()
+        {
+            found.push(row);
+        }
+        let share = share.and_then(|(_, row)| {
+            let E::Item(mut button) = row else {
                 return None;
-            }
-            let mut button = item.clone();
+            };
             button.glyph = Some(Icon::Share);
             button.access = None;
             Some(button)
-        });
-        if let Some(admin) = rows.iter().find(|e| command_item(e, "runas"))
-            && !found.iter().any(|r| command_item(r, "runas"))
-        {
-            found.push(admin.clone());
-        }
-        found.retain(|row| {
-            !command_item(row, "Windows.ModernShare") && !command_item(row, "delete")
         });
         if self.shell_request.is_none() && self.shell_session.is_none() {
             self.shortcut_query = None;
@@ -323,11 +340,11 @@ impl ContextMenu {
         if let Some(rows) = self.shortcut_space
             && rows > found.len()
         {
-            found.push(placeholder(rust_i18n::t!("menu.loading")));
+            found.push((String::new(), placeholder(rust_i18n::t!("menu.loading"))));
         }
         if self.expanded {
             self.pinned_keys
-                .extend(found.iter().filter_map(entry_pin).map(str::to_owned));
+                .extend(found.iter().map(|(key, _)| key.clone()));
             self.pinned_keys
                 .extend(share.iter().filter_map(|b| b.pin.clone()));
         }

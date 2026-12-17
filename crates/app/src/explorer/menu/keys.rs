@@ -12,8 +12,8 @@ use super::{
 use crate::explorer::Explorer;
 
 /// Hover delay before a submenu opens or switches, so moving diagonally into a submenu doesn't
-/// close it.
-const SUBMENU_DELAY: Duration = Duration::from_millis(180);
+/// close it. The sort flyout's submenus wait as long (`explorer/sortopts.rs`).
+pub(in crate::explorer) const SUBMENU_DELAY: Duration = Duration::from_millis(180);
 
 /// How far (physical pixels) the pointer may drift from where a menu opened and still count as
 /// resting there.
@@ -150,38 +150,39 @@ impl Explorer {
             && !mods.function
             && let Some(menu) = self.context_menu.open.as_ref()
             && menu.open.is_empty()
-            && (self.desktop_root.is_some()
-                || (mods.control && mods.shift && !mods.alt && keystroke.key == "c"))
+            && let Some(chord) = crate::commands::chord_of(keystroke)
         {
-            use super::MenuCommand as C;
-            let action = match (mods.control, mods.alt, mods.shift, keystroke.key.as_str()) {
-                (false, false, false, "f5") => Some(C::Refresh),
-                (true, false, false, "v") => Some(C::Paste),
-                (false, true, false, "enter") => Some(C::Properties),
-                (true, false, true, "c") => Some(C::CopyPath),
-                (true, false, true, "a") => Some(C::AddToShelf),
-                (true, false, false, "enter") => Some(C::OpenInNewTab),
-                (true, false, false, "c") => Some(C::Copy),
-                (true, false, false, "x") => Some(C::Cut),
-                (false, false, false, "f2") => Some(C::Rename),
-                (false, false, false, "delete") => Some(C::Delete),
-                _ => None,
+            let shortcuts = &crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .shortcuts;
+            let matches = |command| {
+                let action = super::desktop::equivalent(command);
+                if action == super::MenuCommand::Properties {
+                    return self.desktop_root.is_some()
+                        && mods.alt
+                        && !mods.control
+                        && !mods.shift
+                        && keystroke.key == "enter";
+                }
+                if self.desktop_root.is_none() && action != super::MenuCommand::CopyPath {
+                    return false;
+                }
+                super::command_id(action)
+                    .and_then(crate::commands::find)
+                    .is_some_and(|cmd| crate::commands::keys_of(cmd, shortcuts).contains(&chord))
             };
-            if let Some(wanted) = action
-                && let Some(command) = menu.entries.iter().find_map(|row| {
-                    let items = match row {
-                        MenuEntry::Item(item) => std::slice::from_ref(item),
-                        MenuEntry::Actions(items) => items.as_slice(),
-                        _ => return None,
-                    };
-                    items
-                        .iter()
-                        .find(|item| {
-                            item.enabled && super::desktop::equivalent(item.command) == wanted
-                        })
-                        .map(|item| item.command)
-                })
-            {
+            if let Some(command) = menu.entries.iter().find_map(|row| {
+                let items = match row {
+                    MenuEntry::Item(item) => std::slice::from_ref(item),
+                    MenuEntry::Actions(items) => items.as_slice(),
+                    _ => return None,
+                };
+                items
+                    .iter()
+                    .find(|item| item.enabled && matches(item.command))
+                    .map(|item| item.command)
+            }) {
                 cx.stop_propagation();
                 self.run_menu_command(command, window, cx);
                 return;
@@ -287,6 +288,9 @@ impl Explorer {
         true
     }
 
+    /// Enter: opens the highlighted submenu or runs the highlighted row. On one that can't be
+    /// picked (greyed while the highlight was on it) nothing happens and the menu stays, as a
+    /// click on it does; with no row highlighted the menu closes.
     pub(super) fn menu_confirm(
         &mut self,
         _: &MenuConfirm,
@@ -303,8 +307,10 @@ impl Explorer {
                 _ => None,
             }
         });
+        let on_row = (self.context_menu.open.as_ref()).is_some_and(|m| m.highlighted.is_some());
         match command {
             Some(command) => self.run_menu_command(command, window, cx),
+            None if on_row => {}
             None => self.close_menu(window, cx),
         }
     }

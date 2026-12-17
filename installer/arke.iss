@@ -191,8 +191,8 @@ Type: files; Name: "{app}\arke.exe.kept*"
 [Icons]
 ; The installed copy's AppUserModelID (`crates/platform/src/windows/app_id.rs`): pinned from
 ; these, Arke shares the taskbar button of its windows (#589).
-Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"
-Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"; Tasks: desktopicon
+Name: "{autoprograms}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"; Check: IsFirstInstall
+Name: "{autodesktop}\Arke"; Filename: "{app}\arke.exe"; AppUserModelID: "LingRan1715.Arke"; Check: IsFirstInstall; Tasks: desktopicon
 
 [Registry]
 ; All users only (#451): "Open folders in Arke" points folders at Arke's COM class from HKCU, but a
@@ -235,6 +235,17 @@ var
 function MachineInstalled: Boolean;
 begin
   Result := RegKeyExists(HKLM64, UninstallKey);
+end;
+
+{ Upgrades leave shortcuts where the user put them, including deleted shortcuts. }
+function IsFirstInstall: Boolean;
+begin
+  Result := not Upgrading;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectTasks) and MachineInstalled;
 end;
 
 function RegisteredDir(Dir: String): Boolean;

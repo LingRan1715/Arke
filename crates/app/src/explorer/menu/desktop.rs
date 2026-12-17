@@ -31,7 +31,7 @@ fn row(title: impl Into<SharedString>, cmd: A) -> E {
         _ => return item(title, None, C::Desktop(cmd)),
     };
     let shortcut = match cmd {
-        A::Refresh => Some("F5"),
+        A::Refresh | A::CopyPath => super::KEYED,
         A::Properties => Some("Alt+Enter"),
         _ => None,
     };
@@ -47,7 +47,7 @@ fn sub(key: &'static str, title: Cow<'static, str>, children: Vec<E>, icon: Opti
         children,
         shell: false,
         lazy: None,
-        key: Some(key),
+        key: Some(if key == "sort_by" { "view" } else { key }),
         pin: None,
     }
 }
@@ -84,7 +84,7 @@ fn background_entries(sel: &Selection, can_paste: bool) -> Vec<E> {
         item_if(
             can_paste,
             lab("paste", t!("menu.paste")),
-            Some("Ctrl+V"),
+            super::KEYED,
             C::Desktop(A::Paste),
         ),
         E::Separator,
@@ -130,6 +130,9 @@ pub(super) fn adapt_items(items: &mut [E], targets: &[(PathBuf, bool)]) {
         match entry {
             E::Item(i) => match i.command {
                 C::Open => i.command = C::Desktop(A::Open),
+                C::Cut => i.command = C::Desktop(A::Cut),
+                C::Copy => i.command = C::Desktop(A::Copy),
+                C::Rename if single => i.command = C::Desktop(A::Rename),
                 C::OpenTerminal => i.command = C::Desktop(A::Terminal),
                 C::CopyPath => i.command = C::Desktop(A::CopyPath),
                 C::Properties => i.command = C::Desktop(A::Properties),
@@ -305,7 +308,12 @@ impl Explorer {
 
     /// The virtual desktop offers commands the filesystem background lacks.
     /// Query both in the isolated host: the latter also has folder-only actions.
-    pub(super) fn request_desktop_commands(&self, paths: Vec<PathBuf>, request: u64) {
+    pub(super) fn request_desktop_commands(
+        &self,
+        paths: Vec<PathBuf>,
+        reads: Arc<super::windows_menu::PackagedReads>,
+    ) {
+        let request = reads.request;
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("desktop-commands", move || {
@@ -325,6 +333,7 @@ impl Explorer {
                 result,
             }
             .send(&tx, &shell);
+            drop(reads);
         });
     }
 
@@ -375,7 +384,14 @@ impl Explorer {
             self.target_menu(position, sel.targets, false, cx)
         } else {
             let entries = special_entries(&sel, self.services.shell.clipboard_has_files());
-            let mut menu = ContextMenu::new(position, entries, cx.focus_handle(), sel.targets);
+            let entries = super::build::as_set(entries, false, cx);
+            let mut menu = ContextMenu::new(
+                position,
+                entries,
+                cx.focus_handle(),
+                sel.targets,
+                Some(&**cx),
+            );
             self.add_windows_menu(&mut menu, cx);
             menu
         };
@@ -410,7 +426,7 @@ pub(super) const fn glyph(action: A) -> Option<Icon> {
 
 /// Arke already offers these actions on the desktop. Apply the same duplicate
 /// filtering as a tab without changing where the desktop's commands are executed.
-pub(super) fn equivalent(command: C) -> C {
+pub(super) const fn equivalent(command: C) -> C {
     match command {
         C::Desktop(A::Open | A::VirtualOpen) => C::Open,
         C::Desktop(A::Cut) => C::Cut,

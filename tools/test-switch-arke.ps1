@@ -232,6 +232,21 @@ try {
     Assert-Condition ((Get-ArkePreferenceHash $sync.Backup) -ceq $oldHash) '出现新改动时保留可恢复的备份'
     Assert-Condition ([IO.File]::ReadAllText($sourceFile) -ceq $sourceText) '所有分支只读安装版设置'
 
+    # Test both directions of the schema mismatch on isolated settings only.
+    $v4 = $targetText.Replace('"version":2','"version":4,"network_thumbnails":false,"menu_layout":["copy"]')
+    [IO.File]::WriteAllText($targetFile, $v4)
+    $plan = Get-ArkePreferencePlan
+    $old = ConvertFrom-Json -InputObject $plan.Json
+    Assert-Condition ($old.portable_menu_version -eq 2 -and $old.version -eq 4 -and !$old.network_thumbnails -and !$old.PSObject.Properties['menu_layout']) '旧安装版覆盖新版便携菜单时不降级文件'
+    $newSource = $sourceText.Replace('"version":2','"version":4,"menu_layout":["copy","-","open"]')
+    [IO.File]::WriteAllText($sourceFile, $newSource)
+    [IO.File]::WriteAllText($targetFile, $targetText)
+    $plan = Get-ArkePreferencePlan
+    $new = ConvertFrom-Json -InputObject $plan.Json
+    Assert-Condition ($new.portable_menu_version -eq 4 -and $new.version -eq 2 -and ($new.menu_layout -join ',') -ceq 'copy,-,open') '新版菜单按原样传给旧便携副本'
+    Assert-Condition ([IO.File]::ReadAllText($sourceFile) -ceq $newSource) '菜单同步不改安装版'
+    [IO.File]::WriteAllText($sourceFile, $sourceText)
+    [IO.File]::WriteAllText($targetFile, $modified)
     $bad = [pscustomobject]@{
         Version=1; Id=[Guid]::NewGuid().ToString('N'); Portable=$portable
         Original=$initial.Clone(); ProcessId=1234; Started='123'

@@ -4,6 +4,10 @@
 
 [补丁维护](#补丁文件) · [Linux 窗口](#gpui-pre-linux-0314) · [Linux 渲染](#gpui-pre-wgpu-0314) · [Windows](#gpui-pre-windows-0314) · [无障碍](#accesskit_windows-0340) · [输入法](#xim-ctext-030) · [GPUI 核心](#gpui-pre-0314)
 
+## 0.14 候选版补丁
+
+本次同步自[上游 8a2e0dd3 的补丁说明](https://github.com/Koimsurai/Arke/blob/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08/third_party/README.md)。Windows 窗口补丁修正自绘标题栏与系统按钮重叠、虚拟文件拖放、长按键和退出处理。GPUI 核心同步窗口尺寸、键盘状态与指针离开处理。另有 Windows 无障碍控件和文件名匹配修正。具体文件见对应目录下的补丁及 [第三方声明](../THIRD_PARTY_NOTICES.md)。
+
 ## 补丁文件
 
 [patches](patches/) 下按包名分目录保存与原始发布包的差异。升级时可以重放补丁，检查时能发现尚未记录的改动。

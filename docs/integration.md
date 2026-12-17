@@ -46,6 +46,7 @@ echo {"v":1,"cmd":"state"} | arke.exe --api -
 - `--api -` 从标准输入读取 JSON，避免处理命令行里的引号。标准输出为一行 UTF-8 JSON。成功时退出码为 0，错误回复为 1。
 - 程序已运行时，请求通过单实例管道交给它。`open` 和 `run` 默认作用于最近使用的主窗口。命令行中的相对路径以调用目录为基准。
 - 普通模式未运行时，`state` 返回 `{"v":1,"windows":[]}`。`commands` 可以直接回答。`open` 和 `run` 会先启动 Arke。`search` 需要现成索引，不能用时返回 `unavailable`，不会主动启动程序。
+- 运行 `arke.exe "D:\pack.zip"` 可将支持的压缩包作为文件夹打开。也可指定包内目录，例如 `D:\pack.zip\photos`。
 - 直接运行 `arke.exe "D:\Folder"` 仍可打开目录。单窗口模式下通常会在最近窗口新建标签。`arke.exe --search "text"` 直接打开全盘搜索窗口，必要时启动应用。它与只返回结果的 JSON 搜索请求用途不同。
 
 ## 请求
@@ -120,7 +121,7 @@ echo {"v":1,"cmd":"state"} | arke.exe --api -
 | `location.kind` | 其他字段 | 含义 |
 | --- | --- | --- |
 | `folder` | `path` | 文件夹、驱动器或网络共享 |
-| `remote` | `url` | SFTP 或 WebDAV 位置 |
+| `remote` | `url` | SFTP、WebDAV 或 FTP 位置 |
 | `search` | `query`，限定范围时还有 `path` | 搜索结果。全盘搜索省略路径 |
 | `home` | 无 | 主页 |
 | `recycle_bin` | 无 | 回收站 |

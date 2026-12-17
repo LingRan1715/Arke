@@ -40,7 +40,7 @@ Source: "@BINARY@"; DestName: "arke-setup-check.exe"; Flags: dontcopy
 const
   UninstallKey = 'Test';
 var
-  Personal, Original, Machine, ErrorShown, OriginalFailed: Boolean;
+  Personal, Original, Machine, ErrorShown, OriginalFailed, Upgrading: Boolean;
   CheckExe, Notice, Opened: String;
   Button: Integer;
 
@@ -88,7 +88,10 @@ begin
     Expect(CheckDirectory(TestDir, False) = '', 'bundled directory check');
     Expect(not DirExists(TestDir), 'preview must not create files');
     Expect(CheckDirectory(ExpandConstant('{tmp}'), False) <> '', 'unsafe directory');
+    Expect(IsFirstInstall and not ShouldSkipPage(wpSelectTasks), 'first install offers shortcut');
     Machine := True;
+    Upgrading := MachineInstalled;
+    Expect(not IsFirstInstall and ShouldSkipPage(wpSelectTasks), 'upgrade leaves shortcuts alone');
     Expect(StartAllowed and (Notice = ''), 'machine-only update');
     Expect(RegisteredDir('D:\Apps\Arke'), 'reuse custom location');
     Expect(CheckDirectory('C:\Other', False) = CustomMessage('WrongDir'), 'reject redirect');

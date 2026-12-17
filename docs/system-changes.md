@@ -12,7 +12,7 @@
 | `%LOCALAPPDATA%\Arke` | 索引、日志和已下载的更新 |
 | `%LOCALAPPDATA%\Programs\Arke-Integrated` | 旧版仅为当前用户安装的目录，升级前请查看迁移说明 |
 | `C:\Program Files\Arke-Integrated` | 默认程序目录。新安装包也可选择其他受保护目录，实际位置以 Windows 登记为准 |
-| Windows 凭据管理器 | 仅在勾选记住密码后保存 SFTP 和 WebDAV 凭据 |
+| Windows 凭据管理器 | 仅在勾选记住密码后保存 SFTP、FTP 和 WebDAV 凭据 |
 
 普通模式下，登录启动和开始菜单选项通过相应的快捷方式实现。安装程序还会在 Windows 的“已安装的应用”中登记卸载项。便携测试版使用程序旁的 `data` 目录保存配置，详见[选择安装方式](installation.md#选择安装方式)。
 

@@ -184,7 +184,7 @@ fn desktop_menu_zip_matches_tab_and_honors_hidden_rows(cx: &mut TestAppContext) 
     cx.update(|window, cx| {
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
-                |st| st.menu_hidden = vec!["archive".into(), "shelf".into()],
+                |st| st.menu_hidden = vec!["extract".into(), "shelf".into()],
                 cx,
             );
         });
@@ -203,6 +203,7 @@ fn desktop_menu_zip_matches_tab_and_honors_hidden_rows(cx: &mut TestAppContext) 
     });
     let commands = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().commands());
     assert!(!commands.contains(&MenuCommand::ExtractHere));
+    assert!(commands.contains(&MenuCommand::Compress));
     assert!(!commands.contains(&MenuCommand::AddToShelf));
     assert!(commands.contains(&MenuCommand::MoveToNewFolder));
 }
@@ -224,6 +225,7 @@ fn desktop_menu_folder_supports_new_tab_and_subfolder(cx: &mut TestAppContext) {
             .contains(&t!("menu.new_folder_in").into_owned())
     );
     assert!(!commands.contains(&MenuCommand::ExtractHere));
+    assert!(commands.contains(&MenuCommand::Compress));
 }
 
 #[cfg(windows)]
@@ -725,7 +727,13 @@ fn shortcut_menu_matches_the_tab_with_custom_order_and_pins(cx: &mut TestAppCont
             s.update(
                 |st| {
                     st.menu_hidden = vec!["shelf".into()];
-                    st.menu_order = vec!["open".into(), "properties".into(), "copy_path".into()];
+                    st.menu_layout = crate::menu_layout::DEFAULT
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect();
+                    let open = st.menu_layout.iter().position(|s| s == "open").unwrap();
+                    st.menu_layout
+                        .insert(open, "pin:Run as administrator".into());
                     st.menu_pinned = vec!["Run as administrator".into()];
                 },
                 cx,
@@ -749,6 +757,10 @@ fn shortcut_menu_matches_the_tab_with_custom_order_and_pins(cx: &mut TestAppCont
         menu.icon_row_for_test()
     });
     assert_eq!(count(&rows, "Run as administrator"), 1);
+    assert_eq!(
+        rows[0], "Run as administrator",
+        "custom pin comes before Open"
+    );
     assert_eq!(count(&rows, &t!("menu.add_to_shelf")), 0);
     assert_eq!(count(&rows, &t!("menu.reveal_in_explorer")), 1);
     assert_eq!(actions.len(), 5);
@@ -769,6 +781,104 @@ fn shortcut_menu_matches_the_tab_with_custom_order_and_pins(cx: &mut TestAppCont
     );
     app.simulate_keystrokes("escape");
     assert!(desktop.shell_invoked.lock().is_empty());
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_layout_handles_detached_buttons_hidden_apps_and_remapped_keys(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    let mut layout = vec!["rename".to_owned(), "-".to_owned()];
+                    layout.extend(
+                        crate::menu_layout::DEFAULT
+                            .iter()
+                            .copied()
+                            .filter(|key| !key.starts_with("icon:"))
+                            .map(str::to_owned),
+                    );
+                    layout.extend(["cut", "copy", "delete"].map(str::to_owned));
+                    st.menu_layout = layout;
+                    st.menu_hidden = vec![crate::menu_layout::hidden_item("Run as administrator")];
+                    st.shortcuts
+                        .insert("copy_as_path".into(), vec!["ctrl-shift-p".into()]);
+                },
+                cx,
+            );
+        });
+    });
+    let shell = shortcut_shell();
+    let (tab, app) = tab_file_menu(cx, &shell, r"C:\Users\Public\Desktop", "QQ 试.LNK");
+    let rows = menu_labels(&tab, app).unwrap();
+    assert_eq!(rows[0], t!("menu.rename"));
+    assert_eq!(count(&rows, "Run as administrator"), 0);
+    assert_eq!(count(&rows, "Share"), 1);
+    app.simulate_keystrokes("escape");
+    let desktop = shortcut_shell();
+    let (view, app) = desktop_link(cx, &desktop, false);
+    assert_eq!(menu_labels(&view, app).unwrap(), rows);
+    view.update(app, |v, _| {
+        let menu = v.context_menu.open.as_ref().unwrap();
+        assert_eq!(
+            menu.shortcut_of(&t!("menu.copy_path")),
+            Some("Ctrl+Shift+P")
+        );
+        assert!(matches!(menu.entries[1], E::Separator));
+    });
+    app.simulate_keystrokes("ctrl-shift-c");
+    assert!(desktop.clipboard_text.lock().is_none());
+    app.simulate_keystrokes("ctrl-shift-p");
+    wait_shell_in(app, "custom copy path", || {
+        desktop.clipboard_text.lock().is_some()
+    });
+    assert!(
+        desktop
+            .clipboard_text
+            .lock()
+            .as_deref()
+            .unwrap()
+            .contains("QQ 试.LNK")
+    );
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn desktop_background_respects_the_shared_hidden_and_ordered_groups(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.menu_hidden = vec!["view".into(), "terminal".into()];
+                    let mut layout = vec!["copy_path".to_owned(), "-".into()];
+                    layout.extend(
+                        crate::menu_layout::DEFAULT
+                            .iter()
+                            .copied()
+                            .filter(|key| *key != "copy_path")
+                            .map(str::to_owned),
+                    );
+                    st.menu_layout = layout;
+                },
+                cx,
+            );
+        });
+    });
+    let (view, app) = desktop_background(cx, Arc::default(), false);
+    let rows = menu_labels(&view, app).unwrap();
+    assert_eq!(rows[0], t!("menu.copy_path"));
+    for key in [
+        "menu.view",
+        "settings.sort_by",
+        "menu.refresh",
+        "menu.open_terminal",
+    ] {
+        assert!(
+            !rows.iter().any(|row| row.starts_with(&*t!(key))),
+            "{rows:?}"
+        );
+    }
+    app.simulate_keystrokes("escape");
 }
 
 #[cfg(windows)]
