@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.3](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
 | [1.1.2](https://github.com/LingRan1715/Arke/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
 | [1.1.1](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
 | [1.1.0](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
@@ -15,6 +16,20 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.3 (2026-12-17)
+
+### Features
+
+- Arrange desktop and window context menus together. Preview each selection type, move separators, place pinned extensions among built-in commands and give shortcut buttons their own rows. Existing menu order migrates automatically.
+- Browse archives as folders, add files to ZIP archives and undo changes. Other supported archive formats remain read-only.
+- Highlight matches in search results, set grouping separately from sorting and view additional media columns.
+- Improve transfers to phones and network locations. Arke asks before using unencrypted FTP.
+
+### Fixes
+
+- Keep the original ZIP intact when a write fails or is cancelled. Preserve source files when a transfer is interrupted.
+- Ask before permanently deleting an item that cannot fit in the Recycle Bin. Respect shortcuts moved or removed before an upgrade.
 
 ## 1.1.2 (2026-12-16)
 

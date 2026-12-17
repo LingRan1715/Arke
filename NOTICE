@@ -49,6 +49,6 @@ elevated Windows desktops in version 1.1.2. Setup supports custom protected
 installation paths and explains how to migrate per-user installations.
 
 On 2026-12-17 LingRan1715 adapted Koimsurai/Arke v0.14.0-rc.1 (8a2e0dd3)
-for local testing. The personal edition shares menu layouts across desktop
+for version 1.1.3. The personal edition shares menu layouts across desktop
 and window views, preserves single-direction portable preferences, and
 keeps its own Windows installation, elevation and update policies.
