@@ -221,6 +221,15 @@ fn marquee_selects_results(cx: &mut TestAppContext) {
     drag_to(cx, "name:delta_x.txt", Modifiers::control());
     assert_eq!(selected(&view, cx), [ALPHA, DELTA, GAMMA]);
 
+    let end = point(start.x + px(40.), name_at(cx, "name:beta_x.txt").y);
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::control());
+    cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::control());
+    assert_eq!(selected(&view, cx), [ALPHA, BETA]);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::control());
+    assert!(view.update(cx, |v, _| v.search.mode));
+    assert_eq!(selected(&view, cx), [ALPHA, DELTA, GAMMA]);
+
     cx.simulate_click(start, Modifiers::none());
     assert_eq!(selected(&view, cx), Vec::<String>::new());
 }

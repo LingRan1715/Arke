@@ -7,7 +7,7 @@
 <p align="center">
   原作者 <a href="https://github.com/Koimsurai">Koimsurai</a> ·
   <a href="https://github.com/Koimsurai/Arke">原项目 Arke</a> ·
-  个人版 1.1.3 已合入 <a href="https://github.com/Koimsurai/Arke/tree/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08">v0.14.0-rc.1</a>
+  个人版 1.1.4 基于 <a href="https://github.com/Koimsurai/Arke/tree/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08">v0.14.0-rc.1</a> 并适配后续修复
 </p>
 
 <p align="center">
@@ -18,21 +18,21 @@
 
 我把 Arke 的右键菜单带到了 Windows 桌面。这个版本按我的日常使用习惯调整，由 [LingRan1715](https://github.com/LingRan1715) 独立维护和发布。
 
-## 最近一次更新 · 1.1.3（2026-12-17）
+## 最近一次更新 · 1.1.4（2026-12-18）
 
-**桌面和窗口共用一份右键菜单布局。** 在“设置 → 右键菜单”里预览文件、文件夹、空白处或多选菜单，拖动命令和分隔线即可调整顺序。固定的第三方命令可以放到常用操作旁边。升级时会保留原来的排序。
+**修复桌面右键长时间框选时选框突然变蓝、松手后弹出系统菜单的问题。** 连续右键桌面或图标时也更稳定。需要 Windows 菜单时，按住 `Shift` 再点右键。
 
-- **压缩包**　像浏览文件夹一样打开压缩包，支持向 ZIP 添加文件和撤销修改。
-- **查找与整理**　搜索结果高亮匹配文字，可以单独调整分组规则，查看更多媒体信息。
-- **设备与网络**　改进手机文件传输，连接明文 FTP 前会提示风险。
+- **文件多选**　在文件列表或搜索结果中按住 `Ctrl` 拖框可反选，拖动中按 `Esc` 可恢复原选择。单击打开模式下可以从已选项拖动整组文件。
+- **批量操作**　减少大量剪切粘贴时的剪贴板占用误报，避免移动或删除时反复统计文件夹大小。跨目录搜索结果可以按默认程序成组打开。
+- **菜单与反馈**　改进“发送到”命令，反馈页预览和导出报告时会重新读取日志。
 
-[1.1.3 发布页](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) · [调整菜单布局](docs/desktop-menu.md#调整菜单布局) · [完整更新日志](CHANGELOG.zh-CN.md#113-2026-12-17)
+[1.1.4 发布页](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) · [常见问题](docs/faq.zh-CN.md) · [完整更新日志](CHANGELOG.zh-CN.md#114-2026-12-18)
 
 ## 相比原版，改了什么？
 
 原版已经支持多标签、双栏、预览、搜索、文件夹接管和 `Win+E`。个人版保留这些功能，并提供以下 Windows 集成选项。
 
-| 原版 v0.14.0-rc.1 | 个人版 1.1.3 |
+| 原版 v0.14.0-rc.1 | 个人版 1.1.4 |
 | --- | --- |
 | **桌面右键** 由 Windows 处理 | 可以让 Arke 接管桌面空白处和图标的右键，任务栏保持原样 |
 | **更多选项** 在桌面沿用系统菜单 | 像 Arke 文件夹窗口一样，在旁边展开子菜单，按所选项目加载扩展命令 |
@@ -40,7 +40,7 @@
 | **登录启动** 支持普通权限自启 | 按账户保留自启偏好，升级时核对并清理旧版高权限任务 |
 | **安装与更新** 跟随原作者的版本和发布渠道 | 所有用户安装，只接收本分支的签名正式版更新 |
 
-[查看原版基线到个人版 1.1.3 的代码差异](https://github.com/LingRan1715/Arke/compare/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08...v1.1.3) · [查看修改声明](NOTICE)
+[查看原版基线到个人版 1.1.4 的代码差异](https://github.com/LingRan1715/Arke/compare/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08...v1.1.4) · [查看修改声明](NOTICE)
 
 ## 第一次使用
 
@@ -61,12 +61,14 @@
 | 需要什么 | 去哪里找 |
 | --- | --- |
 | 最新个人版 | [最新正式发布](https://github.com/LingRan1715/Arke/releases/latest) · [全部历史版本](https://github.com/LingRan1715/Arke/releases) |
-| 1.1.3 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.1.3/arke-1.1.3-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.1.3/arke-1.1.3.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.1.3/arke-1.1.3-source.zip) |
+| 1.1.4 版文件 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v1.1.4/arke-1.1.4-setup.exe) · [单文件程序](https://github.com/LingRan1715/Arke/releases/download/v1.1.4/arke-1.1.4.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v1.1.4/arke-1.1.4-source.zip) |
 | 原作者发布的版本 | [Koimsurai 的原版发布页](https://github.com/Koimsurai/Arke/releases) |
 
 个人版从 `1.0.0` 开始独立编号，版本号不能和原版直接比较。从 `1.0.2` 起只接收 `LingRan1715/Arke` 发布的签名正式版更新。原版和个人版共用部分用户数据及搜索服务，切换前请备份设置，避免同时接管系统。
 
 ## 文档导航
+
+初次使用可先看[安装与使用指南](docs/installation.md)。遇到桌面菜单、文件接管、批量操作或更新问题，见[个人版常见问题](docs/faq.zh-CN.md)。
 
 | 用途 | 说明 |
 | --- | --- |

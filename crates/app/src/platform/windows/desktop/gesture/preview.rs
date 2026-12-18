@@ -11,15 +11,16 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, POINT},
-        System::SystemServices::SS_GRAYRECT,
+        Foundation::{COLORREF, HWND, LPARAM, POINT, WPARAM},
+        System::{SystemServices::SS_GRAYRECT, Threading::GetCurrentThreadId},
         UI::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE},
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, DispatchMessageW, GetCursorPos, HWND_TOPMOST,
-                LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-                SetLayeredWindowAttributes, SetWindowPos, WINDOW_STYLE, WS_DISABLED, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+                LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, PostThreadMessageW, SWP_NOACTIVATE,
+                SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, WINDOW_STYLE,
+                WS_DISABLED, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+                WS_POPUP,
             },
         },
     },
@@ -29,6 +30,7 @@ use windows::{
 pub(super) struct Preview {
     stopped: Arc<AtomicBool>,
     cancelled: Arc<AtomicBool>,
+    icon: Arc<AtomicBool>,
 }
 
 fn escape() -> bool {
@@ -42,12 +44,34 @@ impl Preview {
         let cancelled = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopped);
         let cancel = Arc::clone(&cancelled);
+        let icon = Arc::new(AtomicBool::new(false));
+        let confirmed = Arc::clone(&icon);
+        // SAFETY: the hook thread already has a message queue.
+        let hook = unsafe { GetCurrentThreadId() };
         spawn_thread("desktop-marquee", move || {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let background =
-                on_sta(|| hit(&accessible(HWND(click.list as *mut _))?, click.at)) == Ok(0);
+            let origin = on_sta(|| hit(&accessible(HWND(click.list as *mut _))?, click.at));
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let background = match origin {
+                Ok(0) => true,
+                Ok(_) => {
+                    confirmed.store(true, Ordering::Release);
+                    // The pointer may have crossed the boundary before the hit test finished.
+                    // SAFETY: no pointers. The hook rechecks its current press and cursor.
+                    let _ = unsafe {
+                        PostThreadMessageW(hook, super::super::ICON_READY, WPARAM(0), LPARAM(0))
+                    };
+                    false
+                }
+                Err(_) => {
+                    log::info!("desktop menu: drag origin unavailable");
+                    false
+                }
+            };
             let overlay = if background && !stop.load(Ordering::Relaxed) {
                 overlay_window()
             } else {
@@ -69,7 +93,15 @@ impl Preview {
                 let _ = unsafe { DestroyWindow(hwnd) };
             }
         });
-        Self { stopped, cancelled }
+        Self {
+            stopped,
+            cancelled,
+            icon,
+        }
+    }
+
+    pub(super) fn icon(&self) -> bool {
+        self.icon.load(Ordering::Acquire)
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -134,5 +166,41 @@ fn update(hwnd: HWND, from: Position, last: &mut Position) {
     while unsafe { PeekMessageW(&raw mut message, Some(hwnd), 0, 0, PM_REMOVE) }.as_bool() {
         // SAFETY: the preceding PeekMessageW initialized message.
         unsafe { DispatchMessageW(&raw const message) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Press;
+    use super::*;
+
+    #[test]
+    fn desktop_menu_never_hands_off_a_marquee_or_unresolved_press() {
+        let icon = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let press = Press {
+            click: Click {
+                at: (10, 10),
+                drag_from: None,
+                list: 1,
+                when: std::time::Instant::now()
+                    .checked_sub(Duration::from_secs(30))
+                    .unwrap_or_else(std::time::Instant::now),
+            },
+            threshold: (8, 8),
+            preview: Some(Preview {
+                stopped: Arc::default(),
+                cancelled: Arc::clone(&cancelled),
+                icon: Arc::clone(&icon),
+            }),
+        };
+        for _ in 0..1000 {
+            assert!(!press.should_handoff(|| true));
+        }
+        icon.store(true, Ordering::Release);
+        assert!(!press.should_handoff(|| false));
+        assert!(press.should_handoff(|| true));
+        cancelled.store(true, Ordering::Relaxed);
+        assert!(!press.should_handoff(|| true));
     }
 }

@@ -1337,9 +1337,10 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "open_many must not run on the UI thread"
         );
-        // Files that open with the same program, in one folder, go to it in one call (#747). What
-        // starts by itself (programs, scripts, shortcuts), and paths past `MAX_PATH` (which
-        // `open` shortens), open one by one as before.
+        // Files that open with the same program go to it in one call (#747), from whichever
+        // folders they are in (search results, #1979). What starts by itself (programs, scripts,
+        // shortcuts), and paths past `MAX_PATH` (which `open` shortens), open one by one as
+        // before.
         let groups = crate::shell::open_groups(paths, |path| {
             if crate::shell::runs_itself(path) || path.as_os_str().len() >= 240 {
                 return None;
@@ -1348,34 +1349,11 @@ impl Shell for WinShell {
         });
         let mut failed = Vec::new();
         for group in groups {
-            if let [single] = group.as_slice() {
-                if let Err(error) = self.open(single, sort) {
-                    failed.push((single.clone(), error));
+            crate::shell::open_with_fallback(&group, open_group, |path| {
+                if let Err(error) = self.open(path, sort) {
+                    failed.push((path.to_path_buf(), error));
                 }
-                continue;
-            }
-            match open_together::open_together(&group) {
-                Ok(()) => {
-                    for path in group.iter().filter(|p| records_as_recent(p)) {
-                        // As in `open`: File Explorer lists the files it opens in Recent items.
-                        let file = wide(path.as_os_str());
-                        // SAFETY: file is a NUL-terminated wide path that lives past the call.
-                        unsafe {
-                            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast()));
-                        }
-                    }
-                }
-                Err(error) => {
-                    // No default verb for all of them (or the Shell refused): one by one, as
-                    // before, so each gets its own error or "Open with" prompt.
-                    log::debug!("open together failed, opening one by one: {error:?}");
-                    for path in &group {
-                        if let Err(error) = self.open(path, sort) {
-                            failed.push((path.clone(), error));
-                        }
-                    }
-                }
-            }
+            });
         }
         failed
     }
@@ -3548,6 +3526,23 @@ fn previous_version_class(path: &Path) -> Option<Vec<u16>> {
 /// copies (remote downloads), whose entries would go dead once the cache is pruned.
 fn records_as_recent(path: &Path) -> bool {
     !is_lnk(path) && !in_arke_temp(path, &std::env::temp_dir()) && !path.is_dir()
+}
+
+/// Hands `files` to their program in one call (`open_together`) and, when it went, lists them in
+/// Recent items as `open` does. False, with nothing started, when they couldn't go together.
+fn open_group(files: &[PathBuf]) -> bool {
+    if let Err(error) = open_together::open_together(files) {
+        log::debug!("could not open {} files together: {error:?}", files.len());
+        return false;
+    }
+    log::info!("opened {} files together", files.len());
+    for path in files.iter().filter(|p| records_as_recent(p)) {
+        // As in `open`: File Explorer lists the files it opens in Recent items.
+        let file = wide(path.as_os_str());
+        // SAFETY: file is a NUL-terminated wide path that lives past the call.
+        unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast())) };
+    }
+    true
 }
 
 /// Whether `path` is under Arke's folders in `temp`: `Arke` (holds the remote cache, see

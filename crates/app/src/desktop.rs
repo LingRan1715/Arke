@@ -11,7 +11,7 @@ use crate::{
 use arke_core::takeover::Target;
 use gpui::{App, AppContext, Entity, Task, WindowOptions};
 use rust_i18n::t;
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 pub(crate) fn follow(store: &Entity<SettingsStore>, services: &Services, cx: &mut App) {
     let mut listener = None;
@@ -35,10 +35,9 @@ pub(crate) fn follow(store: &Entity<SettingsStore>, services: &Services, cx: &mu
 
 fn listen(services: Services, cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx| {
-        let (tx, rx) = flume::bounded(1);
-        let Some(_hook) = cx
+        let Some((_hook, rx)) = cx
             .background_executor()
-            .spawn(async move { win::install(tx) })
+            .spawn(async move { win::install() })
             .await
         else {
             log::warn!("desktop menu: mouse hook unavailable");
@@ -46,15 +45,25 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             return;
         };
         while let Ok(click) = rx.recv_async().await {
+            if click.expired() {
+                log::info!("desktop menu: expired while queued");
+                continue;
+            }
             // Shell selection and redirected folders can be slow. Neither the UI nor
             // the hook thread should wait for COM.
             let (send, receive) = flume::bounded(1);
+            let pending = rx.clone();
             spawn_thread("desktop-selection", move || {
-                let request = win::on_sta(|| win::select_at(click)).ok().flatten();
+                let request = win::on_sta(|| win::select_at(click, || pending.is_empty()))
+                    .unwrap_or_else(|err| {
+                        log::info!("desktop menu: selection failed ({:?})", err.code());
+                        None
+                    });
                 let _ = send.send(request.zip(win::desktop_path()));
             });
             let result = receive.recv_async().await;
-            if click.when.elapsed() >= Duration::from_secs(1) {
+            if !rx.is_empty() || click.expired() {
+                log::info!("desktop menu: selection superseded or expired");
                 continue;
             }
             let shown = if let Ok(Some((selection, root))) = result {
@@ -62,9 +71,10 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             } else {
                 false
             };
-            if !shown && click.drag_from.is_none() {
+            if !shown && click.drag_from.is_none() && rx.is_empty() && !click.expired() {
                 // Only a failure before showing Arke's first menu falls back to Windows.
-                win::native(click.at);
+                log::info!("desktop menu: initial menu unavailable, requesting Windows menu");
+                win::native(click);
             }
         }
     })

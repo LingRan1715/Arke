@@ -2,6 +2,48 @@
 
 use super::*;
 
+#[cfg(windows)]
+#[gpui::test]
+fn a_held_folder_waits_for_release_then_measures_the_remaining_files(cx: &mut TestAppContext) {
+    use crate::explorer::FolderSize;
+    let fs = FakeFs::new();
+    let root = r"C:\held-sizes";
+    let busy = Path::new(r"C:\held-sizes\busy");
+    fs.insert_dir(root, vec![dir("busy"), dir("free")]);
+    fs.insert_dir(busy, vec![file("kept", 23), file("removed", 45)]);
+    fs.insert_dir(r"C:\held-sizes\free", vec![file("small", 7)]);
+    let hold = arke_core::watches::hold([busy]);
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), root);
+    wait_until(cx, &view, "unrelated folder measured", |v| {
+        v.folder_size("free")
+            == FolderSize::Known {
+                bytes: 7,
+                fresh: true,
+            }
+    });
+    let reads = fs.read_dir_calls();
+    for _ in 0..4 {
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+    assert_eq!(fs.read_dir_calls(), reads);
+    assert!(!view.update(cx, |v, _| matches!(
+        v.folder_size("busy"),
+        FolderSize::Known { .. }
+    )));
+    // A cancelled or failed operation may have moved only part of the folder.
+    fs.remove(busy, "removed");
+    drop(hold);
+    view.update(cx, |_, cx| cx.notify());
+    wait_until(cx, &view, "remaining size after release", |v| {
+        v.folder_size("busy")
+            == FolderSize::Known {
+                bytes: 23,
+                fresh: true,
+            }
+    });
+}
+
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn folder_sizes_are_computed_in_the_background(cx: &mut TestAppContext) {

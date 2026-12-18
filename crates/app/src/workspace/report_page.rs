@@ -74,6 +74,18 @@ impl Default for ReportDraft {
 }
 
 impl ReportDraft {
+    fn log_enabled(&self, logging: bool) -> bool {
+        self.include_log && logging
+    }
+
+    fn finish(&mut self, generation: u64, text: String) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        self.ready(text);
+        true
+    }
+
     fn ready(&mut self, text: String) {
         self.length = text.chars().count();
         self.text = Some(text);
@@ -267,6 +279,8 @@ fn log_tail(previous: &str, current: &str, max_bytes: usize) -> String {
 /// when there is no log file to read (a debug build logs to the console). Runs on a background
 /// thread.
 fn read_logs() -> Option<(String, String)> {
+    // Include messages just queued by the action being reported. This runs off the UI thread.
+    let _ = crate::crashlog::flush(std::time::Duration::from_millis(250));
     let current = std::fs::read_to_string(crate::crashlog::log_path()?).ok()?;
     // Missing (the log hasn't rotated yet) or unreadable: the current log alone.
     let previous = crate::crashlog::previous_log_path()
@@ -557,6 +571,19 @@ pub(super) fn idea_url(repo: &str) -> String {
 
 /// Prepares the report again in the background (card opened, an option changed, Refresh).
 fn refresh_draft(cx: &mut App) {
+    refresh_then(cx, |_| {});
+}
+
+pub(super) fn reopened(cx: &mut App) {
+    if cx
+        .try_global::<ReportDraft>()
+        .is_some_and(|d| d.text.is_some() && d.log_enabled(crate::crashlog::log_path().is_some()))
+    {
+        refresh_draft(cx);
+    }
+}
+
+fn refresh_then(cx: &mut App, after: impl FnOnce(&mut App) + 'static) {
     let mut d = draft(cx);
     d.generation += 1;
     d.loading = true;
@@ -564,12 +591,18 @@ fn refresh_draft(cx: &mut App) {
     cx.set_global(d);
     // After the click that came here is handled: GPUI can't be asked about a window while it
     // handles one.
-    cx.defer(move |cx| start_prepare(generation, with_log, mask, cx));
+    cx.defer(move |cx| start_prepare(generation, with_log, mask, after, cx));
 }
 
 /// Reads the window's facts on the UI thread, then prepares the report of `generation` on a
 /// background thread, unless a newer one was asked for meanwhile.
-fn start_prepare(generation: u64, with_log: bool, mask: bool, cx: &mut App) {
+fn start_prepare(
+    generation: u64,
+    with_log: bool,
+    mask: bool,
+    after: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
     if draft(cx).generation != generation {
         return;
     }
@@ -583,21 +616,14 @@ fn start_prepare(generation: u64, with_log: bool, mask: bool, cx: &mut App) {
         if let Ok(text) = rx.recv_async().await {
             cx.update(|cx| {
                 let mut d = draft(cx);
-                if d.generation == generation {
-                    d.ready(text);
+                if d.finish(generation, text) {
                     cx.set_global(d);
+                    after(cx);
                 }
             });
         }
     })
     .detach();
-}
-
-/// What to copy or save: the text the card shows when it is ready, plus the options to prepare
-/// the same text if it isn't.
-fn text_to_send(cx: &App) -> (Option<String>, bool, bool) {
-    let d = draft(cx);
-    (d.text.filter(|_| !d.loading), d.include_log, d.mask_names)
 }
 
 /// What a "Report a problem" button asks of the window: they use its shell and folders.
@@ -613,27 +639,58 @@ pub(super) enum ReportAction {
     Save,
 }
 
+impl ReportAction {
+    fn refresh_local(self, draft: &ReportDraft, logging: bool) -> bool {
+        matches!(self, Self::Save | Self::Copy(None))
+            && (draft.loading || draft.text.is_none() || draft.log_enabled(logging))
+    }
+}
+
 impl Workspace {
     /// A "Report a problem" button on the Settings page.
     pub(super) fn report(&mut self, action: ReportAction, cx: &mut Context<Self>) {
+        if action.refresh_local(
+            cx.default_global::<ReportDraft>(),
+            crate::crashlog::log_path().is_some(),
+        ) {
+            let workspace = cx.weak_entity();
+            refresh_then(cx, move |cx| {
+                let _ = workspace.update(cx, |ws, cx| ws.send_report(action, cx));
+            });
+            return;
+        }
+        self.send_report(action, cx);
+    }
+
+    fn send_report(&mut self, action: ReportAction, cx: &mut Context<Self>) {
+        // Only a ready, scrubbed preview may reach the clipboard, disk or issue form.
+        let ready = || {
+            cx.try_global::<ReportDraft>()
+                .filter(|d| !d.loading)
+                .and_then(|d| d.text.clone())
+        };
         match action {
-            ReportAction::Copy(repo) => self.copy_report(repo, cx),
+            ReportAction::Copy(repo) => {
+                if let Some(text) = ready() {
+                    self.copy_report(repo, text, cx);
+                }
+            }
             ReportAction::Suggest(repo) => open_url(&idea_url(repo), cx),
             ReportAction::CopyEmail => self.copy_support_email(cx),
-            ReportAction::Save => self.save_report(cx),
+            ReportAction::Save => {
+                if let Some(text) = ready() {
+                    self.save_report(text, cx);
+                }
+            }
         }
     }
 
     /// Copies the report to the clipboard, as long as can be pasted on GitHub ([`to_paste`]), then,
     /// with `repo`, opens a new issue there filled in with it ([`issue_url`]).
-    fn copy_report(&mut self, repo: Option<&'static str>, cx: &mut Context<Self>) {
-        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+    fn copy_report(&mut self, repo: Option<&'static str>, text: String, cx: &mut Context<Self>) {
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
-        let (shown, with_log, mask) = text_to_send(cx);
         let (tx, rx) = flume::bounded::<(Result<String, ReportError>, Option<String>)>(1);
         crate::explorer::spawn_thread("report-copy", move || {
-            let text =
-                shown.unwrap_or_else(|| prepare(&settings, with_log, mask, WindowFacts::default()));
             let text = to_paste(&text, MAX_PASTE);
             let result = shell
                 .set_clipboard_text(&text)
@@ -680,8 +737,7 @@ impl Workspace {
 
     /// Saves a timestamped report `.txt` to Downloads and selects it in the file list (in Arke,
     /// not File Explorer).
-    fn save_report(&mut self, cx: &mut Context<Self>) {
-        let settings = SettingsStore::global(cx).read(cx).settings.clone();
+    fn save_report(&mut self, text: String, cx: &mut Context<Self>) {
         let explorer = self.active_view().read(cx);
         let shell = Arc::clone(&explorer.services.shell);
         let folder = explorer
@@ -694,7 +750,6 @@ impl Workspace {
                 )
             })
             .map(|p| p.path.clone());
-        let (shown, with_log, mask) = text_to_send(cx);
         let (tx, rx) = flume::bounded::<Result<PathBuf, ReportError>>(1);
         crate::explorer::spawn_thread("report-save", move || {
             let result = (|| {
@@ -705,8 +760,6 @@ impl Workspace {
                         format!(" {y}-{m:02}-{d:02} {h:02}{mi:02}")
                     });
                 let path = folder.join(format!("{}{stamp}.txt", t!("report.file_stem")));
-                let text = shown
-                    .unwrap_or_else(|| prepare(&settings, with_log, mask, WindowFacts::default()));
                 std::fs::write(&path, text).map_err(ReportError::Write)?;
                 Ok(path)
             })();
@@ -825,7 +878,7 @@ pub(super) fn report_card(
             }),
         ));
     let d = draft(cx);
-    // Prepared when the card is first opened; Refresh picks up newer log lines.
+    // First opening, including cards opened directly from settings search.
     if open && d.text.is_none() && !d.loading {
         cx.defer(refresh_draft);
     }
@@ -975,6 +1028,82 @@ mod tests {
     };
     use crate::update::PackageManager;
     use rust_i18n::t;
+
+    #[test]
+    fn report_includes_a_line_queued_after_preview() {
+        // The log writer is process-global. Only initialise it in an isolated child.
+        const CHILD: &str = "ARKE_TEST_FEEDBACK_ROOT";
+        let Some(root) = std::env::var_os(CHILD) else {
+            let root = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "workspace::report_page::tests::report_includes_a_line_queued_after_preview",
+                ])
+                .env(CHILD, root.path())
+                .env(
+                    if cfg!(windows) {
+                        "LOCALAPPDATA"
+                    } else {
+                        "XDG_STATE_HOME"
+                    },
+                    root.path(),
+                )
+                .env("ARKE_TEST_LOG_CHILD", "1")
+                .env_remove("ARKE_LOG_STDERR")
+                .env_remove("RUST_LOG")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        };
+        assert!(crate::paths::log_file().unwrap().starts_with(root));
+        crate::crashlog::init();
+        let report = |include| {
+            compose(
+                &crate::settings::Settings::default(),
+                include,
+                false,
+                true,
+                super::WindowFacts::default(),
+            )
+        };
+        log::info!("feedback-before-preview");
+        let preview = report(true);
+        assert!(preview.contains("feedback-before-preview"));
+        log::info!("feedback-after-preview");
+        assert!(!preview.contains("feedback-after-preview"));
+        assert!(report(true).contains("feedback-after-preview"));
+        assert!(!report(false).contains("feedback-after-preview"));
+    }
+
+    #[test]
+    fn local_report_refreshes_logs_and_rejects_a_superseded_draft() {
+        use super::{ReportAction, ReportDraft};
+        let mut d = ReportDraft::default();
+        d.ready("old".to_owned());
+        assert!(ReportAction::Save.refresh_local(&d, true));
+        assert!(ReportAction::Copy(None).refresh_local(&d, true));
+        assert!(!ReportAction::Copy(Some("owner/repo")).refresh_local(&d, true));
+        assert!(!ReportAction::Save.refresh_local(&d, false));
+
+        d.generation += 1;
+        d.loading = true;
+        let latest = log_tail("old", "new", 1024);
+        assert!(d.finish(1, latest));
+        assert_eq!(d.text.as_deref(), Some("old\nnew"));
+        d.include_log = false;
+        d.generation += 1;
+        assert!(d.finish(2, "no log".to_owned()));
+        assert!(!d.finish(1, "late log".to_owned()));
+        assert!(!ReportAction::Save.refresh_local(&d, true));
+        assert_eq!(d.text.as_deref(), Some("no log"));
+    }
 
     #[test]
     fn a_report_names_where_arke_was_installed_from() {

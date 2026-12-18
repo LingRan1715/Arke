@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.4](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
 | [1.1.3](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
 | [1.1.2](https://github.com/LingRan1715/Arke/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
 | [1.1.1](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
@@ -16,6 +17,17 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.4 (2026-12-18)
+
+### Fixes
+
+- Keep long right-button selections on the desktop in Arke and reduce accidental Windows menus on repeated clicks on icons or empty space. Shift+right-click still opens the system menu.
+- Refresh logs when previewing or exporting feedback. Keep asynchronous Send To commands running after the menu closes.
+- Reduce false clipboard busy errors on large cuts and avoid repeated folder size scans during moves and deletions.
+- Ctrl-drag to toggle selection in folders and search results. Press Esc while dragging to restore the selection. Hovering over selected items in single-click mode preserves the selection.
+- Open search results from multiple folders together by default application. Use saved folder sizes or the configured default in icon and photo views. Open Home in the active split pane.
+- Prevent overlapping Recycle Bin columns in narrow windows. Show archive names on one line in previews without changing the original names.
 
 ## 1.1.3 (2026-12-17)
 

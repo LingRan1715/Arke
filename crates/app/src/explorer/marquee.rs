@@ -1,6 +1,7 @@
 //! Marquee selection: drag from empty list space (below or right of the rows, gaps in the grid) to
-//! select everything inside the box, in a folder's list or in search results. Ctrl adds to the
-//! selection; dragging past the edge auto-scrolls.
+//! select everything inside the box, in a folder's list or in search results. With Ctrl the
+//! selection from before the drag is kept and the box flips what it reaches, selecting unselected
+//! items and unselecting selected ones (#1950); dragging past the edge auto-scrolls.
 //! Pressing on an item still starts a file drag, like Explorer. In the Details view, the column
 //! view's current column and the List view the blank space of a row that isn't selected counts as
 //! empty space, as in File Explorer (#917): only its icon and the text of its cells drag the item.
@@ -15,6 +16,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use arke_core::Selection;
 use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, UniformListScrollHandle, Window, canvas, div, point, prelude::*,
@@ -29,13 +31,22 @@ use crate::theme;
 /// Scroll per mouse move when dragged past the edge, as a fraction of the overshoot
 const EDGE_SCROLL: f32 = 0.5;
 
+pub(super) struct MarqueeBase {
+    selection: Selection,
+    cursor: Option<usize>,
+    search: bool,
+}
+
 pub(crate) struct Marquee {
     /// Start point (content coordinates)
     start: Point<Pixels>,
     /// Current cursor (window coordinates)
     current: Point<Pixels>,
     /// Selection before the drag (kept with Ctrl)
-    base: Vec<Arc<str>>,
+    base: MarqueeBase,
+    /// Started with Ctrl (#1950): the box flips what it reaches into instead of adding it, as in
+    /// File Explorer, so dragging over selected items unselects them.
+    toggle: bool,
     /// Past the threshold: only then draw the box and change the selection
     dragging: bool,
     /// The item whose row's blank space it was started from (#917): that row doesn't drag its
@@ -110,24 +121,41 @@ impl Explorer {
         }
         let additive = event.modifiers.control;
         // Click on empty space clears the selection, like Explorer.
-        let base = if self.search.mode {
-            self.search_marquee_base(additive)
-        } else {
-            if !additive {
-                self.selection.clear();
-                self.cursor = None;
-            }
-            self.selection.names().cloned().collect()
-        };
+        if self.search.mode {
+            self.prepare_search_marquee(additive);
+        } else if !additive {
+            self.selection.clear();
+            self.cursor = None;
+        }
+        let base = self.marquee_base(additive);
         let offset = self.content_offset();
         self.marquee = Some(Marquee {
             start: event.position - offset,
             current: event.position,
             base,
+            toggle: additive,
             dragging: false,
             row: None,
         });
         cx.notify();
+    }
+
+    fn marquee_base(&self, toggle: bool) -> MarqueeBase {
+        let search = self.search.mode;
+        let (selection, cursor) = if search {
+            (&self.search_pick.selection, self.search.cursor)
+        } else {
+            (&self.selection, self.cursor)
+        };
+        MarqueeBase {
+            selection: if toggle {
+                selection.clone()
+            } else {
+                Selection::default()
+            },
+            cursor,
+            search,
+        }
     }
 
     /// A left press on item `ix`'s row (`on_name`: on its name). When it lands on the row's blank
@@ -140,7 +168,7 @@ impl Explorer {
         on_name: bool,
         event: &MouseDownEvent,
         window: &Window,
-    ) -> Option<Vec<Arc<str>>> {
+    ) -> Option<MarqueeBase> {
         let selected = self
             .view()
             .and_then(|v| v.get(ix).map(|e| self.selection.contains(&e.name)))
@@ -152,11 +180,7 @@ impl Explorer {
         {
             return None;
         }
-        Some(if event.modifiers.control {
-            self.selection.names().cloned().collect()
-        } else {
-            Vec::new()
-        })
+        Some(self.marquee_base(event.modifiers.control))
     }
 
     /// Starts the marquee [`Self::blank_press_base`] allowed, from item `ix`'s row. The press has
@@ -166,13 +190,15 @@ impl Explorer {
         &mut self,
         ix: usize,
         position: Point<Pixels>,
-        base: Vec<Arc<str>>,
+        base: MarqueeBase,
+        toggle: bool,
     ) {
         let offset = self.content_offset();
         self.marquee = Some(Marquee {
             start: position - offset,
             current: position,
             base,
+            toggle,
             dragging: false,
             row: Some(ix),
         });
@@ -314,6 +340,25 @@ impl Explorer {
         cx.notify();
     }
 
+    /// Esc during Ctrl-drag restores the original selection, including its Shift anchor.
+    pub(super) fn cancel_toggle_marquee(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(m) = self.marquee.as_mut().filter(|m| m.toggle && m.dragging) else {
+            return false;
+        };
+        if m.base.search == self.search.mode {
+            let selection = std::mem::take(&mut m.base.selection);
+            if m.base.search {
+                self.search_pick.selection = selection;
+                self.search.cursor = m.base.cursor;
+            } else {
+                self.selection = selection;
+                self.cursor = m.base.cursor;
+            }
+        }
+        self.marquee_up(cx);
+        true
+    }
+
     fn marquee_up(&mut self, cx: &mut Context<Self>) {
         let Some(marquee) = self.marquee.take() else {
             return;
@@ -343,9 +388,10 @@ impl Explorer {
             point(a.x.min(b.x), a.y.min(b.y)),
             point(a.x.max(b.x), a.y.max(b.y)),
         );
-        let base = marquee.base.clone();
+        let base = marquee.base.selection.names().cloned().collect();
+        let toggle = marquee.toggle;
         if self.search.mode {
-            self.apply_search_marquee(area, base);
+            self.apply_search_marquee(area, base, toggle);
             return;
         }
         let Some(view) = self.view() else {
@@ -362,13 +408,13 @@ impl Explorer {
             // Grouped rows include headers: map to items and skip the headers.
             self.marquee_rows(area, len, |row| self.item_at_row(row))
         };
-        // The selection before the drag (kept with Ctrl) and the items in the box.
-        self.selection.select_names(
-            base.into_iter().chain(
-                hits.iter()
-                    .filter_map(|&ix| view.get(ix).map(|e| Arc::clone(&e.name))),
-            ),
-        );
+        // The selection before the drag (kept with Ctrl) and the items in the box: added, or with
+        // Ctrl flipped (#1950).
+        let inside = hits
+            .iter()
+            .filter_map(|&ix| view.get(ix).map(|e| Arc::clone(&e.name)));
+        self.selection
+            .select_names(marquee_selection(base, inside, toggle));
         if let Some(&last) = hits.last() {
             self.cursor = Some(last);
             self.selection
@@ -582,6 +628,34 @@ impl Explorer {
         }
         out
     }
+}
+
+/// What a marquee selects: the selection before the drag (`base`) plus the names in the box, or
+/// with `toggle` (Ctrl, #1950) `base` with each name in the box flipped. Worked out from `base`
+/// each time, so a name the box leaves goes back to how it was.
+pub(super) fn marquee_selection(
+    base: Vec<Arc<str>>,
+    inside: impl Iterator<Item = Arc<str>>,
+    toggle: bool,
+) -> Vec<Arc<str>> {
+    if !toggle {
+        return base.into_iter().chain(inside).collect();
+    }
+    // In the box's order, as without Ctrl; the sets only answer what is where.
+    let inside: Vec<Arc<str>> = inside.collect();
+    let in_box: std::collections::HashSet<&Arc<str>> = inside.iter().collect();
+    let before: std::collections::HashSet<&Arc<str>> = base.iter().collect();
+    let added: Vec<Arc<str>> = inside
+        .iter()
+        .filter(|name| !before.contains(name))
+        .cloned()
+        .collect();
+    let mut kept: Vec<Arc<str>> = base
+        .into_iter()
+        .filter(|name| !in_box.contains(name))
+        .collect();
+    kept.extend(added);
+    kept
 }
 
 /// The marquee's box from `start` to `end` (relative to the list), cut to the list's `size`: once

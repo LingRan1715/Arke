@@ -959,6 +959,9 @@ impl SettingsPanel {
     pub(super) fn toggle_card(&mut self, id: &'static str, cx: &mut Context<Self>) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id);
+            if id == "report" {
+                super::report_page::reopened(cx);
+            }
         }
         cx.notify();
     }

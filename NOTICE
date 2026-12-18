@@ -52,3 +52,8 @@ On 2026-12-17 LingRan1715 adapted Koimsurai/Arke v0.14.0-rc.1 (8a2e0dd3)
 for version 1.1.3. The personal edition shares menu layouts across desktop
 and window views, preserves single-direction portable preferences, and
 keeps its own Windows installation, elevation and update policies.
+
+On 2026-12-18 LingRan1715 adapted the v0.14.0-rc.2 fixes and selected
+Koimsurai/Arke changes through 76cc236b for version 1.1.4. Changes include
+desktop right-click handling, refreshed feedback logs, selection recovery,
+clipboard handling and retrying grouped opens.

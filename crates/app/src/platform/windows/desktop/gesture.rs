@@ -53,11 +53,16 @@ impl Press {
             || self.click.at.1.abs_diff(at.1) >= self.threshold.1
     }
 
-    pub(super) fn moved(&mut self, at: Position) -> bool {
+    pub(super) fn moved(&mut self, at: Position) {
         if self.preview.is_none() && self.past_threshold(at) {
             self.preview = Some(preview::Preview::start(self.click));
         }
-        self.preview.is_some()
+    }
+
+    pub(super) fn should_handoff(&self, outside: impl FnOnce() -> bool) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|preview| preview.icon() && !preview.cancelled() && outside())
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -98,7 +103,7 @@ fn hit(acc: &IAccessible, at: Position) -> Result<i32> {
 }
 
 fn validate(click: Click) -> Result<()> {
-    if click.when.elapsed() > Duration::from_millis(800)
+    if click.expired()
         || desktop_list(POINT {
             x: click.at.0,
             y: click.at.1,
@@ -247,7 +252,35 @@ fn request(sel: Selection, drop: bool, dest: Option<PathBuf>) -> Option<Request>
     })
 }
 
-pub(crate) fn select_at(click: Click) -> Result<Option<Request>> {
+pub(crate) fn select_at(click: Click, current: impl Fn() -> bool) -> Result<Option<Request>> {
+    resolve(click, current, || {
+        validate(click)?;
+        read_selection(click)
+    })
+}
+
+fn resolve<T>(
+    click: Click,
+    current: impl Fn() -> bool,
+    mut read: impl FnMut() -> Result<T>,
+) -> Result<T> {
+    // Retry only ordinary clicks, on the selection worker. Never replay a drag.
+    let mut retries = if click.drag_from.is_none() { 2 } else { 0 };
+    loop {
+        if !current() || click.expired() {
+            return Err(E_ABORT.into());
+        }
+        match read() {
+            Err(_) if retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn read_selection(click: Click) -> Result<Option<Request>> {
     let list = HWND(click.list as *mut _);
     let shell = view()?;
     // SAFETY: check that the current shell view is still the parent of the original list.
@@ -302,6 +335,44 @@ pub(crate) fn select_at(click: Click) -> Result<Option<Request>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_menu_retries_only_a_current_plain_click() {
+        let mut click = Click {
+            at: (10, 20),
+            drag_from: None,
+            list: 1,
+            when: Instant::now(),
+        };
+        let mut reads = 0;
+        let result = resolve(
+            click,
+            || true,
+            || {
+                reads += 1;
+                if reads == 1 {
+                    Err(E_FAIL.into())
+                } else {
+                    Ok(42)
+                }
+            },
+        );
+        assert_eq!(result, Ok(42));
+        assert_eq!(reads, 2);
+        let mut failures = 0;
+        let mut fail = || -> Result<()> {
+            failures += 1;
+            Err(E_FAIL.into())
+        };
+        assert!(resolve(click, || true, &mut fail).is_err());
+        assert!(resolve(click, || false, &mut fail).is_err());
+        click.drag_from = Some((0, 0));
+        assert!(resolve(click, || true, &mut fail).is_err());
+        click.drag_from = None;
+        click.when -= Duration::from_secs(2);
+        assert!(resolve(click, || true, &mut fail).is_err());
+        assert_eq!(failures, 4);
+    }
 
     #[test]
     fn desktop_menu_jitter_and_two_monitor_gestures() {

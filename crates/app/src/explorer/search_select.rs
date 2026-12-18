@@ -330,23 +330,26 @@ impl Explorer {
         self.search.cursor = Some(ix);
     }
 
-    /// A marquee starts on empty space: without Ctrl the selection is cleared. Returns the
-    /// selection it starts from (kept with Ctrl).
-    pub(super) fn search_marquee_base(&mut self, additive: bool) -> Vec<Arc<str>> {
+    /// A marquee starts on empty space: without Ctrl the selection is cleared.
+    pub(super) fn prepare_search_marquee(&mut self, additive: bool) {
         let Some(keys) = self.search_keys() else {
-            return Vec::new();
+            return;
         };
         self.adopt_implicit(&keys);
         if !additive {
             self.search_pick.selection.clear();
             self.search.cursor = None;
         }
-        self.search_pick.selection.names().cloned().collect()
     }
 
     /// The marquee covers `area` (list content coordinates): `base` and the hits it reaches
-    /// into are selected.
-    pub(super) fn apply_search_marquee(&mut self, area: Bounds<Pixels>, base: Vec<Arc<str>>) {
+    /// into are selected, or with `toggle` (Ctrl, #1950) flipped.
+    pub(super) fn apply_search_marquee(
+        &mut self,
+        area: Bounds<Pixels>,
+        base: Vec<Arc<str>>,
+        toggle: bool,
+    ) {
         let Some(keys) = self.search_keys() else {
             return;
         };
@@ -354,12 +357,10 @@ impl Explorer {
         let hits = self.marquee_rows(area, keys.len(), |row| hit_at_row(row, at));
         // The selection before the drag (kept with Ctrl) and the hits in the box.
         let selection = &mut self.search_pick.selection;
-        selection.select_names(
-            base.into_iter().chain(
-                hits.iter()
-                    .filter_map(|&ix| keys.get(ix).map(|e| Arc::clone(&e.name))),
-            ),
-        );
+        let inside = hits
+            .iter()
+            .filter_map(|&ix| keys.get(ix).map(|e| Arc::clone(&e.name)));
+        selection.select_names(super::marquee::marquee_selection(base, inside, toggle));
         if let Some(&last) = hits.last() {
             self.search.cursor = Some(last);
             self.similar.unfocus();
