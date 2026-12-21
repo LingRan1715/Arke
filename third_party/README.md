@@ -8,6 +8,14 @@
 
 本次同步自[上游 8a2e0dd3 的补丁说明](https://github.com/Koimsurai/Arke/blob/8a2e0dd3338e74dab9fd398ee4f6f34524ee1d08/third_party/README.md)。Windows 窗口补丁修正自绘标题栏与系统按钮重叠、虚拟文件拖放、长按键和退出处理。GPUI 核心同步窗口尺寸、键盘状态与指针离开处理。另有 Windows 无障碍控件和文件名匹配修正。具体文件见对应目录下的补丁及 [第三方声明](../THIRD_PARTY_NOTICES.md)。
 
+## 0.14.1 与 0.14.2 开发快照
+
+本地整合以 [0.14.1](https://github.com/Koimsurai/Arke/tree/0b1fadc8b8a0b0a384ff869d59c36f956847e65c) 和 [546ba1f5](https://github.com/Koimsurai/Arke/tree/546ba1f532b51887cc458c11787c1d0b7e3a2af6) 为界。
+
+- `gpui-pre` 0031–0036 包含输入焦点、字体、图集、路径缓冲与无障碍调试数据的调整。
+- `gpui-pre-wgpu` 0004–0005 配合共享渲染接口，分离图片并复用路径缓冲。
+- `gpui-pre-windows` 0038–0052 沿用开发快照的输入法、标题栏、绘制和用户离开通知等修改。0053 将正式版分支独有的窗口关闭与调整大小修复放在这些补丁之后，保留两侧的事件测试。按编号依次应用。
+
 ## 补丁文件
 
 [patches](patches/) 下按包名分目录保存与原始发布包的差异。升级时可以重放补丁，检查时能发现尚未记录的改动。

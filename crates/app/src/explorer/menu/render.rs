@@ -295,6 +295,10 @@ impl Explorer {
         if menu.popups.len() != path.len() || !menu.open.starts_with(&path) {
             return false;
         }
+        if path.is_empty() {
+            // Its window made and drawn once (#1945): what is left is placing and showing it.
+            menu.mark("its window made");
+        }
         menu.popups.push(LevelPopup { path, state });
         true
     }
@@ -393,30 +397,27 @@ impl Explorer {
         if level == 0 && !menu.drawn.replace(true) {
             menu.mark("drawn for the first time");
         }
+        // The steps after it, for the log (#1945): its window placed and shown, which happens
+        // after the first frame, and the first frame with the other programs' items.
+        if level == 0 && menu.popups.first().is_some_and(|p| p.state.on_screen()) {
+            menu.mark_once("on screen");
+        }
+        if menu.whole_request.is_some() {
+            menu.mark_once("drawn with the other programs' items");
+        }
         menu.moved_seen(|| cx.background_executor().now());
-        // "More options" showing its one-time line: it doesn't come back.
-        if level == 1
-            && menu.pin_hint
-            && menu.open.first() == menu.shell_slot.as_ref()
-            && !menu.pin_hint_shown.replace(true)
-        {
+        // The submenu hint and the main menu strip share the same one-time preference.
+        let show_hint =
+            level == 1 && menu.pin_hint && menu.open.first() == menu.shell_slot.as_ref();
+        let show_tip = level == 0 && menu.pin_tip;
+        if (show_hint || show_tip) && !menu.pin_hint_shown.replace(true) {
             cx.defer(|cx| {
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(|st| st.pin_hint_seen = true, cx);
                 });
             });
         }
-        // The strip about pinning, for the items in the main menu: it doesn't come back.
-        let tip = (level == 0 && menu.pin_tip).then(|| {
-            if !menu.pin_hint_shown.replace(true) {
-                cx.defer(|cx| {
-                    SettingsStore::global(cx).update(cx, |s, cx| {
-                        s.update(|st| st.pin_hint_seen = true, cx);
-                    });
-                });
-            }
-            Self::pin_tip_strip(menu, cx)
-        });
+        let tip = show_tip.then(|| Self::pin_tip_strip(menu, cx));
         let current = level == menu.open.len();
         let open_here = menu.open.get(level).copied();
         let marks = entries.iter().any(MenuEntry::has_mark);

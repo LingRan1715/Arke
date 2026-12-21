@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.5](https://github.com/LingRan1715/Arke/releases/tag/v1.1.5) | 分盘保存搜索索引，优化后台资源占用、右键菜单、文件传输和更新恢复 |
 | [1.1.4](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
 | [1.1.3](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
 | [1.1.2](https://github.com/LingRan1715/Arke/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
@@ -17,6 +18,21 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.5 (2026-12-21)
+
+### Features
+
+- Whole-computer search now stores a separate index per drive and appends changes. Existing indexes remain usable until the next merge. Restore individually excluded locations in Search settings.
+- Desktop and window menus share one layout. Move or hide folder search and paste-into-folder independently of Paste on the background.
+- FTP addresses can include a password for the current connection. Passwords are kept out of history, tabs and logs. Plain FTP still transmits data without encryption.
+
+### Fixes
+
+- Improved large folder moves, long path copies, Recycle Bin refresh, phone transfers and network thumbnails. Scans slow down on busy drives and avoid repeated folder size calculations.
+- Fixed IME candidate positioning, menus across monitors and window reuse across virtual desktops. Turning off background operation preserves Win+E and folder handling preferences.
+- When only the tray icon remains and no copy is in progress, locking the screen or turning off the display can release idle graphics resources and menu helpers. Session data is saved separately to reduce settings writes. Logs redact paths before writing.
+- Failed updates try to keep or restore a working program. If recovery fails, folder handling returns to Windows.
 
 ## 1.1.4 (2026-12-18)
 

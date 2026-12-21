@@ -25,6 +25,19 @@ pub struct Identity {
     pub computer: Option<String>,
 }
 
+impl Identity {
+    /// The signed-in user's details, from the environment.
+    #[must_use]
+    pub fn from_env() -> Self {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        Self {
+            profile: var("USERPROFILE"),
+            user: var("USERNAME"),
+            computer: var("COMPUTERNAME"),
+        }
+    }
+}
+
 /// What the profile folder becomes.
 pub const PROFILE: &str = "%USERPROFILE%";
 /// What an account name becomes.
@@ -84,6 +97,7 @@ const KNOWN: &[&str] = &[
     "index.bin",
     "known_hosts",
     "search_history.json",
+    "session.json",
     "settings.json",
     "shelf.json",
     "workspaces.json",
@@ -478,7 +492,8 @@ fn servers(text: &str, mask_names: bool) -> String {
             let authority = &rest[host_start..host_end];
             let host = authority.rsplit('@').next().unwrap_or_default();
             let host = host.split(':').next().unwrap_or_default();
-            if !host.is_empty() && !public_host(host) {
+            // A public host is safe to name, but the URL may still contain credentials.
+            if authority.contains('@') || (!host.is_empty() && !public_host(host)) {
                 out.push_str(&rest[..host_start]);
                 out.push_str(SERVER);
                 i += host_end;
@@ -747,6 +762,19 @@ mod tests {
             scrub(r"D:\aa\bb: failed", &who, true),
             r"D:\***\***: failed"
         );
+    }
+
+    #[test]
+    fn hides_userinfo_even_on_public_hosts() {
+        for mask_names in [false, true] {
+            for url in [
+                "ftp://alice:sample%40pass@github.com/dir",
+                "https://bob:test@raw.githubusercontent.com/a",
+            ] {
+                let text = scrub(url, &alice(), mask_names);
+                assert!(!text.contains('@') && !text.contains("sample") && !text.contains("test"));
+            }
+        }
     }
 
     #[test]

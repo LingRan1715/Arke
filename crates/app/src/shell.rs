@@ -879,14 +879,18 @@ pub(crate) enum KnownFolder {
 /// (a move or recycle cancelled halfway redoes only the items it reached). `None` for operations
 /// that can't be redone (permanent delete).
 pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
+    use std::collections::HashSet;
     let done: Vec<PathBuf> = match undo {
         Undo::PutBack(items) => items.iter().map(|i| i.parent.join(&i.name)).collect(),
         Undo::Remove(_) => Vec::new(),
     };
+    // Looked up once per source, in a set: in the list, recycling 20,000 files held the UI thread
+    // for 8 s when it ended (20,000 × 20,000 path comparisons).
+    let reached_set: HashSet<&Path> = done.iter().map(PathBuf::as_path).collect();
     let reached = |sources: &[PathBuf]| -> Vec<PathBuf> {
         let kept: Vec<PathBuf> = sources
             .iter()
-            .filter(|s| done.contains(s))
+            .filter(|s| reached_set.contains(s.as_path()))
             .cloned()
             .collect();
         if kept.is_empty() { done.clone() } else { kept }
@@ -913,7 +917,7 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         FileOp::RenameMany { items } => {
             let items: Vec<_> = items
                 .iter()
-                .filter(|(path, _)| done.contains(path))
+                .filter(|(path, _)| reached_set.contains(path.as_path()))
                 .cloned()
                 .collect();
             (!items.is_empty()).then_some(FileOp::RenameMany { items })
@@ -921,13 +925,13 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         // A copy cancelled halfway: copy again the sources whose copies were made (same name),
         // or all of them when the copies were renamed ("x - Copy").
         FileOp::Copy { sources, dest } => {
-            let made: Vec<&std::ffi::OsStr> = match undo {
+            let made: HashSet<&std::ffi::OsStr> = match undo {
                 Undo::Remove(paths) => paths.iter().filter_map(|p| p.file_name()).collect(),
-                Undo::PutBack(_) => Vec::new(),
+                Undo::PutBack(_) => HashSet::new(),
             };
             let kept: Vec<PathBuf> = sources
                 .iter()
-                .filter(|s| s.file_name().is_some_and(|n| made.contains(&n)))
+                .filter(|s| s.file_name().is_some_and(|n| made.contains(n)))
                 .cloned()
                 .collect();
             Some(FileOp::Copy {
@@ -1366,6 +1370,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
     ) -> Result<OpOutcome, ShellError> {
         let _ = progress;
         self.undo(undo, owner)
+    }
+    /// The folders to watch to hear of every change to the Recycle Bin (items put in or taken out
+    /// by any program), one per drive that has a bin, as of now: asked again each time the bin is
+    /// listed, so a drive that got its bin since is covered. Background thread.
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
     /// Recycle Bin contents across all drives, handed to `found` a few items at a time as they are
     /// read (#660); `found` returns `false` to stop there. Read only. Background thread.
@@ -1844,6 +1854,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
         let _ = path;
         Err(ShellError::Unsupported)
+    }
+    /// Where the system keeps what [`Shell::recent_files`] and [`Shell::quick_access_pinned`]
+    /// read, to watch it: the folder of the recent files' shortcuts, and the file File
+    /// Explorer's Quick Access pins are kept in. `None` where they aren't files (they are then
+    /// read again each time Arke's window is activated). Background thread.
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        None
     }
     /// Which physical drive `path` is on, for the operation queue: jobs on the same key run one
     /// after another. The default is the volume (`E:`, or `\\server\share` for network shares). Background thread.

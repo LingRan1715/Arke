@@ -57,3 +57,8 @@ On 2026-12-18 LingRan1715 adapted the v0.14.0-rc.2 fixes and selected
 Koimsurai/Arke changes through 76cc236b for version 1.1.4. Changes include
 desktop right-click handling, refreshed feedback logs, selection recovery,
 clipboard handling and retrying grouped opens.
+
+On 2026-12-21 LingRan1715 integrated Windows changes from Koimsurai/Arke
+v0.14.0, v0.14.1 and the development snapshot at 546ba1f5, adapting
+desktop menus, session handling, updates and the bundled GPUI patches
+for version 1.1.5 of this independent edition.

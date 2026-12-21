@@ -210,6 +210,69 @@ fn desktop_menu_zip_matches_tab_and_honors_hidden_rows(cx: &mut TestAppContext) 
 
 #[cfg(windows)]
 #[gpui::test]
+fn desktop_folder_search_and_paste_have_separate_positions(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    *shell.clipboard.lock() = Some((
+        ClipboardFiles {
+            paths: vec![r"C:\example.txt".into()],
+            cut: false,
+        },
+        1,
+    ));
+    let targets = vec![(PathBuf::from(r"C:\Users\Public\Desktop\工作"), true)];
+    let (view, cx) = desktop_targets(cx, shell, false, targets.clone());
+    let commands = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().commands());
+    assert!(commands.contains(&MenuCommand::SearchInFolder));
+    assert!(commands.contains(&MenuCommand::PasteInto));
+    for hidden in ["paste", "search_folder", "paste_into"] {
+        cx.update(|window, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+                s.update(
+                    |st| {
+                        st.menu_hidden = vec![hidden.into()];
+                        let mut layout = vec!["paste_into".to_owned(), "-".into()];
+                        layout.extend(
+                            crate::menu_layout::DEFAULT
+                                .iter()
+                                .copied()
+                                .filter(|key| *key != "paste_into")
+                                .map(str::to_owned),
+                        );
+                        st.menu_layout = layout;
+                    },
+                    cx,
+                );
+            });
+            view.update(cx, |v, cx| {
+                v.desktop_menu(
+                    (320, 200),
+                    crate::platform::desktop::Selection {
+                        targets: targets.clone(),
+                        virtual_items: false,
+                        size: 48,
+                    },
+                    window,
+                    cx,
+                );
+            });
+        });
+        let commands = view.update(cx, |v, _| v.context_menu.open.as_ref().unwrap().commands());
+        assert_eq!(
+            commands.contains(&MenuCommand::SearchInFolder),
+            hidden != "search_folder"
+        );
+        assert_eq!(
+            commands.contains(&MenuCommand::PasteInto),
+            hidden != "paste_into"
+        );
+        if hidden != "paste_into" {
+            assert_eq!(menu_labels(&view, cx).unwrap()[0], t!("menu.paste"));
+        }
+    }
+}
+
+#[cfg(windows)]
+#[gpui::test]
 fn desktop_menu_folder_supports_new_tab_and_subfolder(cx: &mut TestAppContext) {
     let (view, cx) = desktop_targets(
         cx,
@@ -849,7 +912,7 @@ fn desktop_background_respects_the_shared_hidden_and_ordered_groups(cx: &mut Tes
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
                 |st| {
-                    st.menu_hidden = vec!["view".into(), "terminal".into()];
+                    st.menu_hidden = vec!["view".into(), "terminal".into(), "paste_into".into()];
                     let mut layout = vec!["copy_path".to_owned(), "-".into()];
                     layout.extend(
                         crate::menu_layout::DEFAULT
@@ -866,6 +929,7 @@ fn desktop_background_respects_the_shared_hidden_and_ordered_groups(cx: &mut Tes
     });
     let (view, app) = desktop_background(cx, Arc::default(), false);
     let rows = menu_labels(&view, app).unwrap();
+    assert!(rows.contains(&t!("menu.paste").into_owned()));
     assert_eq!(rows[0], t!("menu.copy_path"));
     for key in [
         "menu.view",

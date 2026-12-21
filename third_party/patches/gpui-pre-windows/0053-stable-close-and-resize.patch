@@ -1,0 +1,1016 @@
+Arke: keep the 0.14.1 close sequence and resize diagnostics alongside the user-presence and title-bar changes.
+
+diff --git a/src/close_steps.rs b/src/close_steps.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..331d2c7dc48712d84d58d5040cabf4c4fa1950d0
+--- /dev/null
++++ b/src/close_steps.rs
+@@ -0,0 +1,105 @@
++//! Arke: closing a window as named steps (#1409).
++//!
++//! A window's `WM_DESTROY` lets go of what ties it to the rest of the system (its drop target, the
++//! app's close handlers, accessibility, Direct Manipulation, the renderer's composition and swap
++//! chains), and the task that destroys it lets go of the rest. Each step is marked on the UI
++//! thread as its own work (`ui_activity.rs`), so when one never returns the stall log says which
++//! ("UI thread still busy after 3000 ms: window close: renderer"). Before, the whole of it was one
++//! task, or a part of `WM_DESTROY` that a nested message had marked idle, and the log couldn't
++//! tell where a close that froze Arke had stopped. The steps are timed too, for one line in the
++//! log as a window's own steps end.
++//!
++//! Marks don't nest: a step that dispatches messages (the app's close handlers can) is idle from
++//! the first one on, like any other work.
++
++use std::time::{Duration, Instant};
++
++/// What every step's name starts with, left out of [`CloseSteps::summary`].
++const PREFIX: &str = "window close: ";
++
++/// The steps of one window's close run so far, with how long each took.
++#[derive(Default)]
++pub(crate) struct CloseSteps {
++    steps: Vec<(&'static str, Duration)>,
++}
++
++impl CloseSteps {
++    /// Runs `step`, marked on the UI thread as `name` (one of the `CLOSE_` names in
++    /// `ui_activity.rs`) until it returns, and notes how long it took.
++    pub(crate) fn run<T>(&mut self, name: &'static &'static str, step: impl FnOnce() -> T) -> T {
++        let started = Instant::now();
++        let result = {
++            let _busy = crate::ui_activity::event(name);
++            step()
++        };
++        self.steps.push((*name, started.elapsed()));
++        result
++    }
++
++    /// The steps for the log, in the order they ran: "1.2 ms: drop target 0.1 ms, renderer
++    /// 1.1 ms".
++    pub(crate) fn summary(&self) -> String {
++        let total: Duration = self.steps.iter().map(|&(_, took)| took).sum();
++        let steps = self
++            .steps
++            .iter()
++            .map(|&(name, took)| {
++                format!(
++                    "{} {}",
++                    name.strip_prefix(PREFIX).unwrap_or(name),
++                    millis(took)
++                )
++            })
++            .collect::<Vec<_>>()
++            .join(", ");
++        format!("{}: {steps}", millis(total))
++    }
++}
++
++fn millis(duration: Duration) -> String {
++    format!("{:.1} ms", duration.as_secs_f64() * 1000.0)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::ui_activity::{CLOSE_DIRECT_MANIPULATION, CLOSE_RENDERER, UiWork, ui_activity};
++
++    /// The UI thread's mark, read again while it is being changed.
++    fn current_work() -> Option<UiWork> {
++        loop {
++            if let Some(activity) = ui_activity() {
++                return activity.work;
++            }
++        }
++    }
++
++    #[test]
++    fn each_step_is_the_ui_threads_work_while_it_runs() {
++        let mut steps = CloseSteps::default();
++        let during = steps.run(&CLOSE_DIRECT_MANIPULATION, current_work);
++        assert_eq!(during, Some(UiWork::Event(CLOSE_DIRECT_MANIPULATION)));
++        let answer = steps.run(&CLOSE_RENDERER, || {
++            assert_eq!(current_work(), Some(UiWork::Event(CLOSE_RENDERER)));
++            42
++        });
++        assert_eq!(answer, 42, "a step's result comes back");
++        assert_eq!(current_work(), None, "idle once the step returned");
++        let names: Vec<&str> = steps.steps.iter().map(|(name, _)| *name).collect();
++        assert_eq!(names, [CLOSE_DIRECT_MANIPULATION, CLOSE_RENDERER]);
++    }
++
++    #[test]
++    fn the_summary_lists_the_steps_in_order_with_the_total() {
++        let steps = CloseSteps {
++            steps: vec![
++                ("window close: drop target", Duration::from_micros(100)),
++                ("window close: renderer", Duration::from_micros(1_230)),
++            ],
++        };
++        assert_eq!(
++            steps.summary(),
++            "1.3 ms: drop target 0.1 ms, renderer 1.2 ms"
++        );
++    }
++}
+diff --git a/src/direct_manipulation.rs b/src/direct_manipulation.rs
+index 597624a8be933a895787e33150307b5d41ef1781..35ff21ab3ddb89e9e62634ef6e22289a3d0b60d9 100644
+--- a/src/direct_manipulation.rs
++++ b/src/direct_manipulation.rs
+@@ -22,7 +22,9 @@ pub(crate) struct DirectManipulationHandler {
+     manager: IDirectManipulationManager,
+     update_manager: IDirectManipulationUpdateManager,
+     viewport: IDirectManipulationViewport,
+-    _handler_cookie: u32,
++    handler_cookie: u32,
++    /// Arke: [`Self::release`] ran; nothing is asked of Direct Manipulation after it.
++    released: Cell<bool>,
+     window: HWND,
+     scale_factor: Rc<Cell<f32>>,
+     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
+@@ -86,7 +88,8 @@ impl DirectManipulationHandler {
+                 manager,
+                 update_manager,
+                 viewport,
+-                _handler_cookie: handler_cookie,
++                handler_cookie,
++                released: Cell::new(false),
+                 window,
+                 scale_factor,
+                 pending_events,
+@@ -100,6 +103,9 @@ impl DirectManipulationHandler {
+     }
+ 
+     pub fn on_pointer_hit_test(&self, wparam: WPARAM) {
++        if self.released.get() {
++            return;
++        }
+         unsafe {
+             let pointer_id = wparam.loword() as u32;
+             let mut pointer_type = POINTER_INPUT_TYPE::default();
+@@ -111,11 +117,34 @@ impl DirectManipulationHandler {
+     }
+ 
+     pub fn update(&self) {
++        if self.released.get() {
++            return;
++        }
+         unsafe {
+             self.update_manager.Update(None).log_err();
+         }
+     }
+ 
++    /// Arke: stops any gesture and lets Direct Manipulation go of the window, in the order it
++    /// expects: the viewport stopped and its event handler removed before it is abandoned, then
++    /// the manager deactivated for the window. Called from `WM_DESTROY`, while the window still
++    /// exists (`release_window_resources`); upstream did it only as the window's state was
++    /// dropped, after the window was gone, and never removed the handler, whose callbacks go
++    /// through that window (#1409). Once: later calls, and the drop, do nothing.
++    pub fn release(&self) {
++        if self.released.replace(true) {
++            return;
++        }
++        unsafe {
++            self.viewport.Stop().log_err();
++            self.viewport
++                .RemoveEventHandler(self.handler_cookie)
++                .log_err();
++            self.viewport.Abandon().log_err();
++            self.manager.Deactivate(self.window).log_err();
++        }
++    }
++
+     /// Arke: whether a gesture is running or gliding on. Its updates are only read when the
+     /// window draws, so the window keeps drawing until the gesture ends; an idle window would
+     /// otherwise read one update and stop (#258).
+@@ -130,11 +159,8 @@ impl DirectManipulationHandler {
+ 
+ impl Drop for DirectManipulationHandler {
+     fn drop(&mut self) {
+-        unsafe {
+-            self.viewport.Stop().log_err();
+-            self.viewport.Abandon().log_err();
+-            self.manager.Deactivate(self.window).log_err();
+-        }
++        // Arke: a window that got `WM_DESTROY` has done this already.
++        self.release();
+     }
+ }
+ 
+diff --git a/src/directx_renderer.rs b/src/directx_renderer.rs
+index 35e7d124d77ac70fa82e493345eefa55432010c0..160e51958b767e96ca293d912933b394ae331c7f 100644
+--- a/src/directx_renderer.rs
++++ b/src/directx_renderer.rs
+@@ -70,6 +70,9 @@ pub(crate) struct DirectXRenderer {
+     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
+     /// meaning we lost all the allocated gpu textures and scene resources.
+     skip_draws: bool,
++    /// Arke: the window was destroyed and its swap chains and composition let go
++    /// (`release_window_resources`); nothing draws again.
++    released: bool,
+ }
+ 
+ /// Direct3D objects
+@@ -305,9 +308,38 @@ impl DirectXRenderer {
+             height: 1,
+             pending_size: None,
+             skip_draws: false,
++            released: false,
+         })
+     }
+ 
++    /// Arke: lets go of what ties this renderer to its window (the composition target and visuals,
++    /// the swap chains, the textures other processes share, the back buffer the shared device
++    /// context may still have bound) while the window still exists: called from `WM_DESTROY`
++    /// (`release_window_resources`). Upstream let them go only as the window's state was dropped,
++    /// in a task after the window was gone (#1409). The device, the atlas and the pipelines go with
++    /// the renderer. Nothing draws after this, and a second call does nothing.
++    pub(crate) fn release_window_resources(&mut self) {
++        if std::mem::replace(&mut self.released, true) {
++            return;
++        }
++        self.pending_size = None;
++        self.drop_surface();
++    }
++
++    /// Arke: drops what this renderer draws to, for a lost device (`handle_device_lost_impl`) and a
++    /// destroyed window (`release_window_resources`): the back buffer unbound from the device
++    /// context the windows share (every frame binds its own target in `pre_draw`, so no other
++    /// window loses anything), the swap chain and its views, the composition target and visuals
++    /// (and the Windows 10 top border's swap chain), and the textures other processes share.
++    fn drop_surface(&mut self) {
++        if let Some(devices) = &self.devices {
++            unsafe { devices.device_context.OMSetRenderTargets(None, None) };
++        }
++        self.resources.take();
++        self.direct_composition.take();
++        self.shared_textures = SharedTextures::default();
++    }
++
+     pub(crate) fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+         self.atlas.clone()
+     }
+@@ -401,6 +433,10 @@ impl DirectXRenderer {
+     }
+ 
+     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
++        // Arke: a window that is gone gets nothing new to draw with (`release_window_resources`).
++        if self.released {
++            return Ok(());
++        }
+         let disable_direct_composition = self.direct_composition.is_none();
+ 
+         unsafe {
+@@ -411,9 +447,10 @@ impl DirectXRenderer {
+                     .log_err();
+             }
+ 
+-            self.resources.take();
++            // Arke: the shared textures were opened on the lost device; the next frame that draws
++            // them opens them again.
++            self.drop_surface();
+             if let Some(devices) = &self.devices {
+-                devices.device_context.OMSetRenderTargets(None, None);
+                 devices.device_context.ClearState();
+                 devices.device_context.Flush();
+                 #[cfg(debug_assertions)]
+@@ -421,10 +458,6 @@ impl DirectXRenderer {
+                     .context("Failed to report live objects after device lost")
+                     .log_err();
+             }
+-
+-            self.direct_composition.take();
+-            // Arke: opened on the lost device; the next frame that draws them opens them again.
+-            self.shared_textures = SharedTextures::default();
+             self.devices.take();
+         }
+ 
+@@ -484,6 +517,10 @@ impl DirectXRenderer {
+         // zed#63821
+         top_border_height: u32,
+     ) -> Result<()> {
++        // Arke: the window is gone (`release_window_resources`).
++        if self.released {
++            return Ok(());
++        }
+         if self.skip_draws {
+             // skip drawing this frame, we just recovered from a device lost event
+             // and so likely do not have the textures anymore that are required for drawing
+@@ -800,6 +837,12 @@ impl DirectXRenderer {
+ 
+     /// Arke: gives the swap chain the size `resize` last noted, if any. Called before each frame.
+     pub(crate) fn apply_pending_resize(&mut self) -> Result<()> {
++        // Arke: a window that is gone has no swap chain to resize; failing here would invalidate
++        // the devices of every other window.
++        if self.released {
++            self.pending_size = None;
++            return Ok(());
++        }
+         match self.pending_size.take() {
+             Some(new_size) => self.resize_buffers(new_size),
+             None => Ok(()),
+@@ -2962,6 +3005,51 @@ mod tests {
+         assert!(!is_opaque_rectangle(&gradient));
+     }
+ 
++    /// Arke (#1409): a window's renderer lets go of its composition and swap chains as the window
++    /// is destroyed. Asked to resize or draw after that, it does nothing, and fails in no way that
++    /// would invalidate the devices every other window draws with.
++    #[test]
++    fn a_released_renderer_neither_resizes_nor_draws() -> Result<()> {
++        use windows::Win32::UI::WindowsAndMessaging::{
++            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
++        };
++        let devices = DirectXDevices::new()?;
++        let hwnd = unsafe {
++            CreateWindowExW(
++                WINDOW_EX_STYLE(0),
++                windows::core::w!("STATIC"),
++                None,
++                WS_OVERLAPPED,
++                0,
++                0,
++                64,
++                64,
++                None,
++                None,
++                None,
++                None,
++            )
++        }?;
++        // A session without composition can't make the renderer at all: nothing to test there.
++        let Ok(mut renderer) = DirectXRenderer::new(hwnd, &devices, false) else {
++            unsafe { DestroyWindow(hwnd) }?;
++            return Ok(());
++        };
++        renderer.release_window_resources();
++        assert!(renderer.resources.is_none());
++        assert!(renderer.direct_composition.is_none());
++
++        renderer.resize(size(DevicePixels(32), DevicePixels(32)));
++        renderer.apply_pending_resize()?;
++        assert_eq!((renderer.width, renderer.height), (1, 1), "nothing resized");
++        renderer.draw(&Scene::default(), WindowBackgroundAppearance::Opaque, 0)?;
++        // Once is enough; the window's own drop comes later and finds nothing left to do.
++        renderer.release_window_resources();
++        unsafe { DestroyWindow(hwnd) }?;
++        drop(renderer);
++        Ok(())
++    }
++
+     #[test]
+     fn new_devices_start_with_an_empty_cache() -> Result<()> {
+         let Some(device) = warp_device() else {
+diff --git a/src/events.rs b/src/events.rs
+index 148d0c39327a719b1ed28cfd2664d6df8ec61931..a8fda18ba8ffb4b1662a9247a8ef39a91904c9a3 100644
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -121,7 +121,13 @@ impl WindowsWindowInner {
+             WM_MOVE => self.handle_move_msg(handle, lparam),
+             WM_SIZE => self.handle_size_msg(handle, wparam, lparam),
+             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
+-            WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
++            WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => {
++                // Arke (#1868): seen by `handle_resize_press`.
++                if msg == WM_ENTERSIZEMOVE {
++                    self.size_move_entered.set(true);
++                }
++                self.handle_size_move_loop(handle)
++            }
+             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
+             WM_TIMER => self.handle_timer_msg(handle, wparam),
+             WM_NCCALCSIZE => self.handle_calc_client_size(handle, wparam, lparam),
+@@ -134,6 +140,10 @@ impl WindowsWindowInner {
+             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
+             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
+             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
++            // Arke (#1868): a left press on a resize border (see `handle_resize_press`).
++            WM_NCLBUTTONDOWN if is_resize_border(wparam.0 as u32) => {
++                Some(self.handle_resize_press(handle, wparam, lparam))
++            }
+             // Treat double click as a second single click, since we track the double clicks ourselves.
+             // If you don't interact with any elements, this will fall through to the windows default
+             // behavior of toggling whether the window is maximized.
+@@ -386,25 +396,29 @@ impl WindowsWindowInner {
+     }
+ 
+     fn handle_destroy_msg(&self, handle: HWND) -> Option<isize> {
++        // Arke: each step is named for the stall log and timed (`close_steps.rs`, #1409).
++        let mut steps = CloseSteps::default();
+         // Arke: the registered drop target holds this window's state, renderer and GPU memory
+         // included, and OLE lets go of it only if told while the window still exists. A window
+         // closed from its title bar was gone by the time upstream told it (when the app drops
+         // the window), so each one kept some 90 MB of GPU memory for as long as the app ran.
+         // Popups take no drops (see `WindowsWindow::new`).
+         if !self.popup {
+-            unsafe { windows::Win32::System::Ole::RevokeDragDrop(handle) }.log_err();
++            steps.run(&crate::ui_activity::CLOSE_DROP_TARGET, || {
++                unsafe { windows::Win32::System::Ole::RevokeDragDrop(handle) }.log_err()
++            });
+         }
+         let callback = { self.state.callbacks.close.take() };
+         // Re-enable parent window if this was a modal dialog
+         if let Some(parent_hwnd) = self.parent_hwnd {
+-            unsafe {
++            steps.run(&crate::ui_activity::CLOSE_OWNER, || unsafe {
+                 let _ = EnableWindow(parent_hwnd, true);
+                 let _ = SetForegroundWindow(parent_hwnd);
+-            }
++            });
+         }
+ 
+         if let Some(callback) = callback {
+-            callback();
++            steps.run(&crate::ui_activity::CLOSE_HANDLERS, callback);
+         }
+         unsafe {
+             PostMessageW(
+@@ -415,6 +429,14 @@ impl WindowsWindowInner {
+             )
+             .log_err();
+         }
++        // Arke: accessibility, Direct Manipulation and the renderer let go of the window while it
++        // still exists (#1409).
++        self.release_window_resources(&mut steps);
++        if self.popup {
++            log::debug!("popup closed in {}", steps.summary());
++        } else {
++            log::info!("window closed in {}", steps.summary());
++        }
+         Some(0)
+     }
+ 
+@@ -1280,7 +1302,12 @@ impl WindowsWindowInner {
+             cyTopHeight: self.top_border_height() as i32,
+             cyBottomHeight: 0,
+         };
+-        unsafe { DwmExtendFrameIntoClientArea(handle, &margins).log_err() };
++        let extended = unsafe { DwmExtendFrameIntoClientArea(handle, &margins) };
++        // Arke (#1868): kept for the resize border's log line (`note_resize_inputs`).
++        self.frame_margins_result.set(Some(
++            extended.as_ref().map_or_else(|err| err.code().0, |_| 0),
++        ));
++        extended.log_err();
+     }
+ 
+     fn handle_activate_msg(self: &Rc<Self>, wparam: WPARAM) -> Option<isize> {
+@@ -1540,26 +1567,22 @@ impl WindowsWindowInner {
+                 y: screen_point.y - window.top,
+             };
+             let size = (window.right - window.left, window.bottom - window.top);
+-            let band = resize_band(handle);
++            let metrics = ResizeMetrics::of(handle);
++            let band = metrics.band();
+             let own = resize_border_at(at, size, frame, band);
+-            if in_client {
+-                if let Some(hit) = own {
+-                    note_resize_band_inside(frame, band);
+-                    return Some(hit as isize);
+-                }
+-            } else {
+-                // The system's answer where it has a resize border, as before, so its bottom
+-                // corners stay as they are; ours where it has none, and at the top, whose frame
+-                // the system no longer has.
+-                let system = unsafe { DefWindowProcW(handle, WM_NCHITTEST, WPARAM(0), lparam) }.0;
+-                return Some(match own {
+-                    Some(hit @ (HTTOP | HTTOPLEFT | HTTOPRIGHT)) => hit as isize,
+-                    Some(hit) if !is_resize_border(system as u32) => {
+-                        note_resize_border_replaced(system, hit);
+-                        hit as isize
+-                    }
+-                    _ => system,
+-                });
++            // Outside the client area the system is asked first (see `frame_answer`).
++            let system = (!in_client)
++                .then(|| unsafe { DefWindowProcW(handle, WM_NCHITTEST, WPARAM(0), lparam) }.0);
++            // What the borders are decided from, once per window: a report from 1809 still showed
++            // only the top resizing, and the answers alone don't tell why.
++            if (system.is_some() || own.is_some()) && !self.resize_inputs_noted.replace(true) {
++                self.note_resize_inputs(handle, window, frame, metrics, own, system);
++            }
++            if let Some(system) = system {
++                return Some(frame_answer(own, system));
++            }
++            if let Some(hit) = own {
++                return Some(hit as isize);
+             }
+         }
+ 
+@@ -1653,6 +1676,103 @@ impl WindowsWindowInner {
+         )
+     }
+ 
++    /// Arke (#1868): logs, once per window, everything its resize borders are decided from: the
++    /// Windows build, the DPIs, the system's sizing frame and padded border, the window's size and
++    /// frame, the band and whether each side is resized by its frame or from inside its edge, the
++    /// window style, whether `DwmExtendFrameIntoClientArea` succeeded, and the system's own
++    /// answer in the middle of each side's frame. Called on the first hit test that lands on the
++    /// frame or a resize border; `own` and `system` are the answers for that point.
++    fn note_resize_inputs(
++        &self,
++        handle: HWND,
++        window: RECT,
++        frame: FrameInsets,
++        metrics: ResizeMetrics,
++        own: Option<u32>,
++        system: Option<isize>,
++    ) {
++        let band = metrics.band();
++        let (width, height) = (window.right - window.left, window.bottom - window.top);
++        let side = |inset: i32| {
++            if frame_resizes_side(inset, band) {
++                "frame"
++            } else {
++                "inside"
++            }
++        };
++        // The system's answer at a point in the middle of a side's frame, if it has one there.
++        let system_at = |inset: i32, x: i32, y: i32| {
++            let lparam = screen_lparam(x, y);
++            (inset > 0)
++                .then(|| unsafe { DefWindowProcW(handle, WM_NCHITTEST, WPARAM(0), lparam) }.0)
++        };
++        let middle_x = window.left + width / 2;
++        let middle_y = window.top + height / 2;
++        let left_x = window.left + frame.left / 2;
++        let right_x = window.right - 1 - frame.right / 2;
++        let bottom_y = window.bottom - 1 - frame.bottom / 2;
++        let system_left = system_at(frame.left, left_x, middle_y);
++        let system_right = system_at(frame.right, right_x, middle_y);
++        let system_bottom = system_at(frame.bottom, middle_x, bottom_y);
++        let style = unsafe { get_window_long(handle, GWL_STYLE) } as u32;
++        let ex_style = unsafe { get_window_long(handle, GWL_EXSTYLE) } as u32;
++        let system_dpi = unsafe { GetDpiForSystem() };
++        log::info!(
++            "resize border: build {}, dpi {} (system {system_dpi}), sizing frame {} + padded border \
++             {} = band {band} px; window {width}x{height}, frame {} {} {} {} px (left top right \
++             bottom), resized by {} {} {} {}; style {style:#010x} ex {ex_style:#010x}, zoomed {}, \
++             frame margins {}; the system answers {} {} {} (left right bottom); here {} by the \
++             system, {} used",
++            windows_build_number(),
++            metrics.dpi,
++            metrics.size_frame,
++            metrics.padded_border,
++            frame.left,
++            frame.top,
++            frame.right,
++            frame.bottom,
++            side(frame.left),
++            side(frame.top),
++            side(frame.right),
++            side(frame.bottom),
++            unsafe { IsZoomed(handle) }.as_bool(),
++            self.frame_margins_result
++                .get()
++                .map_or_else(|| "not set".to_owned(), |hr| format!("{hr:#010x}")),
++            answer_text(system_left),
++            answer_text(system_right),
++            answer_text(system_bottom),
++            answer_text(system),
++            match (system, own) {
++                (Some(system), _) => frame_answer(own, system).to_string(),
++                (None, Some(hit)) => hit.to_string(),
++                (None, None) => "none".to_owned(),
++            },
++        );
++    }
++
++    /// Arke (#1868): a left press on a resize border goes to `DefWindowProc`, which runs the
++    /// system's resize loop and returns once it ends, and not to the app (see
++    /// `handle_nc_mouse_down_msg`). The first press of each window logs whether that loop
++    /// started, so a report tells a border the system won't resize by from one that isn't hit.
++    fn handle_resize_press(&self, handle: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
++        self.size_move_entered.set(false);
++        let result = unsafe { DefWindowProcW(handle, WM_NCLBUTTONDOWN, wparam, lparam) };
++        if !self.resize_press_noted.replace(true) {
++            let style = unsafe { get_window_long(handle, GWL_STYLE) } as u32;
++            log::info!(
++                "resize border: a press on {} {} the system's resize loop (style {style:#010x})",
++                wparam.0,
++                if self.size_move_entered.get() {
++                    "started"
++                } else {
++                    "did not start"
++                },
++            );
++        }
++        result.0
++    }
++
+     fn handle_nc_mouse_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+         self.start_tracking_mouse(handle, TME_LEAVE | TME_NONCLIENT);
+         self.restore_cursor_after_hide();
+@@ -2645,16 +2765,48 @@ pub(crate) fn resize_band_width(size_frame: i32, padded_border: i32, dpi: u32) -
+     (size_frame.max(0) + padded_border.max(0)).max(floor)
+ }
+ 
+-/// Arke (#1868): [`resize_band_width`] for the window's current DPI.
+-fn resize_band(handle: HWND) -> i32 {
+-    let dpi = unsafe { GetDpiForWindow(handle) };
+-    let (size_frame, padded_border) = unsafe {
+-        (
+-            GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi),
+-            GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi),
+-        )
+-    };
+-    resize_band_width(size_frame, padded_border, dpi)
++/// Arke (#1868): the window's DPI and the system's sizing frame and padded border at that DPI,
++/// which the resize band is made from.
++#[derive(Clone, Copy, Debug)]
++struct ResizeMetrics {
++    dpi: u32,
++    size_frame: i32,
++    padded_border: i32,
++}
++
++impl ResizeMetrics {
++    fn of(handle: HWND) -> Self {
++        let dpi = unsafe { GetDpiForWindow(handle) };
++        let (size_frame, padded_border) = unsafe {
++            (
++                GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi),
++                GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi),
++            )
++        };
++        Self {
++            dpi,
++            size_frame,
++            padded_border,
++        }
++    }
++
++    /// [`resize_band_width`] for these metrics.
++    fn band(self) -> i32 {
++        resize_band_width(self.size_frame, self.padded_border, self.dpi)
++    }
++}
++
++/// Arke (#1868): the `lParam` of a hit test at screen point (`x`, `y`): the coordinates as signed
++/// 16-bit words, x low and y high (`MAKELPARAM`).
++fn screen_lparam(x: i32, y: i32) -> LPARAM {
++    let low = u32::from(x as i16 as u16);
++    let high = u32::from(y as i16 as u16);
++    LPARAM(((high << 16) | low) as i32 as isize)
++}
++
++/// Arke (#1868): a hit-test answer for the log, or `none` when there was none to ask.
++fn answer_text(answer: Option<isize>) -> String {
++    answer.map_or_else(|| "none".to_owned(), |answer| answer.to_string())
+ }
+ 
+ /// Arke (#1868): the window's rectangle on screen, frame included.
+@@ -2695,7 +2847,13 @@ pub(crate) fn resize_border_at(
+     if at.x < 0 || at.y < 0 || at.x >= width || at.y >= height {
+         return None;
+     }
+-    let reach = |inset: i32| if inset * 2 >= band { inset } else { band };
++    let reach = |inset: i32| {
++        if frame_resizes_side(inset, band) {
++            inset
++        } else {
++            band
++        }
++    };
+     let (left, top, right, bottom) = (
+         reach(frame.left),
+         reach(frame.top),
+@@ -2733,31 +2891,23 @@ pub(crate) fn resize_border_at(
+     Some(hit)
+ }
+ 
+-/// Arke (#1868): logs, once per run, that a side other than the top has too thin a frame, so its
+-/// resize border reaches into the client area: what a report from Windows 10 1809 should show.
+-fn note_resize_band_inside(frame: FrameInsets, band: i32) {
+-    static NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-    let thin = |inset: i32| inset * 2 < band;
+-    if (thin(frame.left) || thin(frame.right) || thin(frame.bottom))
+-        && !NOTED.swap(true, Ordering::Relaxed)
+-    {
+-        log::info!(
+-            "resize border: window frame {} {} {} {} px (left top right bottom), resized from \
+-             a {band} px band inside its edges",
+-            frame.left,
+-            frame.top,
+-            frame.right,
+-            frame.bottom
+-        );
+-    }
++/// Arke (#1868): whether a side whose frame is `inset` wide is resized by that frame (outside the
++/// client area), rather than by a band `band` wide inside the window's edge: a frame at least half
++/// the band.
++pub(crate) const fn frame_resizes_side(inset: i32, band: i32) -> bool {
++    inset * 2 >= band
+ }
+ 
+-/// Arke (#1868): logs, once per run, that the system had no resize border where its frame is,
+-/// so the window's own answer was used.
+-fn note_resize_border_replaced(system: isize, hit: u32) {
+-    static NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-    if !NOTED.swap(true, Ordering::Relaxed) {
+-        log::info!("resize border: the system answered {system} on the window frame, {hit} used");
++/// Arke (#1868): the answer for a point on the frame outside the client area, from the window's
++/// own (`own`, [`resize_border_at`]) and the system's (`system`, `DefWindowProc`). The system's
++/// where it has a resize border, so its corners stay as they are; the window's own at the top,
++/// whose frame the system no longer has, and where the system has no resize border (it answered
++/// `HTBORDER` on Windows 10 1809). Where the window has no resize border of its own, the system's.
++pub(crate) fn frame_answer(own: Option<u32>, system: isize) -> isize {
++    match own {
++        Some(hit @ (HTTOP | HTTOPLEFT | HTTOPRIGHT)) => hit as isize,
++        Some(hit) if !is_resize_border(system as u32) => hit as isize,
++        _ => system,
+     }
+ }
+ 
+@@ -2932,15 +3082,110 @@ fn notify_frame_changed(handle: HWND) {
+ #[cfg(test)]
+ mod tests {
+     use super::{
+-        FrameInsets, button_vk, ime_caret_point, ime_physical_rect, in_client_area,
++        FrameInsets, button_vk, frame_answer, frame_resizes_side, ime_caret_point, ime_physical_rect, in_client_area,
+         is_resize_border, lost_release, mouse_activate_answer, paste_keystroke, resize_band_width,
+-        resize_border_at, taken_release,
++        resize_border_at, screen_lparam, taken_release,
+     };
++    use crate::HiLoWord;
+     use gpui::{MouseButton, NavigationDirection, PlatformInput};
+     use windows::Win32::Foundation::{POINT, RECT};
+     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+     use windows::Win32::UI::WindowsAndMessaging::*;
+ 
++    /// #1868: Windows 10 1809 (LTSC 2019) at 150%, as reported: a 12 px frame left, right and
++    /// below (the client area starts at the window's top), a 12 px band, and the system answering
++    /// `HTBORDER` (18) on the frame. Every side and corner is a resize border.
++    #[test]
++    fn windows_10_1809_at_150_percent_resizes_by_every_edge() {
++        let band = resize_band_width(6, 6, 144);
++        assert_eq!(band, 12);
++        let frame = FrameInsets {
++            left: 12,
++            top: 0,
++            right: 12,
++            bottom: 12,
++        };
++        // A 1707x1027 window at scale 1.5 and its frame.
++        let size = (2560 + 24, 1540 + 12);
++        let hit = |x, y| resize_border_at(at(x, y), size, frame, band);
++        let on_frame = |x, y| frame_answer(hit(x, y), HTBORDER as isize);
++        // Left, right and below: the frame outside the client area.
++        assert_eq!(on_frame(0, 700), HTLEFT as isize);
++        assert_eq!(on_frame(11, 700), HTLEFT as isize);
++        assert_eq!(on_frame(2583, 700), HTRIGHT as isize);
++        assert_eq!(on_frame(2572, 700), HTRIGHT as isize);
++        assert_eq!(on_frame(1200, 1540), HTBOTTOM as isize);
++        assert_eq!(on_frame(1200, 1551), HTBOTTOM as isize);
++        assert_eq!(on_frame(0, 1551), HTBOTTOMLEFT as isize);
++        assert_eq!(on_frame(2583, 1551), HTBOTTOMRIGHT as isize);
++        // The top: a band inside the client area, corners included.
++        assert_eq!(hit(1200, 0), Some(HTTOP));
++        assert_eq!(hit(1200, 11), Some(HTTOP));
++        assert_eq!(hit(1200, 12), None);
++        assert_eq!(hit(5, 5), Some(HTTOPLEFT));
++        assert_eq!(hit(2580, 5), Some(HTTOPRIGHT));
++        // The client area away from the edges is the app's.
++        assert_eq!(hit(1200, 700), None);
++        assert_eq!(hit(12, 700), None);
++    }
++
++    /// #1868: a side is resized by its frame when the frame is at least half the band, and from
++    /// inside its edge when it is thinner.
++    #[test]
++    fn a_side_is_resized_by_a_frame_half_the_band_or_wider() {
++        assert!(frame_resizes_side(12, 12));
++        assert!(frame_resizes_side(6, 12));
++        assert!(!frame_resizes_side(5, 12));
++        assert!(!frame_resizes_side(0, 12));
++        assert!(!frame_resizes_side(0, 8));
++        assert!(frame_resizes_side(4, 8));
++    }
++
++    /// #1868: on the frame the system's resize borders are kept, the window's own replaces an
++    /// answer that isn't one (`HTBORDER` on 1809), and the top is always the window's.
++    #[test]
++    fn the_frame_keeps_the_systems_resize_borders_and_replaces_the_rest() {
++        let border = HTBORDER as isize;
++        assert_eq!(frame_answer(Some(HTBOTTOM), border), HTBOTTOM as isize);
++        assert_eq!(frame_answer(Some(HTLEFT), border), HTLEFT as isize);
++        assert_eq!(
++            frame_answer(Some(HTBOTTOMRIGHT), border),
++            HTBOTTOMRIGHT as isize
++        );
++        // The system's own resize borders stay, its corners included.
++        assert_eq!(
++            frame_answer(Some(HTBOTTOM), HTBOTTOMRIGHT as isize),
++            HTBOTTOMRIGHT as isize
++        );
++        assert_eq!(frame_answer(Some(HTLEFT), HTLEFT as isize), HTLEFT as isize);
++        // The top is the window's, whatever the system says.
++        assert_eq!(
++            frame_answer(Some(HTTOPLEFT), HTLEFT as isize),
++            HTTOPLEFT as isize
++        );
++        assert_eq!(frame_answer(Some(HTTOP), border), HTTOP as isize);
++        // Where the window has no border of its own, the system answers.
++        assert_eq!(frame_answer(None, HTNOWHERE as isize), HTNOWHERE as isize);
++        assert_eq!(frame_answer(None, border), border);
++    }
++
++    /// #1868: the points the system is asked about for the log carry their coordinates the way a
++    /// hit test's `lParam` does, negative ones (a monitor left of the main one) included.
++    #[test]
++    fn a_screen_point_makes_a_hit_test_lparam() {
++        for (x, y) in [
++            (0, 0),
++            (1200, 1551),
++            (-5, 700),
++            (-2560, -40),
++            (32767, -32768),
++        ] {
++            let lparam = screen_lparam(x, y);
++            assert_eq!(i32::from(lparam.signed_loword()), x);
++            assert_eq!(i32::from(lparam.signed_hiword()), y);
++        }
++    }
++
+     /// #1754: a press on the title bar whose release the system's move loop kept ends with a
+     /// release the app can tell from a real one (no click, outside the window), so the second
+     /// press of a double click isn't taken for a press whose release went elsewhere. One whose
+diff --git a/src/gpui_windows.rs b/src/gpui_windows.rs
+index 3102aac21ba53f6bf860ffbab48c3e0a9959016b..cf91ff935098d1a31a10b33b33cc707177353d70 100644
+--- a/src/gpui_windows.rs
++++ b/src/gpui_windows.rs
+@@ -1,6 +1,7 @@
+ #![cfg(target_os = "windows")]
+ 
+ mod clipboard;
++mod close_steps;
+ mod destination_list;
+ mod dialog;
+ mod direct_manipulation;
+@@ -27,6 +28,7 @@ mod window;
+ mod wrapper;
+ 
+ pub(crate) use clipboard::*;
++pub(crate) use close_steps::*;
+ pub(crate) use destination_list::*;
+ pub(crate) use direct_write::*;
+ pub(crate) use directx_atlas::*;
+diff --git a/src/ui_activity.rs b/src/ui_activity.rs
+index 9affebf0f6157c0b6db7c32e31a1c3ab9fb893ca..756fe832daee7ce67571469701aa7d9b58bbdd16 100644
+--- a/src/ui_activity.rs
++++ b/src/ui_activity.rs
+@@ -1,7 +1,8 @@
+ //! Arke: what the UI thread is busy with, for the app to notice when it stops answering.
+ //!
+ //! The UI thread marks each piece of work as it starts it (a window message, a key press
+-//! translated in the message loop, a foreground task, OLE calling a window's drop target) and
++//! translated in the message loop, a foreground task, OLE calling a window's drop target, a step
++//! of closing a window) and
+ //! marks itself idle as the work returns; [`ui_activity`] reads the mark from any other thread.
+ //! Arke reads it from a background thread and logs work that kept the thread for longer than half
+ //! a second (`crates/app/src/ui_stall.rs`); while the UI thread idles that thread sleeps in
+@@ -61,7 +62,7 @@ pub enum UiWork {
+     /// A foreground task, by where it was spawned.
+     Task(&'static Location<'static>),
+     /// Something else Windows calls the UI thread for, such as OLE asking a window's drop target
+-    /// about a drag from another program.
++    /// about a drag from another program, or a step of closing a window.
+     Event(&'static str),
+ }
+ 
+@@ -72,6 +73,17 @@ pub(crate) static DRAG_OVER: &str = "OLE DragOver";
+ pub(crate) static DRAG_LEAVE: &str = "OLE DragLeave";
+ pub(crate) static DROP: &str = "OLE Drop";
+ 
++/// The steps of closing a window (`close_steps.rs`), for [`event`]: each is its own work, so the
++/// stall log names the one that never returns (#1409).
++pub(crate) static CLOSE_DROP_TARGET: &str = "window close: drop target";
++pub(crate) static CLOSE_OWNER: &str = "window close: owner enabled again";
++pub(crate) static CLOSE_HANDLERS: &str = "window close: the app's close handlers";
++pub(crate) static CLOSE_ACCESSIBILITY: &str = "window close: accessibility";
++pub(crate) static CLOSE_DIRECT_MANIPULATION: &str = "window close: Direct Manipulation";
++pub(crate) static CLOSE_RENDERER: &str = "window close: renderer";
++pub(crate) static CLOSE_DESTROY_WINDOW: &str = "window close: DestroyWindow";
++pub(crate) static CLOSE_REST: &str = "window close: the rest of its state";
++
+ /// The UI thread's mark as read at one moment.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct UiActivity {
+diff --git a/src/util.rs b/src/util.rs
+index 883075a600c32374e73472d69db59243ed0f4e4d..dfc91264f42a584bec58c41713ee847b9c51c3c3 100644
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -29,12 +29,9 @@ const WINDOWS_11_BUILD_NUMBER: u32 = 22000;
+ /// The two draw the window border differently, which matters for windows that
+ /// hide the system title bar: see [`WindowsWindowInner::top_border_height`].
+ pub(crate) fn is_windows_10() -> bool {
+-    static IS_WINDOWS_10: OnceLock<bool> = OnceLock::new();
+-    *IS_WINDOWS_10.get_or_init(|| {
+-        let mut version = unsafe { std::mem::zeroed() };
+-        let status = unsafe { RtlGetVersion(&mut version) };
+-        status.is_ok() && version.dwBuildNumber < WINDOWS_11_BUILD_NUMBER
+-    })
++    // Arke: from the build read once for the whole crate; 0 is a build that couldn't be read.
++    let build = windows_build_number();
++    build != 0 && build < WINDOWS_11_BUILD_NUMBER
+ }
+ 
+ /// Colour of the border Windows 10 draws around an *inactive* window, in
+@@ -228,7 +225,7 @@ fn dark_mode_attribute(build: u32) -> Option<DWMWINDOWATTRIBUTE> {
+ }
+ 
+ /// Arke: the Windows build number, read once. 0 when it can't be read.
+-fn windows_build_number() -> u32 {
++pub(crate) fn windows_build_number() -> u32 {
+     static BUILD: OnceLock<u32> = OnceLock::new();
+     *BUILD.get_or_init(|| {
+         let mut version = unsafe { std::mem::zeroed() };
+diff --git a/src/window.rs b/src/window.rs
+index ab6db9f18585e05fcb1dca065de8d499b1c02918..b5919969c553810f19384dd25d48a41814565cbb 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -152,6 +152,16 @@ pub(crate) struct WindowsWindowInner {
+     /// Arke: the part of this popup that takes the mouse, in client pixels; elsewhere it goes to
+     /// the window below (see `set_popup_hit_area`). `None`: all of it.
+     pub(crate) hit_area: Cell<Option<RECT>>,
++    /// Arke (#1868): the inputs of the resize borders were logged (`note_resize_inputs`).
++    pub(crate) resize_inputs_noted: Cell<bool>,
++    /// Arke (#1868): whether a press on a resize border started the resize loop was logged
++    /// (`handle_resize_press`).
++    pub(crate) resize_press_noted: Cell<bool>,
++    /// Arke (#1868): `WM_ENTERSIZEMOVE` arrived since the last press on a resize border.
++    pub(crate) size_move_entered: Cell<bool>,
++    /// Arke (#1868): the result (`HRESULT`, 0 for success) of the last
++    /// `DwmExtendFrameIntoClientArea` (`update_frame_margins`); `None` before any.
++    pub(crate) frame_margins_result: Cell<Option<i32>>,
+ }
+ 
+ impl WindowsWindowState {
+@@ -365,9 +375,44 @@ impl WindowsWindowInner {
+             own_system_menu: context.own_system_menu,
+             mouse_passthrough: Cell::new(false),
+             hit_area: Cell::new(None),
++            resize_inputs_noted: Cell::new(false),
++            resize_press_noted: Cell::new(false),
++            size_move_entered: Cell::new(false),
++            frame_margins_result: Cell::new(None),
+         }))
+     }
+ 
++    /// Arke: lets go of what ties the window to other parts of the system, while the window still
++    /// exists (`WM_DESTROY`, after the app's close handlers): its accessibility adapter (a screen
++    /// reader asking from then on gets Windows' default answer), Direct Manipulation (stopped,
++    /// its handler removed, deactivated for the window) and the renderer's composition and swap
++    /// chains. Upstream let them all go only as the window's state was dropped, in the task that
++    /// destroys the window (`WindowsWindow::drop`), when it was already gone; closing Arke's last
++    /// window then froze it now and then (#1409), in that task, and the log couldn't say in what.
++    /// Each is a named step (`close_steps.rs`); what is left goes with the state.
++    pub(crate) fn release_window_resources(&self, steps: &mut CloseSteps) {
++        steps.run(&crate::ui_activity::CLOSE_ACCESSIBILITY, || {
++            // Borrowed only while a screen reader's request is answered, never across this message;
++            // left to the drop if it were.
++            let adapter = self
++                .state
++                .a11y
++                .try_borrow_mut()
++                .ok()
++                .and_then(|mut a11y| a11y.take());
++            drop(adapter);
++        });
++        steps.run(&crate::ui_activity::CLOSE_DIRECT_MANIPULATION, || {
++            self.state.direct_manipulation.release()
++        });
++        steps.run(&crate::ui_activity::CLOSE_RENDERER, || {
++            // Borrowed only while a frame draws, which a destroyed window doesn't.
++            if let Ok(mut renderer) = self.state.renderer.try_borrow_mut() {
++                renderer.release_window_resources();
++            }
++        });
++    }
++
+     fn toggle_fullscreen(self: &Rc<Self>) {
+         let this = self.clone();
+         self.executor
+@@ -854,11 +899,21 @@ impl Drop for WindowsWindow {
+             .spawn(async move {
+                 this.dialog_owner.when_idle().await;
+                 let handle = this.hwnd;
+-                if !unsafe { IsWindow(Some(handle)) }.as_bool() {
+-                    return;
++                if unsafe { IsWindow(Some(handle)) }.as_bool() {
++                    // Arke (#1409): named for the stall log, as are the steps of `WM_DESTROY`,
++                    // which revokes the drop target and lets the window's resources go
++                    // (`handle_destroy_msg`). The messages it sends mark the thread idle as they
++                    // return.
++                    let _step =
++                        crate::ui_activity::event(&crate::ui_activity::CLOSE_DESTROY_WINDOW);
++                    unsafe { DestroyWindow(handle).log_err() };
+                 }
+-                // Arke: `WM_DESTROY` revokes the drop target (`handle_destroy_msg`).
+-                unsafe { DestroyWindow(handle).log_err() };
++                // Arke (#1409): the window's state is usually let go here, its last reference.
++                // A window closed from its title bar was destroyed before this task ran; this
++                // used to be where all of it went, after the window was gone (now in
++                // `WM_DESTROY`, see `release_window_resources`).
++                let _step = crate::ui_activity::event(&crate::ui_activity::CLOSE_REST);
++                drop(this);
+             })
+             .detach();
+     }

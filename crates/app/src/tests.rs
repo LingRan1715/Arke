@@ -57,6 +57,7 @@ mod focus_back_by_size;
 mod folder_merge;
 mod folder_views;
 mod follow_rename;
+mod held_up;
 mod idle;
 mod integration_api;
 mod item_decoration;
@@ -437,6 +438,9 @@ struct FakeShell {
     recycle_error: Mutex<Option<String>>,
     /// Bin listings started.
     recycle_listings: std::sync::atomic::AtomicUsize,
+    /// The folders the page watches for the bin ([`Shell::recycle_bin_watch_dirs`]); asked at each
+    /// listing, so a test can add a drive's after the page opened.
+    recycle_watch: Mutex<Vec<PathBuf>>,
     purged: Mutex<Vec<String>>,
     /// While set, permanently deleting each Recycle Bin item waits for a message on it.
     purge_gate: Mutex<Option<flume::Receiver<()>>>,
@@ -500,6 +504,10 @@ struct FakeShell {
     /// Windows' recent files list, newest first, and the limit Arke asked for.
     recent: Mutex<Vec<crate::home::RecentFile>>,
     recent_limit: Mutex<Option<usize>>,
+    /// How many times the recent files were read.
+    recent_reads: std::sync::atomic::AtomicUsize,
+    /// Where the recent items are kept, to watch (`None`: not files, read at every activation).
+    recent_items: Mutex<Option<(PathBuf, PathBuf)>>,
     /// The files taken off the recent list (`remove_recent_file`).
     recent_removed: Mutex<Vec<PathBuf>>,
     /// Windows' "Show recently used files" is off.
@@ -920,8 +928,11 @@ impl Shell for FakeShell {
         if gate.is_some() {
             // What the copy engine's progress sink reports: its own units, and items as they
             // finish.
-            progress.work_total.store(4, Ordering::Relaxed);
-            progress.work_done.store(1, Ordering::Relaxed);
+            progress.set_work(arke_platform::types::Work {
+                done: 1,
+                total: 4,
+                in_bytes: false,
+            });
             progress.done.store(1, Ordering::Relaxed);
         }
         self.elevated.lock().push(op.clone());
@@ -1155,6 +1166,14 @@ impl Shell for FakeShell {
         Ok(OpOutcome::Done)
     }
 
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "bin folders asked on the UI thread"
+        );
+        self.recycle_watch.lock().clone()
+    }
+
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,
@@ -1276,9 +1295,7 @@ impl Shell for FakeShell {
             !arke_core::fs::is_ui_thread(),
             "recycle_purge called on the UI thread"
         );
-        progress
-            .work_total
-            .store(items.len() as u64, Ordering::Relaxed);
+        progress.set_work_total(items.len() as u64, false);
         let failing = self.fail_delete.lock().clone();
         let gate = self.purge_gate.lock().clone();
         let mut failed = Vec::new();
@@ -1303,7 +1320,7 @@ impl Shell for FakeShell {
                 self.purged.lock().push(item.name.clone());
                 progress.done.fetch_add(1, Ordering::Relaxed);
             }
-            progress.work_done.fetch_add(1, Ordering::Relaxed);
+            progress.add_work_done(1);
         }
         if failed.is_empty() {
             Ok(OpOutcome::Done)
@@ -2180,7 +2197,16 @@ impl Shell for FakeShell {
             "recent files read on the UI thread"
         );
         *self.recent_limit.lock() = Some(limit);
+        self.recent_reads.fetch_add(1, Ordering::Relaxed);
         self.recent.lock().clone()
+    }
+
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recent items asked for on the UI thread"
+        );
+        self.recent_items.lock().clone()
     }
 
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
@@ -2851,8 +2877,8 @@ fn purge_job(cx: &mut VisualTestContext) -> Option<(crate::op_center::JobState, 
                 (
                     job.state.clone(),
                     job.done_items(),
-                    job.progress.work_done.load(Ordering::Relaxed),
-                    job.progress.work_total.load(Ordering::Relaxed),
+                    job.progress.work().done,
+                    job.progress.work().total,
                 )
             })
     })
@@ -3075,6 +3101,29 @@ fn settings(cx: &mut VisualTestContext) -> crate::settings::Settings {
         crate::settings::SettingsStore::global(cx)
             .read(cx)
             .settings
+            .clone()
+    })
+}
+
+/// Changes the Network list (the session's, `session_state.rs`) with `f`, and tells what draws
+/// it, as opening a share does.
+fn change_shares(cx: &mut VisualTestContext, f: impl FnOnce(&mut Vec<PathBuf>)) {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.state.change(|st| f(&mut st.net_places));
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// The recent folders, the last session and the window places as kept now (`session_state.rs`).
+fn session_state(cx: &mut VisualTestContext) -> crate::session_state::SessionState {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .state
+            .get()
             .clone()
     })
 }

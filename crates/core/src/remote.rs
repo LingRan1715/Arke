@@ -122,8 +122,48 @@ pub fn web_address(text: &str) -> Option<RemoteUrl> {
     RemoteUrl::parse_input(text).filter(|url| url.user.is_none())
 }
 
+/// A path as the log shows it: a remote location without the user name in its address, since a log
+/// is shared (Report a problem) and `https://alice@host/dir` names who signed in where. Everything
+/// else prints as it is, so this costs a local path no more than `Path::display` does.
+pub struct Logged<'a>(pub &'a Path);
+
+impl fmt::Display for Logged<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(text) = self.0.to_str()
+            && split_scheme(text).is_some()
+            && let Some(url) = RemoteUrl::from_path(self.0)
+            && url.user.is_some()
+        {
+            return write!(f, "{}", RemoteUrl { user: None, ..url });
+        }
+        write!(f, "{}", self.0.display())
+    }
+}
+
 /// `scheme://rest` -> (scheme, rest). Also accepts `scheme:\\rest`, which is what a URL becomes
 /// after a round trip through Windows path normalization.
+/// What was typed or pasted as a remote address with a password in it, as File Explorer takes one
+/// (`ftp://user:password@host/dir`, #1169): the address without the password, and the password
+/// (`%XX` escapes decoded). `None` when it names no password. The password is for signing in
+/// this session alone: never part of a path, which shows in the path bar, tabs, history and the
+/// log.
+pub fn split_password(text: &str) -> Option<(String, String)> {
+    let text = text.trim().trim_matches('"').trim();
+    let (_, rest) = split_scheme(text)?;
+    let end = rest.find(['/', '\\']).unwrap_or(rest.len());
+    // The last `@` ends the user and password: one in the password needn't be escaped.
+    let at = rest[..end].rfind('@')?;
+    let (user, password) = rest[..at].split_once(':')?;
+    if user.is_empty() {
+        return None;
+    }
+    let scheme = &text[..text.len() - rest.len()];
+    Some((
+        format!("{scheme}{user}{}", &rest[at..]),
+        percent_decode(password),
+    ))
+}
+
 fn split_scheme(s: &str) -> Option<(Scheme, &str)> {
     let colon = s.find(':')?;
     let scheme = Scheme::parse(&s[..colon])?;
@@ -408,6 +448,21 @@ mod tests {
         assert_eq!(url("webdav://h/x").to_string(), "http://h/x");
     }
 
+    /// The log names a location without who signed in to it; other paths print as they are.
+    #[test]
+    fn the_log_leaves_the_user_out_of_an_address() {
+        let logged = |text: &str| Logged(Path::new(text)).to_string();
+        assert_eq!(
+            logged("http://admin@192.168.4.3/dav/a"),
+            "http://192.168.4.3/dav/a"
+        );
+        assert_eq!(logged("sftp://me@corp.com@host:2222"), "sftp://host:2222");
+        assert_eq!(logged("https://host/dav"), "https://host/dav");
+        for same in [r"C:\Users\me@work", "me@host", "sftp://", r"\\nas\share"] {
+            assert_eq!(logged(same), same);
+        }
+    }
+
     #[test]
     fn parses_ftp_urls() {
         let u = url("ftp://bob@files.example.com:2121/pub/My Files/");
@@ -427,6 +482,35 @@ mod tests {
         assert!(u.scheme.is_ftp() && !u.scheme.is_dav() && !u.scheme.is_mtp());
         assert!(Scheme::Ftp.is_unencrypted() && Scheme::Dav.is_unencrypted());
         assert!(!Scheme::Davs.is_unencrypted() && !Scheme::Sftp.is_unencrypted());
+    }
+
+    /// #1169: an address typed with a password, as File Explorer takes one, comes apart into the
+    /// address without it and the password; one with an `@` or escapes in it too.
+    #[test]
+    fn a_typed_password_comes_out_of_the_address() {
+        assert_eq!(
+            split_password(" \"ftp://bob:s3cret@nas:2121/pub/My Files\" "),
+            Some((
+                "ftp://bob@nas:2121/pub/My Files".to_owned(),
+                "s3cret".to_owned()
+            ))
+        );
+        assert_eq!(
+            split_password("ftp://bob:p@ss:w%2Ford@nas"),
+            Some(("ftp://bob@nas".to_owned(), "p@ss:w/ord".to_owned()))
+        );
+        let (address, _) = split_password("sftp://me:pw@h/srv").unwrap();
+        assert_eq!(url(&address).user.as_deref(), Some("me"));
+        for none in [
+            "ftp://bob@nas/pub",
+            "ftp://nas/pub",
+            "ftp://:pw@nas",
+            "ftp://nas/a:b@c",
+            r"C:\a:b@c",
+            "https://example.com/x",
+        ] {
+            assert_eq!(split_password(none), None, "{none}");
+        }
     }
 
     #[test]

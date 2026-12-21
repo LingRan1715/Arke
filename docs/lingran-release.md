@@ -12,6 +12,8 @@
 
 1.1.4 适配了上游 [v0.14.0-rc.2](https://github.com/Koimsurai/Arke/releases/tag/v0.14.0-rc.2) 的四项修复和[截至 76cc236b 的部分后续改动](https://github.com/Koimsurai/Arke/compare/v0.14.0-rc.2...76cc236b38e6addc84b6f8dfb238a957a9b8b7b9)，另修复个人版桌面右键框选、连续右键和反馈日志刷新。
 
+1.1.5 合入上游 [v0.14.0](https://github.com/Koimsurai/Arke/releases/tag/v0.14.0)、[v0.14.1](https://github.com/Koimsurai/Arke/releases/tag/v0.14.1) 和 [0.14.2 开发快照](https://github.com/Koimsurai/Arke/tree/546ba1f532b51887cc458c11787c1d0b7e3a2af6) 的适用变更。旧搜索索引会在下次合并变更时按盘拆分，窗口会话迁移到 `session.json`。如需回退，请先保留升级前的设置备份。
+
 ## 安装或升级
 
 从 1.1.0 起固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。

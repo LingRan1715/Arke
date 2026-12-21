@@ -88,7 +88,7 @@ impl TransferSink for Sink<'_> {
     }
     fn add_bytes(&self, n: u64) {
         self.0.bytes.fetch_add(n, Ordering::Relaxed);
-        self.0.work_done.fetch_add(n, Ordering::Relaxed);
+        self.0.add_work_done(n);
     }
 }
 
@@ -97,9 +97,8 @@ impl Sink<'_> {
         self.0.done.fetch_add(1, Ordering::Relaxed);
     }
     fn add_total(&self, bytes: u64) {
-        self.0.work_in_bytes.store(true, Ordering::Relaxed);
         self.0.bytes_total.fetch_add(bytes, Ordering::Relaxed);
-        self.0.work_total.fetch_add(bytes, Ordering::Relaxed);
+        self.0.grow_work_total(bytes, true);
     }
 }
 
@@ -1881,6 +1880,9 @@ impl Shell for RemoteShell {
         self.undo_in_archives(undo, owner, progress)
             .unwrap_or_else(|| self.inner.undo_tracked(undo, owner, progress))
     }
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        self.inner.recycle_bin_watch_dirs()
+    }
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<RecycledItem>) -> bool,
@@ -2302,6 +2304,9 @@ impl Shell for RemoteShell {
     }
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
         self.inner.remove_recent_file(path)
+    }
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        self.inner.recent_items_paths()
     }
     fn is_ejectable(&self, root: &Path) -> bool {
         !off_disk(root) && self.inner.is_ejectable(root)

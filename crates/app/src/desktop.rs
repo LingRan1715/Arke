@@ -67,7 +67,9 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
                 continue;
             }
             let shown = if let Ok(Some((selection, root))) = result {
-                cx.update(|cx| show(&services, root, click.at, selection, cx))
+                cx.update(|cx| {
+                    with_desktop_owner(cx, |cx| show(&services, root, click.at, selection, cx))
+                })
             } else {
                 false
             };
@@ -78,6 +80,17 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             }
         }
     })
+}
+
+/// The desktop's temporary menu owner isn't a Workspace. It may be the first
+/// request after unlock, before the user-presence notification arrives.
+pub(crate) fn with_desktop_owner(cx: &mut App, open: impl FnOnce(&mut App) -> bool) -> bool {
+    crate::resident::leave();
+    let shown = open(cx);
+    if !shown {
+        crate::resident::enter_without_window(cx);
+    }
+    shown
 }
 
 fn show(

@@ -27,7 +27,7 @@ pub(crate) mod ahead;
 mod asked_sizes;
 mod bar_layout;
 mod bin_ask;
-mod checks;
+pub(crate) mod checks;
 mod cloud;
 mod columns;
 mod compare;
@@ -54,6 +54,7 @@ mod frame;
 mod fresh;
 mod get_access;
 pub(crate) mod groups;
+mod held_up;
 mod icons;
 mod late_files;
 mod layout;
@@ -63,6 +64,7 @@ mod localized_names;
 mod markdown_view;
 mod marquee;
 mod navigation;
+pub(crate) use navigation::{PlacesTarget, reload_places_of};
 mod op_view;
 pub(crate) mod ops;
 mod packed;
@@ -102,8 +104,8 @@ pub(crate) use dnd::{
     Added, DragPreview, DraggedFiles, DraggingOutside, DropPlace, Edges, FileDrag, Look,
     PendingDragOut, PendingDrop, RecycledDrag, RightDrag, ScrollAxis, ShelfDrag, TakesDrops,
     clear_drop_hover, decide_other, edge_scroller, end_list_drag, favorite_leaves_at,
-    forget_shortcuts, hovered_at, in_drop_folder, list_drag_ended, new_drop_folder, report_nothing,
-    stop_drag, told_highlight,
+    forget_shortcuts, hovered_at, in_drop_folder, keys_changed_mid_drag, list_drag_ended,
+    new_drop_folder, report_nothing, stop_drag, told_highlight,
 };
 #[cfg(test)]
 pub(crate) use dnd::{ListDragStart, decide_for_test, drop_for_test, drop_hover_for_test};
@@ -524,8 +526,9 @@ pub(crate) enum AppEvent {
         folder: Option<PathBuf>,
     },
     /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
-    /// looked up.
+    /// looked up. `from` is the folder shortcut itself.
     ShortcutTarget {
+        from: PathBuf,
         target: PathBuf,
         token: u64,
     },
@@ -646,6 +649,10 @@ pub(crate) enum AppEvent {
     },
     /// The shell hints that the items of this folder changed (`explorer/cloud.rs`).
     CloudFolderHint(PathBuf),
+    /// A command changed whether these items are kept on the device ("Always keep on this device",
+    /// "Free up space"): the ones in the folder shown are read again, as the sync client may change
+    /// their attributes without any notice reaching the watcher (`explorer/cloud.rs`).
+    CloudPinned(Vec<PathBuf>),
     /// What the sync client says of the items `checked` of `dir` (the flag: a folder) beyond their
     /// attributes: still uploading, or holding something online-only (#619, `explorer/cloud.rs`).
     CloudItems {
@@ -784,6 +791,9 @@ pub(crate) enum ExplorerEvent {
     /// A folder opened from this page couldn't be listed: the workspace shows the page again, as
     /// nothing was opened.
     PageBack(NavPage),
+    /// Refresh was asked (the button, F5, the menu) while the pane is on `page`: the workspace
+    /// refreshes what the tab shows, the page, as well as the folder under it.
+    RefreshPage(NavPage),
     /// Home picked from the path bar's drive menu: the workspace shows the Home page.
     OpenHome,
     /// Up from a drive's root (#878): the workspace shows Home in this tab with the keyboard on
@@ -1183,6 +1193,9 @@ pub(crate) struct Explorer {
     /// The sidebar's places, shared: the sidebar, the rail and Home take them on every frame,
     /// before drawing needs `cx` to itself, and a copy of the list would be made each time.
     pub(crate) places: Arc<[Place]>,
+    /// Where the known folders (Desktop, Downloads...) are, made from `places` whenever they
+    /// are set ([`Self::set_places`]): the one map their names and icons come from (#1820).
+    pub(crate) known: Arc<crate::known_places::KnownMap>,
     pub(crate) pane: PaneInfo,
     /// Dual pane folder compare: how this pane's items differ from the other side's, by name.
     /// Dropped on navigation.
@@ -1240,6 +1253,8 @@ pub(crate) struct Explorer {
     /// (#612).
     refresh_flash: refresh_flash::RefreshFlash,
     pub(crate) show_loading: bool,
+    /// What holds up the folder being opened, when its place says (`held_up.rs`).
+    held_up: held_up::HeldUpWatch,
     pub(crate) error: Option<String>,
     /// Failed on first open: the list shows an error page instead of a toast.
     pub(crate) failed: Option<FailedNav>,
@@ -1272,6 +1287,9 @@ pub(crate) struct Explorer {
     /// they look like a folder shortcut themselves: a share whose root holds a `desktop.ini` and
     /// `target.lnk` pointing back at it was opened over and over (#1007).
     shortcut_targets: Vec<PathBuf>,
+    /// The folder shortcuts this pane went through and where they led (shortcut, target), so a
+    /// folder asked for by the shortcut again finds the tab showing its target.
+    shortcut_origins: Vec<(PathBuf, PathBuf)>,
     last_timing: Option<ListTiming>,
     started_at: Instant,
     pub(crate) metrics: Metrics,
@@ -1428,6 +1446,12 @@ pub(crate) use crate::platform::spawn_thread;
 
 /// Most folders the back and forward buttons' menu lists.
 pub(crate) const HISTORY_MENU_MAX: usize = 15;
+
+/// Whether "Open in new tab" in a menu (the file list's, the sidebar's, Home's) brings the new
+/// tab to the front: no, it opens behind the one in front, as File Explorer's does from its file
+/// list and its navigation pane, and as Ctrl+click and middle click do here (#2092). Ctrl+middle
+/// click is the way to open one in front.
+pub(crate) const MENU_NEW_TAB_IN_FRONT: bool = false;
 
 impl Explorer {
     pub(crate) fn new(
@@ -1612,6 +1636,7 @@ impl Explorer {
             ops_list: op_view::OpsList::default(),
             notice: view::toasts::Notice::new(),
             places: Arc::default(),
+            known: Arc::default(),
             pane: PaneInfo::default(),
             compare: None,
             press: Press::default(),
@@ -1636,6 +1661,7 @@ impl Explorer {
             measured: view::Measured::new(),
             refresh_flash: refresh_flash::RefreshFlash::default(),
             show_loading: false,
+            held_up: held_up::HeldUpWatch::default(),
             error: None,
             failed: None,
             blank_disc: None,
@@ -1649,6 +1675,7 @@ impl Explorer {
             showing_cached: false,
             retry_token: 0,
             shortcut_targets: Vec::new(),
+            shortcut_origins: Vec::new(),
             last_timing: None,
             started_at,
             metrics: Metrics {
@@ -1712,54 +1739,66 @@ impl Explorer {
     }
 
     fn on_settings_changed(&mut self, settings: Entity<SettingsStore>, cx: &mut Context<Self>) {
-        let settings = settings.read(cx).settings.clone();
-        // Saved SFTP locations may sign in with a key file (settings load after startup).
-        for place in &settings.remote_places {
-            if let Some(url) = arke_core::remote::RemoteUrl::from_path(&place.url) {
-                self.services
-                    .remotes
-                    .set_key_file(&url, place.key_file.clone());
+        // Every pane of every window runs this at each change: what it needs is read from the
+        // shared settings, which are not copied (only the names map, when it changed).
+        let (bar, group, language, remember_views, defaults, show_hidden, hidden_rules) = {
+            let settings = &settings.read(cx).settings;
+            // Saved SFTP locations may sign in with a key file (settings load after startup).
+            for place in &settings.remote_places {
+                if let Some(url) = arke_core::remote::RemoteUrl::from_path(&place.url) {
+                    self.services
+                        .remotes
+                        .set_key_file(&url, place.key_file.clone());
+                }
             }
-        }
-        self.display.density = settings.density;
-        if settings.preview_pane && !self.display.preview_pane {
-            self.preview_cue.fire();
-        }
-        self.display.preview_pane = settings.preview_pane;
-        self.display.search_in_path = top_bar::tabs_in_title_bar_of(&settings);
-        let bar = crate::layout::Bar::of(&settings);
+            self.display.density = settings.density;
+            if settings.preview_pane && !self.display.preview_pane {
+                self.preview_cue.fire();
+            }
+            self.display.preview_pane = settings.preview_pane;
+            self.display.search_in_path = top_bar::tabs_in_title_bar_of(settings);
+            self.display.show_extensions = settings.show_extensions;
+            self.display.show_checkboxes = settings.show_checkboxes;
+            self.display.status_chip = settings.status_chip;
+            self.display.show_thumbnails = settings.show_thumbnails;
+            self.display.network_thumbnails = settings.network_thumbnails;
+            if self.display.place_names != settings.place_names {
+                self.display.place_names = settings.place_names.clone();
+            }
+            self.tree_setting(settings.details_tree);
+            (
+                crate::layout::Bar::of(settings),
+                settings.default_grouping(),
+                settings.language,
+                settings.remember_folder_views,
+                (
+                    settings.default_sort(),
+                    settings.default_view,
+                    settings.default_icon_size,
+                ),
+                settings.show_hidden,
+                (settings.hide_dotfiles, settings.show_protected),
+            )
+        };
         if self.display.bar != bar {
             self.display.bar = bar;
             cx.notify();
         }
-        self.display.show_extensions = settings.show_extensions;
-        self.display.show_checkboxes = settings.show_checkboxes;
-        self.display.status_chip = settings.status_chip;
-        let group = settings.default_grouping();
         if self.display.group != group {
             self.display.group = group;
             self.ensure_sorted(cx);
         }
-        self.display.show_thumbnails = settings.show_thumbnails;
-        self.display.network_thumbnails = settings.network_thumbnails;
-        self.display.place_names = settings.place_names.clone();
-        self.tree_setting(settings.details_tree);
-        if settings.language != self.display.language {
-            self.display.language = settings.language;
+        if language != self.display.language {
+            self.display.language = language;
             // Use the language from settings rather than the global locale; main's observer may not
             // have run yet.
-            self.refresh_placeholders(&settings.language.locale(), cx);
+            self.refresh_placeholders(&language.locale(), cx);
         }
         // New default sort/view: with per-folder memory on, folders without a remembered view
         // show the defaults and remembered ones keep theirs. With it off, tabs still on the old
         // defaults follow and tabs changed by hand keep theirs.
         // Folder placement follows the setting unless the folder (or the tab) picked its own.
-        let policy = self.folder_view_settings(settings.remember_folder_views);
-        let defaults = (
-            settings.default_sort(),
-            settings.default_view,
-            settings.default_icon_size,
-        );
+        let policy = self.folder_view_settings(remember_views);
         if let Some((old_sort, old_view, old_icons)) = self.folder_view.new_defaults(defaults) {
             use folder_view::DefaultsPolicy;
             let follow_sort = match policy {
@@ -1799,10 +1838,9 @@ impl Explorer {
                 }
             }
         }
-        let show_hidden = settings.show_hidden;
         // Hidden rules (dotfiles, protected system files) live in core; set them and check whether
         // they changed.
-        arke_core::entry::set_hidden_rules(settings.hide_dotfiles, settings.show_protected);
+        arke_core::entry::set_hidden_rules(hidden_rules.0, hidden_rules.1);
         let rules = arke_core::entry::hidden_rules_version();
         // Showing hidden items applies to all tabs (global, like Explorer).
         if show_hidden != self.display.show_hidden || rules != self.display.hidden_rules {
@@ -1872,6 +1910,7 @@ impl Focusable for Explorer {
 impl Drop for Explorer {
     fn drop(&mut self) {
         self.dir_service.cancel();
+        self.give_up_if_held_up();
         self.search.service.stop();
     }
 }

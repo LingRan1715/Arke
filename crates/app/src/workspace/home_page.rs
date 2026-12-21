@@ -280,7 +280,7 @@ impl Workspace {
             return;
         }
         // A pinned tab keeps its folder: Home gets a tab of its own, as a folder does (#1558).
-        let new_tab = new_tab || self.active_keeps_folder(cx);
+        let new_tab = self.needs_own_tab(new_tab, cx);
         self.open_home_fresh(new_tab, start || new_tab, window, cx);
     }
 
@@ -350,7 +350,8 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let shares = SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .net_places
             .clone();
         let favorites = sidebar_favorites(&places, cx);
@@ -594,10 +595,10 @@ impl Workspace {
         let favorites = sidebar_favorites(&places, cx);
         // This runs on every frame Home is shown: the settings are lent, not copied.
         page.view.update(cx, |home, cx| {
-            let settings = &SettingsStore::global(cx).read(cx).settings;
-            home.set_locations(places, &settings.net_places);
+            let store = SettingsStore::global(cx).read(cx);
+            home.set_locations(places, &store.state.get().net_places);
             home.set_favorites(favorites);
-            home.set_names(&settings.place_names, rename);
+            home.set_names(&store.settings.place_names, rename);
         });
     }
 
@@ -658,10 +659,11 @@ impl Workspace {
         }
     }
 
-    /// Reloads on window activation; recent files may have changed.
+    /// On window activation: the recent files are read again where they changed since the page
+    /// read them (`recent_watch.rs`).
     pub(super) fn home_refresh(&self, cx: &mut App) {
         for page in &self.pages.homes {
-            page.view.update(cx, HomePage::reload);
+            page.view.update(cx, HomePage::reload_if_changed);
         }
     }
 
