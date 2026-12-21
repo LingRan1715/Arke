@@ -290,6 +290,8 @@ pub(crate) struct Loaded {
     /// The settings file had the state of a version before this one, which is in the session file
     /// now: the settings file is to be written again without it.
     pub(crate) moved_out_of_settings: bool,
+    /// Bad window bounds were dropped. Persist the repair at the next regular save.
+    repaired: bool,
 }
 
 /// Reads the state at startup, off the UI thread: `session.json` at `path`, with what the settings
@@ -309,6 +311,14 @@ pub(crate) fn read_at_start(path: &Path, settings: Option<&[u8]>) -> Loaded {
         .map(|bytes| hash_of(&bytes));
     let mut state = read.unwrap_or_default();
     let taken = settings.is_some_and(|bytes| state.take_from_old_settings(bytes));
+    // A 1.1.5 session can hold an empty window rectangle minus the frame in both places.
+    // Drop just the bad placements so restoring falls back to the usual centered default.
+    let mut repaired = false;
+    for slot in std::iter::once(&mut state.window)
+        .chain(state.session_windows.iter_mut().map(|w| &mut w.place))
+    {
+        repaired |= slot.take_if(|p| !p.is_valid()).is_some();
+    }
     let mut moved = false;
     if taken {
         match state
@@ -331,6 +341,7 @@ pub(crate) fn read_at_start(path: &Path, settings: Option<&[u8]>) -> Loaded {
         state,
         written,
         moved_out_of_settings: moved,
+        repaired: repaired && !moved,
     }
 }
 
@@ -400,17 +411,20 @@ impl SessionKeeper {
     /// start (`remember_on`: whether they are remembered) put back in front.
     pub(crate) fn set_loaded(&self, loaded: Loaded, remember_on: bool) {
         let Loaded {
-            mut state, written, ..
+            mut state,
+            written,
+            repaired,
+            ..
         } = loaded;
         let mut current = self.0.state.lock();
-        let mut changed = false;
+        let mut changed = repaired;
         for path in current.recent.iter().rev() {
             changed |= state.remember(path, remember_on);
         }
         *current = state;
         drop(current);
         *self.0.written.lock() = written;
-        // Only what this start added is new: what was read is in the file already.
+        // Apart from repairs and recent folders added during startup the file is current.
         self.0.changed.store(changed, Ordering::Release);
         self.0.loaded.store(true, Ordering::Release);
     }
@@ -601,6 +615,74 @@ mod tests {
         let moved = loaded.moved_out_of_settings;
         keeper.set_loaded(loaded, true);
         (keeper, moved)
+    }
+
+    #[test]
+    fn invalid_window_sizes_include_non_finite_values_but_not_negative_origins() {
+        let mut pos = place(-900.);
+        pos.y = -600.;
+        assert!(pos.is_valid());
+        for value in [0., -1., f32::INFINITY, f32::NAN] {
+            assert!(
+                !WindowPlace {
+                    width: value,
+                    ..pos.clone()
+                }
+                .is_valid()
+            );
+            assert!(
+                !WindowPlace {
+                    height: value,
+                    ..pos.clone()
+                }
+                .is_valid()
+            );
+        }
+        pos.x = f32::NAN;
+        assert!(!pos.is_valid());
+        pos.x = 0.;
+        pos.y = f32::NEG_INFINITY;
+        assert!(!pos.is_valid());
+    }
+
+    #[test]
+    fn invalid_window_sizes_are_repaired_without_losing_other_windows_or_tabs() {
+        let invalid = WindowPlace {
+            y: 4.,
+            width: -16.,
+            height: -8.,
+            ..place(8.)
+        };
+        let mut bad = window(&[r"C:\a", r"C:\b"]);
+        bad.place = Some(invalid.clone());
+        let mut good = window(&[r"C:\c"]);
+        good.place = Some(WindowPlace {
+            maximized: true,
+            ..place(-1200.)
+        });
+        let mut state = SessionState {
+            window: Some(invalid),
+            session_windows: vec![bad, good],
+            ..SessionState::default()
+        };
+        let bytes = state.encode().unwrap();
+        state.window = None;
+        state.session_windows[0].place = None;
+        for legacy in [false, true] {
+            let (_dir, _, path) = dir();
+            if !legacy {
+                std::fs::write(&path, &bytes).unwrap();
+            }
+            let (keeper, moved) = start(&path, legacy.then_some(bytes.as_slice()));
+            assert_eq!(moved, legacy);
+            assert_eq!(*keeper.get(), state);
+            keeper.save_blocking();
+            assert_eq!(keeper.writes(), u64::from(!legacy));
+            assert_eq!(
+                SessionState::parse(&std::fs::read(path).unwrap()),
+                Some(state.clone())
+            );
+        }
     }
 
     #[test]

@@ -756,6 +756,85 @@ fn a_window_opened_before_the_settings_goes_where_the_last_one_was(cx: &mut Test
     assert_eq!(goes(cx, in_time, true, home), (None, None));
 }
 
+/// Start menu, Win+E and shell folder requests reach the resident through the same handler.
+#[gpui::test]
+fn invalid_window_size_on_disk_opens_centered_then_remembers_resizes(cx: &mut TestAppContext) {
+    no_window_yet(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.json");
+    std::fs::write(
+        &path,
+        br#"{"window":{"x":8,"y":4,"width":-16,"height":-8,"maximized":false}}"#,
+    )
+    .unwrap();
+    let loaded = crate::session_state::read_at_start(&path, None);
+    last_session(cx, |s| *s = loaded.state);
+    settings(cx, |s| {
+        s.start_location = StartLocation::HomePage;
+        s.single_window = true;
+    });
+    let services = services(&fake_fs());
+    let mut expected = cx.update(|cx| {
+        gpui::Bounds::centered(None, crate::window_place::default_window_size(cx), cx)
+    });
+    let home = OpenRequest {
+        page: Some(crate::instance::Page::Home),
+        ..request(None, false)
+    };
+    for open in [request(None, false), home, request(Some(r"C:\a"), false)] {
+        assert!(cx.update(|cx| crate::open_request::handle_open(
+            cx,
+            &services,
+            open,
+            Instant::now()
+        )));
+        settle(cx);
+        let handle = workspaces(cx)[0];
+        assert_eq!(handle.update(cx, |_, w, _| w.bounds()).unwrap(), expected);
+        expected.size = gpui::size(gpui::px(960.), gpui::px(680.));
+        cx.simulate_window_resize(handle.into(), expected.size);
+        cx.simulate_window_resize(handle.into(), gpui::size(gpui::px(-16.), gpui::px(-8.)));
+        assert_eq!(window_close(cx), 1);
+    }
+}
+
+/// A late bounds notification can arrive after Windows has lost the placement.
+#[gpui::test]
+fn invalid_window_size_at_close_does_not_undo_a_resize(cx: &mut TestAppContext) {
+    no_window_yet(cx);
+    settings(cx, |s| s.start_location = StartLocation::HomePage);
+    let services = services(&fake_fs());
+    let open = |cx: &mut TestAppContext, path| {
+        assert!(cx.update(|cx| crate::app_windows::open_explorer(
+            cx,
+            &services,
+            path,
+            None,
+            Instant::now()
+        )));
+        settle(cx);
+        workspaces(cx)[0]
+    };
+    let size = |w, h| gpui::size(gpui::px(w), gpui::px(h));
+    let first = open(cx, None);
+    let wanted = size(960., 680.);
+    cx.simulate_window_resize(first.into(), wanted);
+    settle(cx);
+    for (bad, path) in [(size(-16., -8.), None), (size(0., 680.), Some(p(r"C:\a")))] {
+        let handle = workspaces(cx)[0];
+        cx.simulate_window_resize(handle.into(), bad);
+        assert_eq!(window_close(cx), 1);
+        let saved = saved_windows(cx);
+        let last = saved[0].place.as_ref().unwrap();
+        assert_eq!(size(last.width, last.height), wanted);
+        let reopened = open(cx, path);
+        assert_eq!(
+            reopened.update(cx, |_, w, _| w.bounds().size).unwrap(),
+            wanted
+        );
+    }
+}
+
 /// #1185: each window opened after the first is a step to the lower right of the one in use, in the
 /// remembered size, not in the middle of the main screen.
 #[gpui::test]

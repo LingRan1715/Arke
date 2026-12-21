@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [1.1.6](https://github.com/LingRan1715/Arke/releases/tag/v1.1.6) | 修复窗口重新打开时缩到屏幕左上角的问题，自动忽略旧会话里的无效尺寸 |
 | [1.1.5](https://github.com/LingRan1715/Arke/releases/tag/v1.1.5) | 分盘保存搜索索引，优化后台资源占用、右键菜单、文件传输和更新恢复 |
 | [1.1.4](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
 | [1.1.3](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
@@ -18,6 +19,13 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 1.1.6 (2026-12-21)
+
+### Fixes
+
+- Fixed windows repeatedly reopening at minimum size in the top-left corner when launched from Start, the system tray, Win+E or an external folder. Invalid bounds during shutdown no longer replace the last valid window position and size.
+- Arke ignores invalid window sizes in saved sessions while preserving tabs and other windows. If no usable placement remains, the window opens centered at its default size. Resize it once to save your preferred size. No reset or reinstall is required.
 
 ## 1.1.5 (2026-12-21)
 

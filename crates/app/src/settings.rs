@@ -693,6 +693,18 @@ pub(crate) struct WindowPlace {
     pub(crate) other: serde_json::Map<String, serde_json::Value>,
 }
 
+impl WindowPlace {
+    /// A monitor may be left of or above the primary one. Only the size must be positive.
+    pub(crate) fn is_valid(&self) -> bool {
+        self.x.is_finite()
+            && self.y.is_finite()
+            && self.width.is_finite()
+            && self.height.is_finite()
+            && self.width > 0.
+            && self.height > 0.
+    }
+}
+
 /// What back and forward move through.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

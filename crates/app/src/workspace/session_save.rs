@@ -214,7 +214,12 @@ impl Workspace {
             return;
         }
         // Where the window is, the first time; moving it saves it again (`remember_bounds`).
-        let place = self.session.saved.is_none().then(|| window_place(window));
+        let place = self
+            .session
+            .saved
+            .is_none()
+            .then(|| window_place(window))
+            .flatten();
         self.session.saved = Some(snapshot.clone());
         let id = window.window_handle().window_id();
         let number = self.session.number;
@@ -226,7 +231,9 @@ impl Workspace {
     /// with the session (`session_state.rs`). It notifies no view, so nothing waits for the move
     /// to settle.
     pub(super) fn remember_bounds(window: &Window, cx: &mut App) {
-        let mut place = window_place(window);
+        let Some(mut place) = window_place(window) else {
+            return;
+        };
         let id = window.window_handle().window_id();
         SettingsStore::global(cx).read(cx).state.change(|st| {
             place.keep_unknown_keys_of(st.window.as_ref());
@@ -237,17 +244,20 @@ impl Workspace {
 }
 
 /// Where `window` is, in logical pixels; when maximized, the size it restores to.
-fn window_place(window: &Window) -> crate::settings::WindowPlace {
+fn window_place(window: &Window) -> Option<crate::settings::WindowPlace> {
     let (bounds, maximized) = match window.window_bounds() {
         gpui::WindowBounds::Windowed(b) => (b, false),
         gpui::WindowBounds::Maximized(b) | gpui::WindowBounds::Fullscreen(b) => (b, true),
     };
-    crate::settings::WindowPlace {
+    let place = crate::settings::WindowPlace {
         x: f32::from(bounds.origin.x),
         y: f32::from(bounds.origin.y),
         width: f32::from(bounds.size.width),
         height: f32::from(bounds.size.height),
         maximized,
         other: serde_json::Map::new(),
-    }
+    };
+    // During teardown Windows can return an empty rectangle, negative after the frame is
+    // subtracted. A late notification must not overwrite the last usable placement.
+    place.is_valid().then_some(place)
 }

@@ -14,6 +14,8 @@
 
 1.1.5 合入上游 [v0.14.0](https://github.com/Koimsurai/Arke/releases/tag/v0.14.0)、[v0.14.1](https://github.com/Koimsurai/Arke/releases/tag/v0.14.1) 和 [0.14.2 开发快照](https://github.com/Koimsurai/Arke/tree/546ba1f532b51887cc458c11787c1d0b7e3a2af6) 的适用变更。旧搜索索引会在下次合并变更时按盘拆分，窗口会话迁移到 `session.json`。如需回退，请先保留升级前的设置备份。
 
+1.1.6 修复了窗口关闭时无效尺寸覆盖正常记录的问题。升级后若原记录已失效，窗口会默认居中打开，重新调整大小即可，无需清空会话或重装。
+
 ## 安装或升级
 
 从 1.1.0 起固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。

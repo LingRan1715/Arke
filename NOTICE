@@ -62,3 +62,7 @@ On 2026-12-21 LingRan1715 integrated Windows changes from Koimsurai/Arke
 v0.14.0, v0.14.1 and the development snapshot at 546ba1f5, adapting
 desktop menus, session handling, updates and the bundled GPUI patches
 for version 1.1.5 of this independent edition.
+
+On 2026-12-21 LingRan1715 fixed window placement in version 1.1.6.
+Invalid bounds at close no longer replace the last usable placement,
+and invalid saved placements are discarded without losing tabs.
