@@ -31,6 +31,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# This upstream benchmark runs two loose executables side by side.
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../../tools/build-lingran.ps1')) {
+    throw 'Benchmark installed Limen versions sequentially in the offline test VM. See docs/installation.md.'
+}
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $folder = Join-Path $temp 'perf-100k'
 $summary = if ($env:GITHUB_STEP_SUMMARY) { $env:GITHUB_STEP_SUMMARY } else { Join-Path $temp 'summary.md' }

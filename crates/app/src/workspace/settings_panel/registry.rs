@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Every Settings row as data: the page and group it is on, where in the group, how its value is
 //! compared with the default and put back, and extra words the search finds it by. The pages are
 //! drawn from this table in its order (`draw_page`), the "modified" bar and the resets read and
@@ -10,119 +14,186 @@
 use std::borrow::Cow;
 
 use gpui::{AnyElement, Context, div, prelude::*};
-use rust_i18n::t;
 
 use super::rows::{self, group_with, needs};
 use super::{
-    Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general, reset,
-    search, search_page, shortcuts, sorting, startup, tabs_sidebar,
+    Page, SettingsPanel, about, appearance, arrangement, context_menu, download, files, general,
+    own_commands, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
-use crate::settings::{HomePart, Settings};
+use crate::settings::{HomePart, Language, NewTabAction, Settings, StartLocation};
 use crate::theme;
 
 use GroupId as G;
 use PageId as P;
 
-/// A page of Settings, in the order the category list shows them.
+/// Sections of a single settings window. Search, pins and resets share these IDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hub {
+    Common,
+    Settings,
+    Components,
+    Product,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PageId {
-    General,
     Appearance,
+    Startup,
     Browsing,
     TabsWindows,
     SidebarHome,
     FileOps,
     Search,
-    ContextMenu,
     Shortcuts,
+    Permissions,
     Integration,
+    Performance,
+    History,
+    Rules,
+    General,
+    ContextMenu,
+    Tray,
+    Transfers,
+    QuickPreview,
+    Thresholds,
     About,
+    Updates,
+    Download,
+    Support,
+    Maintenance,
+    License,
 }
 
 impl PageId {
-    /// Its place in [`PAGES`].
     pub(super) fn ix(self) -> usize {
         PAGES.iter().position(|p| p.id == self).unwrap_or_default()
     }
 }
 
-/// A category: its name (a locale key) and icon.
 pub(super) struct PageDef {
     pub(super) id: PageId,
     pub(super) title: &'static str,
     pub(super) icon: Icon,
+    pub(super) hub: Hub,
 }
 
-/// The categories, in the order the list shows them; a line goes before the last one, which is
-/// about Arke rather than a setting.
-pub(super) const PAGES: [PageDef; 11] = [
-    PageDef {
-        id: PageId::General,
-        title: "settings.page_general",
-        icon: Icon::Settings,
-    },
-    PageDef {
-        id: PageId::Appearance,
-        title: "settings.appearance",
-        icon: Icon::Theme,
-    },
-    PageDef {
-        id: PageId::Browsing,
-        title: "settings.page_browsing",
-        icon: Icon::Folder,
-    },
-    PageDef {
-        id: PageId::TabsWindows,
-        title: "settings.page_tabs_windows",
-        icon: Icon::TabsTop,
-    },
-    PageDef {
-        id: PageId::SidebarHome,
-        title: "settings.page_sidebar_home",
-        icon: Icon::Sidebar,
-    },
-    PageDef {
-        id: PageId::FileOps,
-        title: "settings.page_file_ops",
-        icon: Icon::Copy,
-    },
-    PageDef {
-        id: PageId::Search,
-        title: "settings.search",
-        icon: Icon::Search,
-    },
-    PageDef {
-        id: PageId::ContextMenu,
-        title: "settings.context_menu",
-        icon: Icon::Menu,
-    },
-    PageDef {
-        id: PageId::Shortcuts,
-        title: "settings.shortcuts",
-        icon: Icon::Bolt,
-    },
-    PageDef {
-        id: PageId::Integration,
-        title: "settings.page_integration",
-        icon: Icon::WindowStart,
-    },
-    PageDef {
-        id: PageId::About,
-        title: "settings.about",
-        icon: Icon::Info,
-    },
+impl PageDef {
+    const fn new(id: PageId, hub: Hub, title: &'static str, icon: Icon) -> Self {
+        Self {
+            id,
+            title,
+            icon,
+            hub,
+        }
+    }
+}
+
+pub(super) const PAGES: &[PageDef] = &[
+    PageDef::new(
+        P::Appearance,
+        Hub::Settings,
+        "settings.appearance",
+        Icon::Theme,
+    ),
+    PageDef::new(
+        P::Startup,
+        Hub::Settings,
+        "settings.group_startup",
+        Icon::Power,
+    ),
+    PageDef::new(
+        P::Browsing,
+        Hub::Settings,
+        "settings.page_browsing",
+        Icon::Folder,
+    ),
+    PageDef::new(
+        P::TabsWindows,
+        Hub::Settings,
+        "settings.page_tabs_windows",
+        Icon::TabsTop,
+    ),
+    PageDef::new(
+        P::SidebarHome,
+        Hub::Settings,
+        "settings.page_sidebar_home",
+        Icon::Sidebar,
+    ),
+    PageDef::new(
+        P::FileOps,
+        Hub::Settings,
+        "settings.page_file_ops",
+        Icon::Copy,
+    ),
+    PageDef::new(P::Search, Hub::Settings, "settings.search", Icon::Search),
+    PageDef::new(
+        P::Shortcuts,
+        Hub::Settings,
+        "settings.shortcuts",
+        Icon::Bolt,
+    ),
+    PageDef::new(P::Permissions, Hub::Settings, "limen.access", Icon::Lock),
+    PageDef::new(
+        P::Integration,
+        Hub::Settings,
+        "settings.page_integration",
+        Icon::WindowStart,
+    ),
+    PageDef::new(P::Performance, Hub::Settings, "studio.animation", Icon::Sun),
+    PageDef::new(P::History, Hub::Settings, "studio.history", Icon::History),
+    PageDef::new(P::Rules, Hub::Settings, "studio.rules", Icon::Subfolders),
+    PageDef::new(
+        P::General,
+        Hub::Settings,
+        "settings.page_general",
+        Icon::Zip,
+    ),
+    PageDef::new(
+        P::ContextMenu,
+        Hub::Components,
+        "settings.context_menu",
+        Icon::Menu,
+    ),
+    PageDef::new(P::Tray, Hub::Components, "studio.accessory", Icon::Tray),
+    PageDef::new(
+        P::Transfers,
+        Hub::Components,
+        "studio.transfers",
+        Icon::Copy,
+    ),
+    PageDef::new(
+        P::QuickPreview,
+        Hub::Components,
+        "studio.quick",
+        Icon::Preview,
+    ),
+    PageDef::new(
+        P::Thresholds,
+        Hub::Components,
+        "studio.thresholds",
+        Icon::Info,
+    ),
+    PageDef::new(P::About, Hub::Product, "studio.version", Icon::Info),
+    PageDef::new(P::Updates, Hub::Product, "studio.updates", Icon::Update),
+    PageDef::new(P::Download, Hub::Product, "studio.download", Icon::Globe),
+    PageDef::new(P::Support, Hub::Product, "studio.support", Icon::Feedback),
+    PageDef::new(
+        P::Maintenance,
+        Hub::Product,
+        "studio.maintenance",
+        Icon::Settings,
+    ),
+    PageDef::new(P::License, Hub::Product, "studio.licenses", Icon::FileExt),
 ];
 
-/// A group of rows on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GroupId {
-    GeneralNote,
-    GeneralTop,
-    Startup,
-    Data,
     Colors,
+    GeneralTop,
     Type,
+    GeneralNote,
+    Startup,
     Shown,
     Clicking,
     ViewSort,
@@ -136,16 +207,31 @@ pub(super) enum GroupId {
     Index,
     Scope,
     Network,
-    Ranking,
-    Menu,
-    OpenWith,
     Keys,
+    Permissions,
     IntegrationNote,
     WindowsShell,
+    RouteLinks,
+    Motion,
+    Units,
+    Activity,
+    Ranking,
+    Stored,
+    Rules,
+    Data,
+    Menu,
+    OwnCommands,
+    OpenWith,
+    Tray,
+    Transfer,
     Programs,
+    Thresholds,
     AboutHead,
     AboutRows,
+    Download,
+    Support,
     AboutAdvanced,
+    License,
 }
 
 /// How a group is drawn.
@@ -211,24 +297,15 @@ fn global_search_on(s: &Settings) -> bool {
 
 /// The groups, page by page, in the order they are drawn.
 pub(super) static GROUPS: &[GroupDef] = &[
-    GroupDef::bare(GroupId::GeneralNote, PageId::General),
-    GroupDef::boxed(GroupId::GeneralTop, PageId::General, None),
-    GroupDef::boxed(
-        GroupId::Startup,
-        PageId::General,
-        Some("settings.group_startup"),
-    ),
-    GroupDef::boxed(GroupId::Data, PageId::General, Some("settings.group_data")),
-    GroupDef::boxed(
-        GroupId::Colors,
-        PageId::Appearance,
-        Some("settings.group_colors"),
-    ),
+    GroupDef::boxed(GroupId::Colors, PageId::Appearance, None),
+    GroupDef::boxed(GroupId::GeneralTop, PageId::Appearance, None),
     GroupDef::boxed(
         GroupId::Type,
         PageId::Appearance,
         Some("settings.group_type"),
     ),
+    GroupDef::bare(GroupId::GeneralNote, PageId::Startup),
+    GroupDef::boxed(GroupId::Startup, PageId::Startup, None),
     GroupDef::boxed(
         GroupId::Shown,
         PageId::Browsing,
@@ -260,11 +337,7 @@ pub(super) static GROUPS: &[GroupDef] = &[
         PageId::TabsWindows,
         Some("settings.group_windows"),
     ),
-    GroupDef::boxed(
-        GroupId::Sidebar,
-        PageId::SidebarHome,
-        Some("settings.group_sidebar"),
-    ),
+    GroupDef::boxed(GroupId::Sidebar, PageId::SidebarHome, None),
     GroupDef::boxed(
         GroupId::Copy,
         PageId::FileOps,
@@ -295,39 +368,31 @@ pub(super) static GROUPS: &[GroupDef] = &[
     )
     .note("settings.search_network_desc")
     .needs(global_search_on),
-    // Not behind "Search this PC": the history is kept, and can be turned off, whether or not
-    // the whole-PC search is on (#977).
-    GroupDef::boxed(
-        GroupId::Ranking,
-        PageId::Search,
-        Some("settings.search_ranking"),
-    ),
-    GroupDef::boxed(GroupId::Menu, PageId::ContextMenu, None),
-    GroupDef::bare(GroupId::OpenWith, PageId::ContextMenu),
     GroupDef::bare(GroupId::Keys, PageId::Shortcuts),
+    GroupDef::bare(GroupId::Permissions, PageId::Permissions),
     GroupDef::bare(GroupId::IntegrationNote, PageId::Integration),
-    GroupDef::boxed(
-        GroupId::WindowsShell,
-        PageId::Integration,
-        // Opening folders and the application menu: Windows' there, the desktop's on Linux.
-        Some(if cfg!(windows) {
-            "settings.group_windows_shell"
-        } else {
-            "settings.group_desktop_linux"
-        }),
-    ),
-    GroupDef::boxed(
-        GroupId::Programs,
-        PageId::Integration,
-        Some("settings.group_programs"),
-    ),
-    GroupDef::bare(GroupId::AboutHead, PageId::About),
-    GroupDef::boxed(GroupId::AboutRows, PageId::About, None),
-    GroupDef::boxed(
-        GroupId::AboutAdvanced,
-        PageId::About,
-        Some("settings.group_advanced"),
-    ),
+    GroupDef::boxed(GroupId::WindowsShell, PageId::Integration, None),
+    GroupDef::boxed(GroupId::RouteLinks, PageId::Integration, None),
+    GroupDef::boxed(GroupId::Motion, PageId::Performance, None),
+    GroupDef::boxed(GroupId::Units, PageId::History, None),
+    GroupDef::boxed(GroupId::Activity, PageId::History, None),
+    GroupDef::boxed(GroupId::Ranking, PageId::History, None).needs(|s| s.studio.history.recording),
+    GroupDef::boxed(GroupId::Stored, PageId::History, None),
+    GroupDef::boxed(GroupId::Rules, PageId::Rules, None),
+    GroupDef::boxed(GroupId::Data, PageId::General, None),
+    GroupDef::boxed(GroupId::Menu, PageId::ContextMenu, None),
+    GroupDef::bare(GroupId::OwnCommands, PageId::ContextMenu),
+    GroupDef::bare(GroupId::OpenWith, PageId::ContextMenu),
+    GroupDef::boxed(GroupId::Tray, PageId::Tray, None),
+    GroupDef::boxed(GroupId::Transfer, PageId::Transfers, None),
+    GroupDef::boxed(GroupId::Programs, PageId::QuickPreview, None),
+    GroupDef::boxed(GroupId::Thresholds, PageId::Thresholds, None),
+    GroupDef::boxed(GroupId::AboutHead, PageId::About, None),
+    GroupDef::boxed(GroupId::AboutRows, PageId::Updates, None),
+    GroupDef::boxed(GroupId::Download, PageId::Download, None),
+    GroupDef::boxed(GroupId::Support, PageId::Support, None),
+    GroupDef::boxed(GroupId::AboutAdvanced, PageId::Maintenance, None),
+    GroupDef::boxed(GroupId::License, PageId::License, None),
 ];
 
 /// What a row draws.
@@ -347,6 +412,10 @@ pub(super) struct Value {
     pub(super) copy: fn(&mut Settings, &Settings),
     /// The value in words, as the row shows it ("Off", "1024 bytes"), for "Reset to default".
     pub(super) words: fn(&Settings) -> Cow<'static, str>,
+    /// The value for a problem report ([`report_summary`]), the same in every language. `None`: a
+    /// path, a name or a command line of the user's, of which the report only says that it was
+    /// changed.
+    report: fn(&Settings) -> Option<String>,
 }
 
 /// What a row holds.
@@ -358,8 +427,9 @@ pub(super) enum Holds {
     /// and "Reset all".
     Value(Value),
     /// The user's own lists (favorites, the context menu, the shortcuts, search exclusions):
-    /// "Reset all" keeps them.
-    UserData,
+    /// "Reset all" keeps them, and a problem report only says that they differ from the defaults,
+    /// which this tells.
+    UserData(fn(&Settings, &Settings) -> bool),
 }
 
 /// A row of Settings (see the module docs).
@@ -437,7 +507,7 @@ impl Row {
     pub(super) const fn value(&self) -> Option<Value> {
         match self.holds {
             Holds::Value(value) => Some(value),
-            Holds::Nothing | Holds::UserData => None,
+            Holds::Nothing | Holds::UserData(_) => None,
         }
     }
 
@@ -448,14 +518,33 @@ impl Row {
     }
 }
 
-/// A setting compared and copied as it is, `$words` saying its value.
+/// A setting compared and copied as it is, `$words` saying its value. One that is text the user
+/// typed or picked is [`private!`]; the other kind doesn't compile for it ([`said`]).
 macro_rules! plain {
     ($field:ident, $words:expr) => {
+        plain!($field, $words, |s| Some(said(s.$field)))
+    };
+    ($field:ident, $words:expr, $report:expr) => {
         Holds::Value(Value {
             differs: |s, d| s.$field != d.$field,
             copy: |to, from| to.$field.clone_from(&from.$field),
             words: $words,
+            report: $report,
         })
+    };
+}
+
+/// [`plain!`] for a path, a name or a command line, whose value stays out of problem reports.
+macro_rules! private {
+    ($field:ident, $words:expr) => {
+        plain!($field, $words, |_| None)
+    };
+}
+
+/// Lists the user made.
+macro_rules! user_data {
+    ($($field:ident),+) => {
+        Holds::UserData(|s, d| $(s.$field != d.$field)||+)
     };
 }
 
@@ -463,6 +552,41 @@ macro_rules! plain {
 macro_rules! on_off {
     ($field:ident) => {
         plain!($field, |s| on_off(s.$field))
+    };
+}
+
+macro_rules! studio_pref {
+    ($field:ident, $words:expr) => {
+        Holds::Value(Value {
+            report: |_| None,
+            differs: |s, d| s.studio.$field != d.studio.$field,
+            copy: |to, from| to.studio.$field = from.studio.$field,
+            words: $words,
+        })
+    };
+}
+
+macro_rules! history {
+    ($field:ident) => {
+        Holds::Value(Value {
+            report: |s| Some(said(s.studio.history.$field)),
+            differs: |s, d| s.studio.history.$field != d.studio.history.$field,
+            copy: |s, d| s.studio.history.$field = d.studio.history.$field,
+            words: |s| on_off(s.studio.history.$field),
+        })
+    };
+}
+
+macro_rules! component {
+    ($field:ident) => { component!(@make $field, |s|on_off(s.studio.components.$field)) };
+    ($field:ident, $options:path) => { component!(@make $field, |s|label_of(&$options(), &s.studio.components.$field)) };
+    (@make $field:ident, $words:expr) => {
+        Holds::Value(Value{
+            differs:|s,d|s.studio.components.$field!=d.studio.components.$field,
+            copy:|to,from|to.studio.components.$field=from.studio.components.$field,
+            words:$words,
+            report:|s| Some(said(s.studio.components.$field)),
+        })
     };
 }
 
@@ -474,8 +598,15 @@ macro_rules! home_part {
             differs: |s, d| s.home_own_hidden($part) != d.home_own_hidden($part),
             copy: |to, from| to.set_home_own_hidden($part, from.home_own_hidden($part)),
             words: |s| on_off(!s.home_own_hidden($part)),
+            report: |s| Some(said(!s.home_own_hidden($part))),
         })
     };
+}
+
+/// `value` as a problem report has it. Only for what is `Copy`: a switch, a number, a choice. Text
+/// and paths aren't, so none gets into a report by accident.
+fn said<T: Copy + std::fmt::Debug>(value: T) -> String {
+    format!("{value:?}")
 }
 
 /// "On" or "Off".
@@ -509,103 +640,27 @@ fn command_words(line: &str) -> Cow<'static, str> {
 
 /// Every row, page by page and group by group, in the order drawn.
 pub(super) static ROWS: &[Row] = &[
-    // General.
     Row::new(
-        (P::General, G::GeneralNote, 10),
-        "portable-general",
-        "settings.portable",
-        general::portable_note,
+        (P::Appearance, G::Colors, 5),
+        "presets",
+        "studio.presets",
+        super::styles::presets,
     )
-    .when(|_| crate::paths::is_portable()),
-    Row::new(
-        (P::General, G::GeneralTop, 10),
-        "language",
-        "settings.language",
-        general::language,
-    )
-    .words(&["locale", "translation"])
-    .holds(plain!(language, |s| label_of(
-        &general::language_options(),
-        &s.language
-    ))),
-    Row::new(
-        (P::General, G::Startup, 10),
-        "autostart",
-        startup::AUTOSTART_TITLE,
-        startup::autostart,
-    )
-    .windows()
-    .holds(on_off!(autostart)),
-    Row::new(
-        (P::General, G::Startup, 20),
-        "tray-icon",
-        "settings.tray",
-        startup::tray_icon,
-    )
-    .words(&["notification area", "system tray"])
-    .holds(on_off!(tray_icon)),
-    Row::new(
-        (P::General, G::Startup, 30),
-        "keep-running",
-        "settings.keep_running",
-        startup::keep_running,
-    )
-    .words(&["background"])
-    .windows()
-    .holds(on_off!(keep_running)),
-    Row::new(
-        (P::General, G::Data, 10),
-        "backup",
-        "backup.title",
-        general::backup,
-    )
-    .words(&["export", "import"]),
-    Row::new(
-        (P::General, G::Data, 20),
-        "reset-all",
-        "settings.reset_all",
-        reset::reset_all_row,
-    )
-    .words(&["defaults", "factory"]),
-    // Appearance.
+    .words(&["themes", "style", "import", "export", "preset"]),
+    // Colors.
     Row::new(
         (P::Appearance, G::Colors, 10),
         "theme",
         "settings.theme",
-        appearance::theme,
+        super::colors::mode,
     )
     .words(&["dark mode", "light mode"])
     .holds(plain!(theme, |s| appearance::theme_label(s.theme))),
-    // Which dark theme Dark and System use; a setting of its own, reset on its own.
     Row::new(
         (P::Appearance, G::Colors, 20),
-        "dark-style",
-        "settings.dark_style",
-        appearance::dark_style,
-    )
-    .sub()
-    .words(&["dark gray", "black"])
-    .holds(plain!(dark_shade, |s| label_of(
-        &appearance::dark_style_options(),
-        &s.dark_shade
-    ))),
-    Row::new(
-        (P::Appearance, G::Colors, 30),
-        "accent",
-        "settings.accent",
-        appearance::accent,
-    )
-    .words(&["color", "colour", "custom"])
-    .holds(plain!(accent, |s| Cow::Owned(appearance::accent_label(
-        s.accent
-    )))),
-    // The window background: the material (Windows 11), and the tint as its line, or the card's
-    // own row where there is no material.
-    Row::new(
-        (P::Appearance, G::Colors, 40),
         "material",
         "settings.material",
-        appearance::material,
+        super::colors::material,
     )
     .when(appearance::material_shown)
     .words(&["mica", "acrylic", "material", "transparency"])
@@ -614,12 +669,69 @@ pub(super) static ROWS: &[Row] = &[
         &s.material
     ))),
     Row::new(
+        (P::Appearance, G::Colors, 30),
+        "dark-style",
+        "settings.dark_style",
+        appearance::dark_style,
+    )
+    .words(&["dark gray", "pure black", "oled"])
+    .holds(plain!(dark_shade, |s| label_of(
+        &appearance::dark_style_options(),
+        &s.dark_shade
+    ))),
+    Row::new(
+        (P::Appearance, G::Colors, 40),
+        "accent",
+        "settings.accent",
+        super::colors::accent,
+    )
+    .words(&["color", "colour", "custom", "palette", "hex", "rgb", "hsv"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said((s.accent, s.studio.dark_accent))),
+        differs: |s, d| s.accent != d.accent || s.studio.dark_accent != d.studio.dark_accent,
+        copy: |to, from| {
+            to.accent = from.accent;
+            to.studio.dark_accent = from.studio.dark_accent;
+        },
+        words: |s| Cow::Owned(appearance::accent_label(s.accent_for(theme::is_dark()))),
+    })),
+    Row::new(
+        (P::Appearance, G::Colors, 42),
+        "accent-areas",
+        "studio.scope",
+        super::colors::scope,
+    )
+    .words(&["accent", "areas", "border", "selection", "folders"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.studio.areas)),
+        differs: |s, d| s.studio.areas != d.studio.areas,
+        copy: |to, from| to.studio.areas = from.studio.areas,
+        words: |s| {
+            Cow::Owned(format!(
+                "{} / 10",
+                (s.studio.areas & 511).count_ones()
+                    + u32::from(s.tint == crate::settings::Tint::Accent)
+            ))
+        },
+    })),
+    Row::new(
+        (P::Appearance, G::Colors, 44),
+        "separate-accent",
+        "studio.separate",
+        super::colors::separate,
+    )
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.studio.separate)),
+        differs: |s, d| s.studio.separate != d.studio.separate,
+        copy: |to, from| to.studio.separate = from.studio.separate,
+        words: |s| on_off(s.studio.separate),
+    })),
+    Row::new(
         (P::Appearance, G::Colors, 50),
         "tint",
         "settings.tint",
         appearance::tint,
     )
-    .sub()
     .words(&["sidebar color"])
     .holds(plain!(tint, |s| Cow::Owned(appearance::tint_label(s.tint)))),
     Row::new(
@@ -646,20 +758,129 @@ pub(super) static ROWS: &[Row] = &[
                     |name| Cow::Owned(name.to_string_lossy().into_owned()),
                 )
         },
+        report: |_| None,
     })),
+    Row::new(
+        (P::Appearance, G::Colors, 70),
+        "file-icons",
+        "settings.file_icons",
+        appearance::file_icons,
+    )
+    .words(&["icon theme", "folder icons", "explorer icons", "app icons"])
+    .holds(plain!(file_icons, |s| label_of(
+        &appearance::file_icons_options(),
+        &s.file_icons
+    ))),
+    // GeneralTop.
+    Row::new(
+        (P::Appearance, G::GeneralTop, 10),
+        "language",
+        "settings.language",
+        general::language,
+    )
+    .words(&["locale", "translation"])
+    .holds(plain!(
+        language,
+        |s| label_of(&general::language_options(), &s.language),
+        |s| Some(match s.language {
+            Language::System => "System".to_owned(),
+            Language::Is(lang) => lang.code.to_owned(),
+        })
+    )),
+    Row::new(
+        (P::Appearance, G::GeneralTop, 20),
+        "main-navigation",
+        "studio.placement",
+        super::navigation::placement,
+    )
+    .words(&["sidebar", "navigation", "tabs"])
+    .holds(studio_pref!(side_hubs, |s| if s.studio.side_hubs {
+        t!("settings.tabs_side")
+    } else {
+        t!("settings.tabs_top")
+    })),
+    Row::new(
+        (P::Appearance, G::GeneralTop, 30),
+        "settings-spacing",
+        "studio.spacing",
+        super::navigation::spacing,
+    )
+    .words(&["spacing", "rows", "compact", "density"])
+    .holds(studio_pref!(compact_rows, |s| if s.studio.compact_rows {
+        t!("density.compact")
+    } else {
+        t!("density.standard")
+    })),
+    Row::new(
+        (P::Appearance, G::GeneralTop, 40),
+        "settings-sidebar",
+        "studio.file_panel",
+        super::navigation::file_panel,
+    )
+    .words(&["sidebar", "files", "collapse"])
+    .holds(studio_pref!(side_panel, |s| label_of(
+        &super::navigation::sidebar_modes(),
+        &s.studio.side_panel
+    ))),
+    // Type.
     Row::new(
         (P::Appearance, G::Type, 10),
         "font",
         "settings.font",
         appearance::font,
     )
-    .holds(plain!(font, |s| if s.font.is_empty() {
+    .holds(private!(font, |s| if s.font.is_empty() {
         t!("settings.font_default")
     } else {
         Cow::Owned(s.font.clone())
     })),
     Row::new(
         (P::Appearance, G::Type, 20),
+        "font-weight",
+        "settings.font_weight",
+        appearance::font_weight,
+    )
+    .sub()
+    .when(appearance::has_text_weights)
+    .words(&["bold", "semibold", "light", "thickness"])
+    .holds(plain!(font_weight, |s| Cow::Owned(
+        s.font_weight.to_string()
+    ))),
+    Row::new(
+        (P::Appearance, G::Type, 30),
+        "text-size",
+        "settings.text_size",
+        appearance::text_size,
+    )
+    .sub()
+    .words(&["font size", "bigger text", "larger"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.text_size)),
+        differs: |s, d| appearance::BodySize::read(s) != appearance::BodySize::read(d),
+        copy: |to, from| appearance::BodySize::read(from).apply(to),
+        words: |s| appearance::BodySize::read(s).label(),
+    })),
+    Row::new(
+        (P::Appearance, G::Type, 35),
+        "mono-font",
+        "studio.mono",
+        super::styles::mono,
+    )
+    .words(&["monospace", "consolas", "cascadia"])
+    .holds(Holds::Value(Value {
+        report: |_| None,
+        differs: |s, d| s.studio.mono != d.studio.mono,
+        copy: |to, from| to.studio.mono.clone_from(&from.studio.mono),
+        words: |s| {
+            if s.studio.mono.is_empty() {
+                t!("settings.font_default")
+            } else {
+                Cow::Owned(s.studio.mono.clone())
+            }
+        },
+    })),
+    Row::new(
+        (P::Appearance, G::Type, 40),
         "ui-scale",
         "settings.ui_scale",
         appearance::ui_scale,
@@ -667,25 +888,36 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["zoom", "size"])
     .holds(plain!(ui_scale, |s| Cow::Owned(format!("{}%", s.ui_scale)))),
     Row::new(
-        (P::Appearance, G::Type, 30),
+        (P::Appearance, G::Type, 50),
         "density",
         "settings.list_density",
         appearance::density,
     )
-    .sub()
     .holds(plain!(density, |s| label_of(
         &appearance::density_options(),
         &s.density
     ))),
-    // Where the layout editor and the way back to the built-in arrangement can always be found,
-    // whatever was hidden; the arrangement itself isn't a setting of any row (`layout.rs`).
     Row::new(
-        (P::Appearance, G::Type, 40),
+        (P::Appearance, G::Type, 55),
+        "file-badges",
+        "studio.badges",
+        files::badges,
+    )
+    .words(&[
+        "studio.cloud_state",
+        "studio.arrows",
+        "props.read_only",
+        "tag.list",
+    ])
+    .holds(studio_pref!(badges, |s| Cow::Owned(
+        s.studio.badges.summary()
+    ))),
+    Row::new(
+        (P::Appearance, G::Type, 60),
         "layout",
         "settings.layout",
         arrangement::layout_row,
     )
-    .sub()
     .words(&[
         "edit layout",
         "reset layout",
@@ -693,7 +925,33 @@ pub(super) static ROWS: &[Row] = &[
         "arrange",
         "customize",
     ]),
-    // Browsing.
+    // GeneralNote.
+    Row::new(
+        (P::Startup, G::GeneralNote, 10),
+        "portable-general",
+        "settings.portable",
+        general::portable_note,
+    )
+    .when(|_| crate::paths::is_portable()),
+    // Startup.
+    Row::new(
+        (P::Startup, G::Startup, 10),
+        "autostart",
+        startup::AUTOSTART_TITLE,
+        startup::autostart,
+    )
+    .windows()
+    .holds(on_off!(autostart)),
+    Row::new(
+        (P::Startup, G::Startup, 20),
+        "keep-running",
+        "settings.keep_running",
+        startup::keep_running,
+    )
+    .words(&["background"])
+    .windows()
+    .holds(on_off!(keep_running)),
+    // Shown.
     Row::new(
         (P::Browsing, G::Shown, 10),
         "show-hidden",
@@ -744,11 +1002,31 @@ pub(super) static ROWS: &[Row] = &[
     .holds(on_off!(network_thumbnails)),
     Row::new(
         (P::Browsing, G::Shown, 70),
+        "status-marks",
+        "settings.status_marks",
+        files::status_marks,
+    )
+    .words(&[
+        "git",
+        "svn",
+        "tortoise",
+        "version control",
+        "overlay",
+        "badge",
+        "google drive",
+    ])
+    .holds(on_off!(status_marks)),
+    Row::new((P::Browsing, G::Shown, 80), "tags", "tag.list", files::tags)
+        .words(&["label", "bookmark", "color", "tag.turn_off"])
+        .holds(on_off!(tags_on)),
+    Row::new(
+        (P::Browsing, G::Shown, 90),
         "folder-sizes",
         "settings.folder_sizes",
         files::folder_sizes,
     )
     .holds(on_off!(folder_sizes)),
+    // Clicking.
     Row::new(
         (P::Browsing, G::Clicking, 10),
         "single-click",
@@ -767,27 +1045,42 @@ pub(super) static ROWS: &[Row] = &[
     .holds(on_off!(point_to_select)),
     Row::new(
         (P::Browsing, G::Clicking, 30),
+        "archives-as-folders",
+        "settings.archives_as_folders",
+        files::archives_as_folders,
+    )
+    .words(&[
+        "zip",
+        "rar",
+        "7z",
+        "winrar",
+        "double click",
+        "default program",
+    ])
+    .holds(on_off!(archives_as_folders)),
+    Row::new(
+        (P::Browsing, G::Clicking, 40),
         "show-checkboxes",
         "settings.checkboxes",
         files::selection_boxes,
     )
     .holds(on_off!(show_checkboxes)),
     Row::new(
-        (P::Browsing, G::Clicking, 40),
+        (P::Browsing, G::Clicking, 50),
         "status-chip",
         "settings.status_chip",
         files::status_chip,
     )
     .holds(on_off!(status_chip)),
     Row::new(
-        (P::Browsing, G::Clicking, 50),
+        (P::Browsing, G::Clicking, 60),
         "double-click-up",
         "settings.double_click_up",
         files::double_click_up,
     )
     .holds(on_off!(double_click_up)),
     Row::new(
-        (P::Browsing, G::Clicking, 60),
+        (P::Browsing, G::Clicking, 70),
         "nav-scope",
         "settings.nav_scope",
         files::nav_scope,
@@ -798,7 +1091,7 @@ pub(super) static ROWS: &[Row] = &[
         &s.nav_scope
     ))),
     Row::new(
-        (P::Browsing, G::Clicking, 70),
+        (P::Browsing, G::Clicking, 80),
         "swipe-nav",
         "settings.swipe_nav",
         files::swipe_nav,
@@ -807,12 +1100,13 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["touchpad", "gesture"])
     .holds(on_off!(swipe_nav)),
     Row::new(
-        (P::Browsing, G::Clicking, 80),
+        (P::Browsing, G::Clicking, 90),
         "preview",
         "settings.preview",
         files::preview_pane,
     )
     .holds(on_off!(preview_pane)),
+    // ViewSort.
     Row::new(
         (P::Browsing, G::ViewSort, 10),
         "default-view",
@@ -848,6 +1142,13 @@ pub(super) static ROWS: &[Row] = &[
                 words
             }
         },
+        report: |s| {
+            let view = said(s.default_view);
+            let size = sorting::DefaultView::of(s)
+                .sized()
+                .then(|| format!(" {:?}", s.default_icon_size));
+            Some(view + size.as_deref().unwrap_or_default())
+        },
     })),
     Row::new(
         (P::Browsing, G::ViewSort, 20),
@@ -881,24 +1182,21 @@ pub(super) static ROWS: &[Row] = &[
         &sorting::folder_order_options(),
         &s.folders
     ))),
-    Row::new(
-        (P::Browsing, G::ViewSort, 50),
-        "folder-views",
-        "settings.folder_views",
-        sorting::folder_views,
-    )
-    .holds(on_off!(remember_folder_views)),
+    // Details.
     Row::new(
         (P::Browsing, G::Details, 10),
         "columns",
         "settings.columns",
         sorting::columns,
     )
+    // The columns shown and their order, which the row's labels set too (#2229).
     .holds(Holds::Value(Value {
         differs: |s, d| {
             crate::prefs::Col::MOVABLE
                 .iter()
                 .any(|c| c.enabled_in(s) != c.enabled_in(d))
+                || crate::prefs::parse_order(&s.column_order)
+                    != crate::prefs::parse_order(&d.column_order)
         },
         copy: |to, from| {
             for col in crate::prefs::Col::MOVABLE {
@@ -907,10 +1205,11 @@ pub(super) static ROWS: &[Row] = &[
                     *shown = on;
                 }
             }
+            to.column_order.clone_from(&from.column_order);
         },
         words: |s| {
             Cow::Owned(
-                crate::prefs::Col::MOVABLE
+                crate::prefs::parse_order(&s.column_order)
                     .iter()
                     .filter(|c| c.enabled_in(s))
                     .map(|c| c.label().into_owned())
@@ -918,38 +1217,16 @@ pub(super) static ROWS: &[Row] = &[
                     .join(", "),
             )
         },
+        report: |s| {
+            let shown = crate::prefs::parse_order(&s.column_order)
+                .into_iter()
+                .filter(|c| c.enabled_in(s))
+                .map(said);
+            Some(shown.collect::<Vec<_>>().join(" "))
+        },
     })),
     Row::new(
-        (P::Browsing, G::Details, 20),
-        "dates",
-        "settings.dates",
-        sorting::dates,
-    )
-    .holds(plain!(full_dates, |s| label_of(
-        &sorting::dates_options(),
-        &s.full_dates
-    ))),
-    Row::new(
-        (P::Browsing, G::Details, 30),
-        "size-units",
-        "settings.size_units",
-        sorting::size_units,
-    )
-    .words(&["kb", "bytes"])
-    .holds(plain!(decimal_sizes, |s| label_of(
-        &sorting::size_units_options(),
-        &s.decimal_sizes
-    ))),
-    Row::new(
-        (P::Browsing, G::Details, 35),
-        "kb-sizes",
-        "settings.kb_sizes",
-        sorting::kb_sizes,
-    )
-    .words(&["kb", "kilobytes", "explorer"])
-    .holds(on_off!(kb_sizes)),
-    Row::new(
-        (P::Browsing, G::Details, 40),
+        (P::Browsing, G::Details, 50),
         "group-rows",
         "settings.group_rows",
         sorting::group_rows,
@@ -975,16 +1252,24 @@ pub(super) static ROWS: &[Row] = &[
             }
             words
         },
+        report: |s| {
+            let own = if s.group_folders_own {
+                " FoldersOwn"
+            } else {
+                ""
+            };
+            Some(said(sorting::group_pick_of(s)) + own)
+        },
     })),
     Row::new(
-        (P::Browsing, G::Details, 50),
+        (P::Browsing, G::Details, 60),
         "details-tree",
         "settings.details_tree",
         sorting::details_tree,
     )
     .words(&["expand", "tree"])
     .holds(on_off!(details_tree)),
-    // Tabs and windows.
+    // Tabs.
     Row::new(
         (P::TabsWindows, G::Tabs, 10),
         "tabs",
@@ -996,9 +1281,8 @@ pub(super) static ROWS: &[Row] = &[
         &tabs_sidebar::tab_layout_options(),
         &s.tab_layout
     ))),
-    // On the Tabs card (#471).
     Row::new(
-        (P::TabsWindows, G::Tabs, 15),
+        (P::TabsWindows, G::Tabs, 20),
         "double-click-closes-tab",
         "settings.double_click_closes_tab",
         tabs_sidebar::tab_double_click,
@@ -1007,14 +1291,14 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["close", "double click"])
     .holds(on_off!(double_click_closes_tab)),
     Row::new(
-        (P::TabsWindows, G::Tabs, 20),
+        (P::TabsWindows, G::Tabs, 30),
         "one-tab-per-folder",
         "settings.one_tab_per_folder",
         tabs_sidebar::one_tab_per_folder,
     )
     .holds(on_off!(one_tab_per_folder)),
     Row::new(
-        (P::TabsWindows, G::Tabs, 30),
+        (P::TabsWindows, G::Tabs, 40),
         "new-tab",
         "settings.new_tab",
         tabs_sidebar::new_tab,
@@ -1025,7 +1309,16 @@ pub(super) static ROWS: &[Row] = &[
         &s.new_tab
     ))),
     Row::new(
-        (P::TabsWindows, G::Tabs, 40),
+        (P::TabsWindows, G::Tabs, 50),
+        "new-tab-folder",
+        "settings.folder_to_open",
+        tabs_sidebar::new_tab_folder,
+    )
+    .sub()
+    // Belongs to the row above, which is what differs from the default and is put back.
+    .when(|p| p.s.new_tab == NewTabAction::Folder),
+    Row::new(
+        (P::TabsWindows, G::Tabs, 60),
         "last-tab",
         "settings.last_tab",
         tabs_sidebar::last_tab,
@@ -1034,6 +1327,7 @@ pub(super) static ROWS: &[Row] = &[
         &tabs_sidebar::last_tab_options(s.home_on()),
         &s.last_tab
     ))),
+    // Windows.
     Row::new(
         (P::TabsWindows, G::Windows, 10),
         "start",
@@ -1047,19 +1341,33 @@ pub(super) static ROWS: &[Row] = &[
     ))),
     Row::new(
         (P::TabsWindows, G::Windows, 20),
+        "start-folder",
+        "settings.folder_to_open",
+        startup::start_folder,
+    )
+    .sub()
+    .when(|p| p.s.start_location == StartLocation::Folder),
+    Row::new(
+        (P::TabsWindows, G::Windows, 30),
         "single-window",
         "settings.single_window",
         startup::single_window,
     )
     .holds(on_off!(single_window)),
-    // Sidebar and Home.
+    // Sidebar.
     Row::new(
         (P::SidebarHome, G::Sidebar, 10),
         "sidebar-peek",
         "settings.sidebar_peek",
         tabs_sidebar::sidebar_peek,
     )
-    .holds(on_off!(sidebar_peek)),
+    .words(&["hover", "edge"])
+    .holds(Holds::Value(Value {
+        differs: |s, d| s.peek_at() != d.peek_at(),
+        copy: |to, from| to.set_peek_at(from.peek_at()),
+        words: |s| label_of(&tabs_sidebar::sidebar_peek_options(), &s.peek_at()),
+        report: |s| Some(said(s.peek_at())),
+    })),
     Row::new(
         (P::SidebarHome, G::Sidebar, 20),
         "sidebar-follow",
@@ -1068,28 +1376,23 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["this pc", "tree"])
     .holds(on_off!(sidebar_follow)),
-    // The sections shown and their order are arranged in the sidebar itself (`layout.rs`,
-    // R-10): hidden ones come back from its menus, and "Reset all" keeps them as the user's own.
     Row::new(
-        (P::SidebarHome, G::Sidebar, 40),
+        (P::SidebarHome, G::Sidebar, 30),
         "recycle-pinned",
         "settings.recycle_pinned",
         tabs_sidebar::recycle_pinned,
     )
     .words(&["recycle bin", "favorites"])
     .holds(on_off!(recycle_pinned)),
-    // Home and what it shows (#1551): one card, the switch for all of it and one for each part. The
-    // first is the sidebar's own hiding, so "Reset all" keeps it like the other sections'. The
-    // recent files' is the switch it always had, with the same stored value.
     Row::new(
-        (P::SidebarHome, G::Sidebar, 42),
+        (P::SidebarHome, G::Sidebar, 40),
         "home-shown",
         "home.title",
         tabs_sidebar::home_shown,
     )
     .words(&["home", "hide", "sections"]),
     Row::new(
-        (P::SidebarHome, G::Sidebar, 44),
+        (P::SidebarHome, G::Sidebar, 50),
         "home-favorites",
         "sidebar.favorites",
         tabs_sidebar::home_favorites,
@@ -1098,7 +1401,7 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["home", "hide"])
     .holds(home_part!(HomePart::Favorites)),
     Row::new(
-        (P::SidebarHome, G::Sidebar, 46),
+        (P::SidebarHome, G::Sidebar, 60),
         "home-drives",
         "home.drives",
         tabs_sidebar::home_drives,
@@ -1107,7 +1410,7 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["home", "hide", "disks"])
     .holds(home_part!(HomePart::Drives)),
     Row::new(
-        (P::SidebarHome, G::Sidebar, 48),
+        (P::SidebarHome, G::Sidebar, 70),
         "home-network",
         "home.network",
         tabs_sidebar::home_network,
@@ -1116,7 +1419,7 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["home", "hide", "shares"])
     .holds(home_part!(HomePart::Network)),
     Row::new(
-        (P::SidebarHome, G::Sidebar, 50),
+        (P::SidebarHome, G::Sidebar, 80),
         "home-recent-files",
         "home.recent",
         tabs_sidebar::home_recent_files,
@@ -1124,7 +1427,7 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["home", "hide", "history", "privacy"])
     .holds(on_off!(home_recent_files)),
-    // File operations.
+    // Copy.
     Row::new(
         (P::FileOps, G::Copy, 10),
         "drag-default",
@@ -1159,6 +1462,7 @@ pub(super) static ROWS: &[Row] = &[
         files::verify_copies,
     )
     .holds(on_off!(verify_copies)),
+    // Delete.
     Row::new(
         (P::FileOps, G::Delete, 10),
         "fast-recycle",
@@ -1185,7 +1489,7 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["rename"])
     .holds(on_off!(warn_extension_change)),
-    // Search.
+    // SearchTop.
     Row::new(
         (P::Search, G::SearchTop, 10),
         "global-search",
@@ -1203,15 +1507,16 @@ pub(super) static ROWS: &[Row] = &[
     .sub()
     .words(&["ctrl+f"])
     .holds(plain!(search_default, |s| s.search_default.label())),
+    // Index.
     Row::new(
-        (P::Search, G::Index, 5),
+        (P::Search, G::Index, 10),
         "index-status",
         "settings.index_status",
         search_page::index_status,
     )
     .words(&["items", "busy", "changes", "folders", "exclude", "hot"]),
     Row::new(
-        (P::Search, G::Index, 10),
+        (P::Search, G::Index, 20),
         "search-skip-build",
         "settings.skip_build_dirs",
         search_page::skip_build,
@@ -1219,7 +1524,7 @@ pub(super) static ROWS: &[Row] = &[
     .words(&["node_modules", "target"])
     .holds(on_off!(search_skip_build_dirs)),
     Row::new(
-        (P::Search, G::Index, 20),
+        (P::Search, G::Index, 30),
         "search-service",
         "settings.service",
         search_page::service,
@@ -1227,6 +1532,7 @@ pub(super) static ROWS: &[Row] = &[
     // Windows: a service reading the NTFS journal; Linux: one following the disks with fanotify.
     .when(|_| cfg!(windows) || cfg!(target_os = "linux"))
     .words(&["live updates", "usn", "fanotify"]),
+    // Scope.
     Row::new(
         (P::Search, G::Scope, 10),
         "search-drives",
@@ -1234,7 +1540,12 @@ pub(super) static ROWS: &[Row] = &[
         search_page::drives,
     )
     .words(&["exclude", "drives", "default", "temp", "cache", "winsxs"])
-    .holds(Holds::UserData),
+    .holds(user_data!(
+        search_skipped_drives,
+        search_excluded,
+        search_defaults_added_back
+    )),
+    // Network.
     Row::new(
         (P::Search, G::Network, 10),
         "search-net-auto",
@@ -1248,80 +1559,32 @@ pub(super) static ROWS: &[Row] = &[
         "settings.search_network",
         search_page::network_places,
     )
-    .holds(Holds::UserData),
-    Row::new(
-        (P::Search, G::Ranking, 10),
-        "search-history",
-        "settings.search_history",
-        search_page::history,
-    )
-    .holds(on_off!(search_history)),
-    // The other kinds of history Arke keeps, each with a switch of its own (#977).
-    Row::new(
-        (P::Search, G::Ranking, 20),
-        "remember-folders",
-        "settings.remember_folders",
-        search_page::remember_folders,
-    )
-    .sub()
-    .words(&["history", "recent", "privacy"])
-    .holds(on_off!(remember_folders)),
-    Row::new(
-        (P::Search, G::Ranking, 30),
-        "remember-commands",
-        "settings.remember_commands",
-        search_page::remember_commands,
-    )
-    .sub()
-    .words(&["history", "recent", "palette", "privacy"])
-    .holds(on_off!(remember_commands)),
-    // Context menu and keyboard shortcuts: the user's own lists.
-    Row::new(
-        (P::ContextMenu, G::Menu, 5),
-        "expand-more-options",
-        "settings.expand_more_options",
-        context_menu::expand_more,
-    )
-    .words(&["more options", "show more options", "windows menu", "third party"])
-    // Nothing to show in the menu while "More options" is hidden from it.
-    .when(|p| !p.s.menu_hidden.iter().any(|k| k == "more_options"))
-    .holds(on_off!(expand_more_options)),
-    Row::new(
-        (P::ContextMenu, G::Menu, 7),
-        "copy-path-style",
-        "settings.copy_path_style",
-        context_menu::copy_path_style,
-    )
-    .words(&["copy as path", "quotes", "slash", "backslash"])
-    .holds(plain!(copy_path_style, |s| label_of(
-        &context_menu::copy_path_options(),
-        &s.copy_path_style
-    ))),
-    // The order of the menus, their lines and what they leave out, arranged on a page of its own
-    // (#1431, #823).
-    Row::new(
-        (P::ContextMenu, G::Menu, 8),
-        "menu-order",
-        "menuorder.title",
-        context_menu::customize,
-    )
-    .words(&["order", "separator", "hide", "reorder", "icons"])
-    .holds(Holds::UserData),
-    Row::new(
-        (P::ContextMenu, G::OpenWith, 10),
-        "context-menu",
-        "settings.context_menu",
-        context_menu::draw,
-    )
-    .holds(Holds::UserData),
+    .holds(user_data!(search_network, search_network_excluded)),
+    // Keys.
     Row::new(
         (P::Shortcuts, G::Keys, 10),
         "shortcuts",
         "settings.shortcuts",
         shortcuts::draw,
     )
-    .holds(Holds::UserData),
-    // Integration.
+    .holds(user_data!(shortcuts)),
+    // Permissions.
+    Row::new(
+        (P::Permissions, G::Permissions, 10),
+        "limen-access",
+        "limen.access",
+        super::access::draw,
+    )
+    .words(&[
+        "LimenIndex",
+        "UAC",
+        "IPC",
+        "administrator",
+        "permissions",
+        "service",
+    ])
+    .when(|_| cfg!(windows)),
+    // IntegrationNote.
     Row::new(
         (P::Integration, G::IntegrationNote, 10),
         "portable-integration",
@@ -1329,6 +1592,7 @@ pub(super) static ROWS: &[Row] = &[
         general::portable_note,
     )
     .when(|_| crate::paths::is_portable()),
+    // WindowsShell.
     Row::new(
         (P::Integration, G::WindowsShell, 10),
         "takeover",
@@ -1350,7 +1614,224 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(win_e_opens_arke)),
     Row::new(
-        (P::Integration, G::WindowsShell, 25),
+        (P::Integration, G::WindowsShell, 30),
+        "external-location",
+        "limen.external_location",
+        startup::external_location,
+    )
+    .sub()
+    .windows()
+    .when(|_| cfg!(windows))
+    .holds(on_off!(external_location)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 40),
+        "start-menu",
+        startup::START_MENU_TITLE,
+        startup::start_menu,
+    )
+    // The installer made its own shortcut; Arke's would only duplicate it.
+    .when(|_| !crate::update::installed_by_setup())
+    .windows()
+    .holds(on_off!(start_menu)),
+    // RouteLinks.
+    Row::new(
+        (P::Integration, G::RouteLinks, 10),
+        "menu-jump",
+        "settings.desktop_menu",
+        super::navigation::menu_jump,
+    ),
+    Row::new(
+        (P::Performance, G::Motion, 5),
+        "window-motion",
+        "studio.window_motion",
+        super::performance::window_motion,
+    )
+    .words(&["dwm", "transitions"])
+    .holds(studio_pref!(
+        window_transitions,
+        |s| if s.studio.window_transitions {
+            t!("settings.theme_system")
+        } else {
+            t!("onboarding.off")
+        }
+    )),
+    Row::new(
+        (P::Performance, G::Motion, 10),
+        "motion",
+        "studio.motion",
+        super::performance::animations,
+    )
+    .holds(studio_pref!(motion, |s| super::performance::motion_label(
+        s.studio.motion
+    ))),
+    Row::new(
+        (P::Performance, G::Motion, 20),
+        "smooth-scroll",
+        "studio.smooth",
+        super::performance::smooth,
+    )
+    .holds(studio_pref!(smooth, |s| on_off(s.studio.smooth))),
+    Row::new(
+        (P::Performance, G::Motion, 30),
+        "release-cache",
+        "studio.release",
+        super::performance::release,
+    )
+    .words(&["memory", "ram", "background", "cache"])
+    .holds(studio_pref!(
+        release,
+        |s| super::performance::release_label(s.studio.release)
+    )),
+    Row::new(
+        (P::History, G::Units, 10),
+        "size-units",
+        "settings.size_units",
+        sorting::size_units,
+    )
+    .words(&["kb", "kib", "iec", "mib", "bytes"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.size_notation())),
+        differs: |s, d| s.size_notation() != d.size_notation(),
+        copy: |to, from| to.set_size_notation(from.size_notation()),
+        words: |s| label_of(&sorting::size_units_options(), &s.size_notation()),
+    })),
+    Row::new(
+        (P::History, G::Units, 20),
+        "kb-sizes",
+        "settings.kb_sizes",
+        sorting::kb_sizes,
+    )
+    .words(&["kb", "kilobytes", "explorer"])
+    .holds(on_off!(kb_sizes)),
+    Row::new(
+        (P::History, G::Units, 30),
+        "rate-units",
+        "studio.net_unit",
+        sorting::rate_units,
+    )
+    .words(&["mbps", "speed", "mb/s"])
+    .holds(component!(network_bits, sorting::rate_options)),
+    Row::new(
+        (P::History, G::Units, 40),
+        "dates",
+        "settings.dates",
+        sorting::dates,
+    )
+    .words(&["relative", "time"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.date_notation())),
+        differs: |s, d| s.date_notation() != d.date_notation(),
+        copy: |to, from| to.set_date_notation(from.date_notation()),
+        words: |s| label_of(&sorting::dates_options(), &s.date_notation()),
+    })),
+    // Ranking.
+    Row::new(
+        (P::History, G::Activity, 1),
+        "record-history",
+        "studio.record",
+        super::activity::record,
+    )
+    .words(&["history", "privacy", "record"])
+    .holds(history!(recording)),
+    Row::new(
+        (P::History, G::Ranking, 10),
+        "search-history",
+        "settings.search_history",
+        search_page::history,
+    )
+    .holds(on_off!(search_history)),
+    Row::new(
+        (P::History, G::Ranking, 20),
+        "remember-folders",
+        "settings.remember_folders",
+        search_page::remember_folders,
+    )
+    .sub()
+    .words(&["history", "recent", "privacy"])
+    .holds(on_off!(remember_folders)),
+    Row::new(
+        (P::History, G::Ranking, 30),
+        "remember-commands",
+        "settings.remember_commands",
+        search_page::remember_commands,
+    )
+    .sub()
+    .words(&["history", "recent", "palette", "privacy"])
+    .holds(on_off!(remember_commands)),
+    // Rules.
+    Row::new(
+        (P::History, G::Ranking, 40),
+        "rank-files",
+        "studio.file_rank",
+        super::activity::files,
+    )
+    .sub()
+    .when(|p| p.s.search_history)
+    .holds(history!(files)),
+    Row::new(
+        (P::History, G::Ranking, 50),
+        "keep-terms",
+        "studio.terms",
+        super::activity::terms,
+    )
+    .words(&["queries", "history", "recent searches"])
+    .holds(history!(terms)),
+    Row::new(
+        (P::History, G::Stored, 1),
+        "history-limits",
+        "studio.keep_history",
+        super::activity::limits,
+    )
+    .holds(Holds::Value(Value {
+        report: |s| Some(said((s.studio.history.days, s.studio.history.limit))),
+        differs: |s, d| {
+            (s.studio.history.days, s.studio.history.limit)
+                != (d.studio.history.days, d.studio.history.limit)
+        },
+        copy: |s, d| {
+            s.studio.history.days = d.studio.history.days;
+            s.studio.history.limit = d.studio.history.limit;
+        },
+        words: |s| {
+            Cow::Owned(format!(
+                "{} / {}",
+                super::activity::when(s.studio.history.days),
+                super::activity::sizes(s.studio.history.limit)
+            ))
+        },
+    })),
+    Row::new(
+        (P::History, G::Stored, 2),
+        "saved-history",
+        "studio.saved",
+        super::activity::saved,
+    )
+    .words(&["clear", "storage", "privacy", "history"]),
+    Row::new(
+        (P::Rules, G::Rules, 10),
+        "folder-views",
+        "settings.folder_views",
+        super::rules::draw,
+    )
+    .holds(on_off!(remember_folder_views)),
+    // Data.
+    Row::new(
+        (P::General, G::Data, 10),
+        "backup",
+        "backup.title",
+        general::backup,
+    )
+    .words(&["export", "import"]),
+    Row::new(
+        (P::General, G::Data, 20),
+        "reset-all",
+        "settings.reset_all",
+        reset::reset_all_row,
+    )
+    .words(&["defaults", "factory"]),
+    // Menu.
+    Row::new(
+        (P::ContextMenu, G::Menu, 10),
         "desktop-menu",
         "settings.desktop_menu",
         startup::desktop_menu,
@@ -1360,45 +1841,316 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(desktop_menu)),
     Row::new(
-        (P::Integration, G::WindowsShell, 30),
-        "start-menu",
-        startup::START_MENU_TITLE,
-        startup::start_menu,
+        (P::ContextMenu, G::Menu, 20),
+        "menu-order",
+        "menuorder.title",
+        context_menu::customize,
     )
-    // The installer made its own shortcut; Arke's would only duplicate it.
-    .when(|_| !crate::update::installed_by_setup())
-    .windows()
-    .holds(on_off!(start_menu)),
+    .words(&["order", "separator", "hide", "reorder", "icons"])
+    .holds(user_data!(menu_layout, menu_hidden, menu_pinned)),
     Row::new(
-        (P::Integration, G::Programs, 10),
+        (P::ContextMenu, G::Menu, 21),
+        "menu-actions",
+        "studio.quick_bar",
+        context_menu::actions,
+    )
+    .words(&["quick", "buttons", "icons"])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said(s.studio.buttons_at)),
+        differs: |s, d| s.studio.buttons_at != d.studio.buttons_at,
+        copy: |to, from| to.studio.buttons_at = from.studio.buttons_at,
+        words: |s| label_of(&context_menu::place_options(), &s.studio.buttons_at),
+    })),
+    Row::new(
+        (P::ContextMenu, G::Menu, 30),
+        "expand-more-options",
+        "settings.expand_more_options",
+        context_menu::expand_more,
+    )
+    .words(&["more options", "show more options", "windows menu", "third party"])
+    // Nothing to show in the menu while "More options" is hidden from it.
+    .when(|p| !p.s.menu_hidden.iter().any(|k| k == "more_options"))
+    .holds(on_off!(expand_more_options)),
+    Row::new(
+        (P::ContextMenu, G::Menu, 40),
+        "copy-path-style",
+        "settings.copy_path_style",
+        context_menu::copy_path_style,
+    )
+    .words(&["copy as path", "quotes", "slash", "backslash"])
+    .holds(plain!(copy_path_style, |s| label_of(
+        &context_menu::copy_path_options(),
+        &s.copy_path_style
+    ))),
+    Row::new(
+        (P::ContextMenu, G::Menu, 50),
+        "menu-appearance",
+        "studio.menu_look",
+        context_menu::appearance,
+    )
+    .words(&[
+        "quick",
+        "radius",
+        "delay",
+        "density",
+        "acrylic",
+        "mica",
+        "opacity",
+        "font size",
+        "icons",
+        "submenu",
+    ])
+    .holds(Holds::Value(Value {
+        report: |s| Some(said((s.studio.menu, s.studio.delay_ms))),
+        differs: |s, d| s.studio.menu != d.studio.menu || s.studio.delay_ms != d.studio.delay_ms,
+        copy: |to, from| {
+            to.studio.menu = from.studio.menu;
+            to.studio.delay_ms = from.studio.delay_ms;
+        },
+        words: |s| label_of(&context_menu::surface_options(), &s.studio.menu.surface),
+    })),
+    // OwnCommands.
+    Row::new(
+        (P::ContextMenu, G::OwnCommands, 10),
+        "own-commands",
+        "owncmd.title",
+        own_commands::draw,
+    )
+    .words(&["script", "program", "run", "arguments", "command line"])
+    .holds(user_data!(commands)),
+    // OpenWith.
+    Row::new(
+        (P::ContextMenu, G::OpenWith, 10),
+        "context-menu",
+        "settings.context_menu",
+        context_menu::draw,
+    )
+    .holds(user_data!(open_with_extra)),
+    // Tray.
+    Row::new(
+        (P::Tray, G::Tray, 10),
+        "tray-icon",
+        "settings.tray",
+        startup::tray_icon,
+    )
+    .words(&["notification area", "system tray"])
+    .holds(on_off!(tray_icon)),
+    Row::new(
+        (P::Tray, G::Tray, 20),
+        "background-link",
+        "settings.keep_running",
+        super::navigation::background_jump,
+    ),
+    Row::new(
+        (P::Tray, G::Tray, 30),
+        "tray-reopen",
+        "studio.tray_route",
+        super::accessories::from_tray,
+    )
+    .when(|p| p.s.tray_icon)
+    .holds(component!(from_tray, super::accessories::options_from_tray)),
+    Row::new(
+        (P::Tray, G::Tray, 40),
+        "tray-click",
+        "studio.tray_click",
+        super::accessories::tray_action,
+    )
+    .when(|p| p.s.tray_icon)
+    .holds(component!(
+        tray_action,
+        super::accessories::options_tray_action
+    )),
+    Row::new(
+        (P::Tray, G::Tray, 50),
+        "tray-summary",
+        "studio.tray_hover",
+        super::accessories::summary,
+    )
+    .when(|p| p.s.tray_icon)
+    .holds(component!(summary)),
+    Row::new(
+        (P::Tray, G::Tray, 60),
+        "tray-period",
+        "studio.tray_period",
+        super::accessories::interval,
+    )
+    .when(|p| p.s.tray_icon && p.s.studio.components.summary)
+    .holds(component!(interval, super::accessories::options_interval)),
+    // Transfer.
+    Row::new(
+        (P::Transfers, G::Transfer, 1),
+        "transfer-panel",
+        "studio.panel_mode",
+        super::accessories::panel,
+    )
+    .holds(component!(panel, super::accessories::options_panel)),
+    Row::new(
+        (P::Transfers, G::Transfer, 2),
+        "transfer-compact",
+        "studio.compact",
+        super::accessories::compact,
+    )
+    .holds(component!(compact)),
+    Row::new(
+        (P::Transfers, G::Transfer, 3),
+        "transfer-speed",
+        "studio.speed",
+        super::accessories::speed,
+    )
+    .holds(component!(speed)),
+    Row::new(
+        (P::Transfers, G::Transfer, 4),
+        "transfer-eta",
+        "studio.eta",
+        super::accessories::eta,
+    )
+    .holds(component!(eta)),
+    Row::new(
+        (P::Transfers, G::Transfer, 8),
+        "transfer-notify",
+        "studio.notify_job",
+        super::accessories::notify,
+    )
+    .holds(component!(notify)),
+    Row::new(
+        (P::Transfers, G::Transfer, 9),
+        "taskbar-progress",
+        "studio.progress",
+        super::accessories::taskbar,
+    )
+    .windows()
+    .when(|_| cfg!(windows))
+    .holds(component!(taskbar)),
+    Row::new(
+        (P::Transfers, G::Transfer, 20),
+        "external-copy",
+        "settings.external_copy",
+        files::external_copy,
+    )
+    .holds(private!(external_copy, |s| command_words(&s.external_copy))),
+    Row::new(
+        (P::Transfers, G::Transfer, 21),
+        "threshold-jump",
+        "studio.thresholds",
+        super::navigation::threshold_jump,
+    ),
+    Row::new(
+        (P::Transfers, G::Transfer, 22),
+        "copy-jump",
+        "settings.group_file_ops",
+        super::navigation::transfer_jump,
+    ),
+    // Programs.
+    Row::new(
+        (P::QuickPreview, G::Programs, 1),
+        "quick-preview",
+        "studio.quick",
+        super::accessories::preview,
+    )
+    .holds(component!(preview)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 2),
+        "preview-key",
+        "studio.preview_keys",
+        super::accessories::preview_keys,
+    )
+    .words(&["quick look", "hotkey", "space"]),
+    Row::new(
+        (P::QuickPreview, G::Programs, 3),
+        "preview-media",
+        "studio.media",
+        super::accessories::media,
+    )
+    .when(|p| p.s.studio.components.preview)
+    .holds(component!(media)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 4),
+        "preview-text",
+        "studio.documents",
+        super::accessories::text,
+    )
+    .when(|p| p.s.studio.components.preview)
+    .holds(component!(text)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 5),
+        "preview-archives",
+        "studio.archive_list",
+        super::accessories::archives,
+    )
+    .when(|p| p.s.studio.components.preview)
+    .holds(component!(archives)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 6),
+        "preview-program",
+        "studio.custom_viewer",
+        super::accessories::allow_external,
+    )
+    .when(|p| p.s.studio.components.preview)
+    .holds(component!(allow_external)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 7),
+        "preview-notify",
+        "studio.send_change",
+        super::accessories::send_selection,
+    )
+    .windows()
+    .when(|p| {
+        cfg!(windows) && p.s.studio.components.preview && p.s.studio.components.allow_external
+    })
+    .holds(component!(send_selection)),
+    Row::new(
+        (P::QuickPreview, G::Programs, 10),
         "external-preview",
         "settings.external_preview",
         files::external_preview,
     )
+    .when(|p| p.s.studio.components.preview && p.s.studio.components.allow_external)
     .words(&["space", "quick look", "quicklook", "peek"])
-    .holds(plain!(external_preview, |s| command_words(
+    .holds(private!(external_preview, |s| command_words(
         &s.external_preview
     ))),
     Row::new(
-        (P::Integration, G::Programs, 15),
+        (P::QuickPreview, G::Programs, 20),
         "external-preview-switch",
         "settings.external_preview_switch",
         files::external_preview_switch,
     )
     .sub()
     // Sent through a Windows named pipe (`external.rs`), which only Windows has.
-    .when(|_| cfg!(windows))
-    .holds(plain!(external_preview_switch, |s| command_words(
+    .when(|p|cfg!(windows) && p.s.studio.components.preview && p.s.studio.components.allow_external && p.s.studio.components.send_selection)
+    .holds(private!(external_preview_switch, |s| command_words(
         &s.external_preview_switch
     ))),
+    // Thresholds. A pair of limits resets together, including its own delay.
     Row::new(
-        (P::Integration, G::Programs, 20),
-        "external-copy",
-        "settings.external_copy",
-        files::external_copy,
+        (P::Thresholds, G::Thresholds, 1),
+        "preview-thresholds",
+        "studio.alert_preview",
+        super::thresholds::preview,
     )
-    .holds(plain!(external_copy, |s| command_words(&s.external_copy))),
-    // About and updates.
+    .words(&["alert", "threshold", "warning"]),
+    Row::new(
+        (P::Thresholds, G::Thresholds, 2),
+        "space-warning",
+        "studio.disk_level",
+        super::thresholds::space,
+    )
+    .holds(component!(@make disk, |s| on_off(s.studio.components.disk.enabled))),
+    Row::new(
+        (P::Thresholds, G::Thresholds, 3),
+        "transfer-stall",
+        "studio.warn_stall",
+        super::thresholds::stalled,
+    )
+    .holds(component!(@make stalled, |s| on_off(s.studio.components.stalled.enabled))),
+    Row::new(
+        (P::Thresholds, G::Thresholds, 4),
+        "transfer-failures",
+        "studio.transfer_failures",
+        super::thresholds::failures,
+    )
+    .holds(component!(@make failed, |s| on_off(s.studio.components.failed.enabled))),
+    // AboutHead.
     Row::new(
         (P::About, G::AboutHead, 10),
         "about-header",
@@ -1406,60 +2158,160 @@ pub(super) static ROWS: &[Row] = &[
         about::header,
     ),
     Row::new(
-        (P::About, G::AboutRows, 10),
+        (P::About, G::AboutHead, 20),
         "update",
         "update.title",
         about::update,
     ),
     Row::new(
-        (P::About, G::AboutRows, 20),
+        (P::About, G::AboutHead, 25),
+        "update-channel",
+        "update.desc_short",
+        about::channel,
+    )
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(plain!(limen_beta_updates, |s| s.update_channel().label())),
+    Row::new(
+        (P::About, G::AboutHead, 30),
         "whats-new",
         "whats_new.link",
         about::whats_new,
-    )
-    .sub(),
+    ),
+    // AboutRows.
     Row::new(
-        (P::About, G::AboutRows, 30),
+        (P::Updates, G::AboutRows, 10),
+        "auto-update",
+        "update.auto",
+        about::automatic,
+    )
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(on_off!(update_auto)),
+    Row::new(
+        (P::Updates, G::AboutRows, 11),
+        "update-download",
+        "studio.prefetch",
+        about::prefetch,
+    )
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(on_off!(update_download)),
+    Row::new(
+        (P::Updates, G::AboutRows, 12),
+        "update-idle",
+        "studio.idle",
+        about::idle,
+    )
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(on_off!(update_idle)),
+    Row::new(
+        (P::Updates, G::AboutRows, 13),
+        "update-notifications",
+        "studio.notice",
+        about::notifications,
+    )
+    .when(|_| cfg!(windows) && crate::update::package_manager().is_none())
+    .holds(on_off!(update_notify)),
+    Row::new(
+        (P::Updates, G::AboutRows, 20),
         "whats-new-auto",
         "whats_new.auto",
         about::whats_new_auto,
     )
-    .sub()
     .holds(on_off!(whats_new_auto)),
+    // Download.
     Row::new(
-        (P::About, G::AboutRows, 40),
+        (P::Download, G::Download, 10),
+        "update-route",
+        "update.route",
+        download::route,
+    )
+    // A package manager owns the update (and its route) when the exe lives in its folder.
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(private!(update_route, download::via)),
+    Row::new(
+        (P::Download, G::Download, 20),
+        "update-proxy",
+        "studio.proxy",
+        download::proxy,
+    )
+    .when(|_| crate::update::package_manager().is_none())
+    .holds(plain!(update_without_proxy, download::proxy_label)),
+    Row::new(
+        (P::Download, G::Download, 30),
+        "test-route",
+        "studio.test_route",
+        download::test_connection,
+    )
+    .when(|_| crate::update::package_manager().is_none()),
+    // Support.
+    Row::new(
+        (P::Support, G::Support, 5),
+        "support-source",
+        "studio.support",
+        about::resources,
+    )
+    .words(&["help", "guides", "shortcuts", "restore", "github"]),
+    Row::new(
+        (P::Support, G::Support, 10),
+        "report",
+        "report.title",
+        about::report,
+    ),
+    // AboutAdvanced.
+    Row::new(
+        (P::Maintenance, G::AboutAdvanced, 10),
         "setup-guide",
         "onboarding.settings_title",
         about::setup_guide,
     ),
     Row::new(
-        (P::About, G::AboutRows, 50),
-        "report",
-        "report.title",
-        about::report,
+        (P::Maintenance, G::AboutAdvanced, 12),
+        "recovery-location",
+        "studio.recovery_app",
+        about::recovery,
+    )
+    .windows(),
+    Row::new(
+        (P::Maintenance, G::AboutAdvanced, 14),
+        "maintenance-log",
+        "studio.local_log",
+        about::local_log,
     ),
     Row::new(
-        (P::About, G::AboutAdvanced, 10),
-        "update-route",
-        "update.route",
-        about::update_route,
-    )
-    // A package manager owns the update (and its route) when the exe lives in its folder.
-    .when(|_| crate::update::package_manager().is_none()),
-    Row::new(
-        (P::About, G::AboutAdvanced, 20),
+        (P::Maintenance, G::AboutAdvanced, 20),
         "settings-file",
         "settings.settings_file",
         about::settings_file,
-    ),
+    )
+    .words(&["export", "import", "backup"]),
     Row::new(
-        (P::About, G::AboutAdvanced, 30),
+        (P::Maintenance, G::AboutAdvanced, 30),
         "uninstall",
         "uninstall.title",
         about::uninstall,
     )
     // A portable copy has nothing to uninstall: deleting its folder removes it (#345).
     .when(|_| cfg!(windows) && !crate::paths::is_portable()),
+    Row::new(
+        (P::Maintenance, G::AboutAdvanced, 40),
+        "quit-limen",
+        "cmd.quit",
+        about::quit,
+    )
+    .words(&["quit", "exit", "close"]),
+    // License.
+    Row::new(
+        (P::License, G::License, 10),
+        "licenses",
+        "settings.licenses",
+        about::licenses,
+    ),
+    Row::new(
+        (P::License, G::License, 20),
+        "library-notices",
+        "studio.libraries",
+        about::libraries,
+    )
+    .words(&["third-party", "notices", "license"]),
 ];
 
 thread_local! {
@@ -1477,6 +2329,11 @@ pub(super) fn find(key: &str) -> Option<&'static Row> {
     ROWS.iter().find(|r| r.key == key)
 }
 
+/// Unlike ordinary preferences, a personal layout is never part of a bulk reset.
+pub(super) fn custom_order(s: &Settings) -> bool {
+    !s.menu_layout.is_empty() || !s.menu_hidden.is_empty()
+}
+
 /// The rows whose setting in `s` differs from the default: on `page`, or on every page but
 /// those that change Windows itself ("Reset all" leaves them, [`Row::windows`]).
 pub(super) fn changed(s: &Settings, page: Option<PageId>) -> Vec<&'static Row> {
@@ -1488,10 +2345,73 @@ pub(super) fn changed(s: &Settings, page: Option<PageId>) -> Vec<&'static Row> {
     })
 }
 
+/// The rows a problem report has even at their defaults: most reports turn on what the window looks
+/// like, how a folder opens and what the first window shows.
+const IN_EVERY_REPORT: &[&str] = &[
+    "language",
+    "theme",
+    "material",
+    "file-icons",
+    "density",
+    "default-view",
+    "sort-by",
+    "sort-direction",
+    "folders",
+    "group-rows",
+    "folder-views",
+    "tabs",
+    "start",
+    "global-search",
+];
+
+/// The settings for a problem report: each row's stable name with its value, [`IN_EVERY_REPORT`]
+/// first and then what differs from the defaults. No path, name or command line of the user's
+/// ([`Value::report`]).
+pub(in crate::workspace) fn report_summary(s: &Settings) -> String {
+    let mut always = Vec::new();
+    let mut changed = Vec::new();
+    with_defaults(|d| {
+        for row in ROWS {
+            let value = match row.holds {
+                Holds::Value(value) => value,
+                Holds::UserData(differs) => {
+                    if differs(s, d) {
+                        changed.push(format!("{} (value left out)", row.key));
+                    }
+                    continue;
+                }
+                Holds::Nothing => continue,
+            };
+            let to = if IN_EVERY_REPORT.contains(&row.key) {
+                &mut always
+            } else if (value.differs)(s, d) {
+                &mut changed
+            } else {
+                continue;
+            };
+            to.push(match (value.report)(s) {
+                Some(said) => format!("{} {said}", row.key),
+                None => format!("{} (value left out)", row.key),
+            });
+        }
+    });
+    if changed.is_empty() {
+        changed.push("nothing".to_owned());
+    }
+    format!(
+        "- {}\n- changed from the defaults: {}\n",
+        always.join(", "),
+        changed.join(", ")
+    )
+}
+
 /// Copies the settings of `rows` from `from` into `to`.
 pub(super) fn copy_rows(rows: &[&'static Row], to: &mut Settings, from: &Settings) {
     for row in rows {
-        if let Some(value) = row.value() {
+        if row.key == "menu-order" {
+            to.menu_layout.clone_from(&from.menu_layout);
+            to.menu_hidden.clone_from(&from.menu_hidden);
+        } else if let Some(value) = row.value() {
             (value.copy)(to, from);
         }
     }
@@ -1532,17 +2452,24 @@ pub(super) fn draw_page(
     for group in GROUPS.iter().filter(|g| g.page == page) {
         let mut members: Vec<&'static Row> = ROWS.iter().filter(|r| r.group == group.id).collect();
         members.sort_by_key(|r| r.order);
+        let enabled = group.needs.is_none_or(|on| on(p.s));
         let cards = into_cards(
             members
                 .into_iter()
-                .map(|row| (row.sub, draw_row(row, p, cx))),
+                .map(|row| (row.sub, draw_row(row, group.look, enabled, p, cx))),
         );
         if cards.is_empty() {
             continue;
         }
         let rows: Vec<AnyElement> = cards
             .into_iter()
-            .map(|parts| div().flex().flex_col().children(parts).into_any_element())
+            .map(|parts| {
+                let frame = match group.look {
+                    Look::Boxed => crate::components::Card::frame().flex_none(),
+                    Look::Bare => div().flex().flex_col(),
+                };
+                frame.children(parts).into_any_element()
+            })
             .collect();
         let section = match group.look {
             Look::Boxed => group_with(group.title.map(|k| t!(k)), group.note.map(|k| t!(k)), rows),
@@ -1553,10 +2480,7 @@ pub(super) fn draw_page(
                 .children(rows)
                 .into_any_element(),
         };
-        out.push(match group.needs {
-            Some(on) => needs(on(p.s), section),
-            None => section,
-        });
+        out.push(needs(enabled, section));
     }
     out
 }
@@ -1565,6 +2489,8 @@ pub(super) fn draw_page(
 /// a setting gets its "modified" bar, its "↺" and its menu (`reset.rs`).
 fn draw_row(
     row: &'static Row,
+    look: Look,
+    enabled: bool,
     p: &Page<'_>,
     cx: &mut Context<SettingsPanel>,
 ) -> Option<AnyElement> {
@@ -1581,10 +2507,58 @@ fn draw_row(
     rows::end_texts();
     reset::end();
     search::keywords(&[]);
-    Some(match mark {
+    let drawn = match mark {
         Some(mark) => reset::wrap(drawn, &mark, p.panel, cx),
         None => drawn,
-    })
+    };
+    let key = row.key;
+    let reveal = std::rc::Rc::clone(&p.panel.nav.reveal);
+    let content = div()
+        .relative()
+        .debug_selector(move || format!("settings-card {key}"))
+        .child(drawn)
+        .when(reveal.get() == Some(key), |d| {
+            d.child(
+                gpui::canvas(
+                    move |bounds, window, cx| {
+                        if reveal.get() == Some(key) {
+                            reveal.set(None);
+                            super::performance::reveal(bounds, window, cx);
+                        }
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(rows::card_min_h()),
+            )
+        })
+        .when(look == Look::Boxed, gpui::Styled::overflow_hidden);
+    if !enabled || key.starts_with("portable-") {
+        return Some(content.into_any_element());
+    }
+
+    // Include the gap in the same hover group. Moving from the label to the pin must
+    // not hide it. The reset stripe and search target stay on the card itself.
+    let name = gpui::SharedString::from(format!("studio-card-{key}"));
+    let pin = super::navigation::pin_action(row, p.s)
+        .into_div()
+        .size(theme::s_24())
+        .opacity(0.)
+        .group_hover(name.clone(), |d| d.opacity(1.))
+        .focus(|d| d.opacity(1.));
+    Some(
+        div()
+            .relative()
+            .group(name)
+            .ml(-rows::pin_gutter())
+            .pl(rows::pin_gutter())
+            .child(content)
+            .child(rows::pin_slot(row.sub).child(pin))
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
@@ -1604,7 +2578,11 @@ mod tests {
         for (ix, page) in PAGES.iter().enumerate() {
             assert_eq!(page.id.ix(), ix);
         }
-        assert_eq!(PAGES[PAGES.len() - 1].id, PageId::About);
+        assert_eq!(PAGES[0].id, PageId::Appearance);
+        assert_eq!(PAGES.last().unwrap().id, PageId::License);
+        for hub in [Hub::Settings, Hub::Components, Hub::Product] {
+            assert!(PAGES.iter().any(|page| page.hub == hub));
+        }
     }
 
     /// Each row is on the page of its group, the table runs page by page and group by group in
@@ -1630,17 +2608,33 @@ mod tests {
         assert!(pages.is_sorted(), "{pages:?}");
     }
 
-    /// The status bar is a row of its own, not a line under "Show check boxes"; What's new hangs
-    /// under the update card, and the route, the settings file and removal are plain rows of
-    /// their own group.
+    /// Each setting remains attached to its owner across search, pins and the scrolling page.
     #[test]
     fn rows_that_read_as_options_of_another_are_placed_on_purpose() {
         let by_key = |key: &str| find(key).expect("the row exists");
         assert!(!by_key("status-chip").sub);
         assert_eq!(by_key("status-chip").group, by_key("show-checkboxes").group);
-        assert!(by_key("whats-new").sub && by_key("whats-new-auto").sub);
+        let follows = |key, parent| {
+            let keys: Vec<_> = ROWS.iter().map(|r| r.key).collect();
+            assert!(
+                keys.windows(2).any(|w| w == [parent, key]),
+                "{key} after {parent}"
+            );
+        };
+        follows("text-size", "font-weight");
+        follows("mono-font", "text-size");
+        follows("transfer-notify", "transfer-eta");
+        follows("threshold-jump", "external-copy");
+        follows("update-channel", "update");
+        follows("whats-new", "update-channel");
+        assert!(by_key("text-size").sub);
+        assert!(!by_key("whats-new").sub);
+        assert_eq!(by_key("update-channel").page, PageId::About);
+        assert_eq!(by_key("whats-new-auto").page, PageId::Updates);
         assert_eq!(by_key("whats-new").group, by_key("update").group);
-        for key in ["update-route", "settings-file", "uninstall"] {
+        assert_eq!(by_key("update-route").page, PageId::Download);
+        assert_eq!(by_key("desktop-menu").page, PageId::ContextMenu);
+        for key in ["settings-file", "uninstall"] {
             assert_eq!(by_key(key).group, GroupId::AboutAdvanced, "{key}");
             assert!(!by_key(key).sub, "{key}");
         }
@@ -1654,7 +2648,7 @@ mod tests {
         assert!(changed(&defaults, None).is_empty());
         let mut s = Settings {
             show_hidden: true,
-            sort_by: crate::settings::SortBy::Size,
+            sort_by: arke_core::SortColumn::Size,
             theme: crate::settings::ThemeMode::Dark,
             show_created: true,
             external_copy: "copy.exe".to_owned(),
@@ -1681,6 +2675,40 @@ mod tests {
         );
         copy_rows(&rows, &mut s, &defaults);
         assert!(changed(&s, None).is_empty());
+    }
+
+    /// A report has the rows that always count, with their values, and of the others only those
+    /// that were changed.
+    #[test]
+    fn a_report_has_what_was_changed() {
+        let report = report_summary(&Settings::default());
+        for key in IN_EVERY_REPORT {
+            let row = find(key).expect("the row exists");
+            let value = row.value().expect("it holds a setting");
+            let said = with_defaults(|d| (value.report)(d)).expect("its value isn't private");
+            assert!(report.contains(&format!("{key} {said}")), "{key}: {report}");
+        }
+        assert!(report.ends_with("\n- changed from the defaults: nothing\n"));
+
+        let s = Settings {
+            show_hidden: true,
+            text_size: Some(125),
+            default_view: crate::explorer::ViewMode::Icons,
+            show_created: true,
+            language: Language::of("zh-TW").expect("a language"),
+            ..Settings::default()
+        };
+        let report = report_summary(&s);
+        for said in [
+            "language zh-TW,",
+            "theme System,",
+            ", default-view Icons ",
+            "- changed from the defaults: text-size Some(125), show-hidden true, columns ",
+        ] {
+            assert!(report.contains(said), "{said}: {report}");
+        }
+        assert!(report.contains(" Created"), "the columns shown: {report}");
+        assert!(!report.contains("show-extensions"), "as it was: {report}");
     }
 
     /// The theme and the dark style are rows of their own: each is marked and reset on its own,
@@ -1765,6 +2793,7 @@ mod tests {
         let s = Settings {
             open_folders_in_arke: !defaults.open_folders_in_arke,
             win_e_opens_arke: !defaults.win_e_opens_arke,
+            external_location: !defaults.external_location,
             desktop_menu: !defaults.desktop_menu,
             start_menu: !defaults.start_menu,
             autostart: !defaults.autostart,
@@ -1775,8 +2804,12 @@ mod tests {
         let keys = |rows: Vec<&'static Row>| rows.iter().map(|r| r.key).collect::<Vec<_>>();
         assert_eq!(keys(changed(&s, None)), ["show-hidden"]);
         assert_eq!(
+            keys(changed(&s, Some(PageId::ContextMenu))),
+            ["desktop-menu"]
+        );
+        assert_eq!(
             keys(changed(&s, Some(PageId::Integration))),
-            ["takeover", "win-e", "desktop-menu", "start-menu"]
+            ["takeover", "win-e", "external-location", "start-menu"]
         );
     }
 

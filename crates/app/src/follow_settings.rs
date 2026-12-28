@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the app keeps in step from its start: settings that reach outside Arke's windows
 //! (startup and Start menu shortcuts, taskbar pins, the jump list, File Explorer's takeover,
 //! Win+E, the update route, the language), drives coming and going, folders renamed outside
@@ -13,8 +17,9 @@ use crate::global_search::GlobalSearch;
 use crate::open_request::{answer_taken_over, note_open_by, open_fresh};
 use crate::{
     child_hosts, drive_check, explorer, media, menu_rows, paths, platform, remote_shell, settings,
-    theme, update, update_route, workspace,
+    system_look, theme, type_facts, update, update_route, workspace,
 };
+use arke_core::shell_routes::{Entry, Installation};
 
 /// Drives removed, locked or dismounted from outside Arke: watchers on them were already closed
 /// on the notification thread (`platform/src/windows/devnotify.rs`); here every window moves its tabs off the drive.
@@ -39,6 +44,9 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
                     drives_changed(cx);
                     drive_check::noticed(&shell, cx);
                 }),
+                platform::DriveEvent::MayHaveChanged => {
+                    cx.update(|cx| drive_check::check(&shell, cx));
+                }
                 platform::DriveEvent::Dismounted => {
                     cx.update(|cx| drive_check::dismounted(&shell, cx));
                 }
@@ -46,8 +54,12 @@ pub(crate) fn follow_drive_removals(cx: &mut App, services: &Services) {
                     let remotes = Arc::clone(&remotes);
                     cx.update(|cx| remote_shell::phones_changed(remotes, cx));
                 }
+                platform::DriveEvent::Icons => cx.update(media::MediaStore::reread_icons),
                 platform::DriveEvent::Renamed { from, to } => {
                     cx.update(|cx| workspace::follow_rename_everywhere(&from, &to, cx));
+                }
+                platform::DriveEvent::FolderGone(folder) => {
+                    cx.update(|cx| workspace::folder_gone_everywhere(folder, cx));
                 }
             }
         }
@@ -65,6 +77,8 @@ pub(crate) fn drives_changed(cx: &mut App) {
     media::MediaStore::drives_changed(cx);
     // Volumes whose changes couldn't be followed are tried again (the drive may be another).
     explorer::sizes::drives_changed(cx);
+    // So is the icon a letter has.
+    system_look::reread_drives(cx);
     workspace::reload_places_everywhere(cx);
     if let Some(global) = GlobalSearch::global(cx) {
         global.read(cx).drives_changed();
@@ -228,18 +242,15 @@ pub(crate) fn follow_takeover_setting(
     .detach();
     let watcher: std::rc::Rc<std::cell::RefCell<Option<platform::takeover::Watcher>>> =
         std::rc::Rc::default();
-    let test = platform::takeover::portable_test();
+    let installation = crate::entry_points::installation();
     let apply = move |store: &settings::SettingsStore| {
         // Before settings load the values are defaults.
         if !store.loaded {
             return;
         }
         // The project launcher lends the portable resident the existing folder routes.
-        let wanted = if test {
-            store.settings.keep_running
-        } else {
-            store.settings.folders_open_in_arke() && !paths::is_portable()
-        };
+        let wanted =
+            crate::entry_points::route(&store.settings, installation).handles(Entry::Folder);
         platform::tray::set_takeover(wanted);
         let mut watcher = watcher.borrow_mut();
         if wanted && watcher.is_none() {
@@ -271,7 +282,8 @@ pub(crate) fn follow_win_e_hook(
     // `ARKE_WIN_E_HOOK` acts as if Windows sent Win+E straight to File Explorer, so the hook can be
     // checked end to end on a PC without that (live checks also set `ARKE_NO_FOLDER_HANDLER`).
     let forced = std::env::var_os("ARKE_WIN_E_HOOK").is_some();
-    let test = platform::takeover::portable_test();
+    let installation = crate::entry_points::installation();
+    let test = installation == Installation::TemporaryTest;
     if !forced && !test && !platform::takeover::registration_allowed() {
         return;
     }
@@ -281,10 +293,12 @@ pub(crate) fn follow_win_e_hook(
         while rx.recv_async().await.is_ok() {
             // Logged here rather than in the hook, which must answer Windows at once. Only this
             // key is ever logged.
-            note_open_by("Win+E hook", "took Win+E");
-            // Like starting Arke: where Settings › "New windows open to" says, last tabs
-            // included (#73); in single window mode, a tab there.
-            cx.update(|cx| open_fresh(cx, &services, Instant::now()));
+            cx.update(|cx| {
+                if crate::entry_points::accepts(cx, installation, Entry::WinE) {
+                    note_open_by("Win+E hook", "took Win+E");
+                    open_fresh(cx, &services, Instant::now());
+                }
+            });
         }
     })
     .detach();
@@ -304,13 +318,7 @@ pub(crate) fn follow_win_e_hook(
                 return;
             }
             let s = &store.settings;
-            let on = if test {
-                s.keep_running
-            } else {
-                s.win_e_opens_arke_now()
-            };
-            // The platform logs a File Explorer at Home or This PC with no hook running only
-            // while Win+E is to open Arke.
+            let on = crate::entry_points::route(s, installation).handles(Entry::WinE);
             platform::takeover::set_key_wanted(on);
             let mut watch = watch.borrow_mut();
             if on && watch.is_none() {
@@ -445,7 +453,7 @@ pub(crate) fn follow_menu_learning(store: &gpui::Entity<settings::SettingsStore>
     let mut applied: Option<bool> = None;
     let mut apply = move |store: &settings::SettingsStore| {
         // Before settings load the values are defaults.
-        let keep = store.settings.remember_folders;
+        let keep = store.settings.record_folders();
         if store.loaded && applied.replace(keep) != Some(keep) {
             child_hosts::keep_menu_kinds(keep);
             menu_rows::keep(keep);
@@ -462,7 +470,10 @@ pub(crate) fn follow_menu_learning(store: &gpui::Entity<settings::SettingsStore>
 pub(crate) fn follow_update_route(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App) {
     let apply = |store: &settings::SettingsStore| {
         if store.loaded {
-            update_route::set(&store.settings.update_route);
+            update_route::set(
+                &store.settings.update_route,
+                store.settings.update_without_proxy,
+            );
         }
     };
     apply(store.read(cx));
@@ -489,17 +500,23 @@ pub(crate) fn follow_language_setting(store: &gpui::Entity<settings::SettingsSto
 /// repaint (and re-sort by type) when names arrive.
 pub(crate) fn start_type_names(cx: &mut App) {
     let (tx, rx) = flume::bounded::<()>(1);
-    let notify = tx.clone();
-    let notify_handlers = tx.clone();
+    let [icons, thumbnails, drops] = [tx.clone(), tx.clone(), tx.clone()];
     arke_core::format::set_windows_language(platform::sys::system_display_locale());
     arke_core::format::start_type_names(platform::sys::registered_type_name, move || {
         let _ = tx.try_send(());
     });
-    media::start_icon_probe(platform::sys::registered_default_icon, move || {
-        let _ = notify.try_send(());
+    let own_icon = |ext: &str| {
+        platform::sys::registered_default_icon(ext)
+            .is_some_and(|icon| arke_core::filetype::default_icon_is_the_file(&icon))
+    };
+    type_facts::OWN_ICON.start(own_icon, move || {
+        let _ = icons.try_send(());
     });
-    media::start_handler_probe(platform::sys::has_thumbnail_handler, move || {
-        let _ = notify_handlers.try_send(());
+    type_facts::THUMBNAILS.start(platform::sys::has_thumbnail_handler, move || {
+        let _ = thumbnails.try_send(());
+    });
+    type_facts::TAKES_FILES.start(platform::sys::runs_with_dropped_files, move || {
+        let _ = drops.try_send(());
     });
     cx.spawn(async move |cx| {
         while rx.recv_async().await.is_ok() {
@@ -522,6 +539,8 @@ fn apply_language(locale: &str, cx: &mut App) {
     if *rust_i18n::locale() != *locale {
         rust_i18n::set_locale(locale);
         arke_core::format::language_changed();
+        // Desktop, Downloads and the like get their names as they are read.
+        workspace::reload_places_everywhere(cx);
         changed = true;
     }
     if changed {

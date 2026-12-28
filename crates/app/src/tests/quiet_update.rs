@@ -1,16 +1,21 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for quiet updates (`update_quiet.rs`): a found update downloads in the background
 //! with nothing popping up, then goes in when Arke quits, or after a while with no window open;
 //! never while file operations run. The network, files and processes are a fake [`Host`].
 
 use std::sync::atomic::AtomicBool;
 
+use super::kit::drawn;
 use super::*;
 use crate::build_info::Channel;
 use crate::op_center::OpCenter;
 use crate::settings::SettingsStore;
 use crate::shell::OpOutcome;
-use crate::update::{Release, UpdateError, UpdateState};
-use crate::update_quiet::{self, Applied, Host, Launch, QuitReason, Report};
+use crate::update::{self, Release, Stopped, UpdateError, UpdateState};
+use crate::update_quiet::{self, Applied, AsAdmin, Host, Launch, QuitReason, Report};
 
 /// A download the app asked for, which the test finishes.
 struct Asked {
@@ -33,6 +38,10 @@ struct FakeHost {
     checks: Mutex<Vec<Channel>>,
     downloads: Mutex<Vec<Asked>>,
     applied: Mutex<Vec<(PathBuf, Launch)>>,
+    /// Installers run as administrator ("Update as administrator").
+    as_admin: Mutex<Vec<PathBuf>>,
+    /// The approval prompt for running as administrator is declined.
+    admin_refused: AtomicBool,
     discarded: Mutex<Vec<PathBuf>>,
 }
 
@@ -73,9 +82,21 @@ impl Host for FakeHost {
     fn apply(&self, file: &Path, launch: Launch) -> Result<Applied, UpdateError> {
         self.applied.lock().push((file.to_path_buf(), launch));
         if launch == Launch::Background && self.background_blocked.load(Ordering::Relaxed) {
-            return Err(UpdateError::NotStarted(std::io::Error::other("blocked")));
+            return Err(UpdateError::NotStarted(
+                std::io::Error::other("blocked"),
+                "limen.exe".into(),
+            ));
         }
         Ok(Applied::Quit)
+    }
+
+    fn apply_as_admin(&self, file: &Path) -> AsAdmin {
+        self.as_admin.lock().push(file.to_path_buf());
+        if self.admin_refused.load(Ordering::Relaxed) {
+            AsAdmin::Declined
+        } else {
+            AsAdmin::Quit
+        }
     }
 
     fn discard(&self, file: &Path) {
@@ -112,8 +133,8 @@ impl FakeHost {
 fn release(version: &str) -> Release {
     Release {
         version: version.into(),
-        exe_url: format!("https://example.test/arke-{version}.exe"),
-        exe_name: format!("arke-{version}.exe"),
+        exe_url: format!("https://example.test/limen-{version}-setup.exe"),
+        exe_name: format!("limen-{version}-setup.exe"),
         size: 100,
         sha_url: None,
         sig_url: String::new(),
@@ -123,13 +144,29 @@ fn release(version: &str) -> Release {
 }
 
 fn downloaded(version: &str) -> PathBuf {
-    PathBuf::from(format!(r"C:\fake\updates\arke-{version}.exe"))
+    PathBuf::from(format!(r"C:\fake\updates\limen-{version}-setup.exe"))
+}
+
+// The silent-update cases explicitly opt into both independent behaviours.
+fn opt_in(cx: &mut gpui::App) {
+    SettingsStore::global(cx).update(cx, |store, cx| {
+        store.update(
+            |s| {
+                s.update_idle = true;
+                s.update_download = true;
+            },
+            cx,
+        );
+    });
 }
 
 fn fake_host(cx: &mut VisualTestContext) -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::default());
     let dyn_host: Arc<dyn Host> = Arc::clone(&host) as Arc<dyn Host>;
-    cx.update(|_, cx| update_quiet::set_host_for_test(dyn_host, cx));
+    cx.update(|_, cx| {
+        update_quiet::set_host_for_test(dyn_host, cx);
+        opt_in(cx);
+    });
     host
 }
 
@@ -150,10 +187,6 @@ fn download_ready(host: &FakeHost, cx: &mut VisualTestContext, version: &str) ->
     host.report(Report::Done(Ok(file.clone())));
     cx.run_until_parked();
     file
-}
-
-fn drawn(cx: &mut VisualTestContext, id: &'static str) -> bool {
-    cx.debug_bounds(id).is_some()
 }
 
 fn quit_as(cx: &mut VisualTestContext, reason: Option<QuitReason>) {
@@ -238,10 +271,10 @@ fn an_installer_waits_through_a_shutdown(cx: &mut TestAppContext) {
     let host = fake_host(cx);
     host.shutting_down.store(true, Ordering::Relaxed);
 
-    let exe = download_ready(&host, cx, "99.0.0");
+    let setup_while_shutting_down = download_ready(&host, cx, "99.0.0");
+    assert!(crate::update::is_setup(&setup_while_shutting_down));
     quit_as(cx, None);
-    assert_eq!(host.applied(), [(exe, Launch::Nothing)]);
-    host.applied.lock().clear();
+    assert!(host.applied().is_empty(), "no installation during shutdown");
 
     check_finds(cx, "99.1.0");
     let setup = PathBuf::from(r"C:\fake\updates\arke-99.1.0-setup.exe");
@@ -404,8 +437,11 @@ fn manual_checks_ignore_a_legacy_channel(cx: &mut TestAppContext) {
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.about"));
-    expand_card(cx, &t!("update.title"));
-    assert!(!drawn(cx, "update-channel"));
+    assert!(drawn(cx, "update-check"));
+    assert_eq!(
+        cx.update(|_, cx| update::selected_channel(cx)),
+        Channel::Stable
+    );
     assert!(host.checks.lock().is_empty());
     press_as(cx, "Button", &t!("update.check"));
     wait_for_check(&host);
@@ -413,7 +449,125 @@ fn manual_checks_ignore_a_legacy_channel(cx: &mut TestAppContext) {
     assert!(!cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.update_auto));
 }
 
-/// Only a stable download can be restored after a restart.
+fn choose_beta(cx: &mut gpui::App, on: bool) {
+    SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.limen_beta_updates = on, cx));
+}
+
+#[gpui::test]
+fn choosing_beta_uses_the_selected_channel_in_the_ui_and_for_manual_checks(
+    cx: &mut TestAppContext,
+) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    let host = fake_host(cx);
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |s| {
+                    s.update_auto = false;
+                    s.update_checked = Some(123);
+                    s.update_dismissed = Some("99.0.0".into());
+                },
+                cx,
+            );
+        });
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("studio.version"));
+    let card = cx.debug_bounds("update").expect("visible update card");
+    let action = cx
+        .debug_bounds("update-check")
+        .expect("check without expanding");
+    let channel = cx.debug_bounds("update-channel").expect("visible channel");
+    assert!(card.contains(&action.center()));
+    assert!(channel.top() >= card.bottom());
+    assert!(cx.debug_bounds("about-check").is_none());
+    click_drawn(cx, "update");
+    assert_eq!(cx.debug_bounds("update-check"), Some(action));
+    assert_eq!(cx.debug_bounds("update-channel"), Some(channel));
+    assert!(host.checks.lock().is_empty());
+    click_drawn(cx, "update-channel");
+    // Options render in a separate popup window. Pick the next row with the keyboard.
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(update::selected_channel(cx), Channel::Beta);
+        let store = SettingsStore::global(cx);
+        let settings = &store.read(cx).settings;
+        assert_eq!(settings.update_checked, None);
+        assert_eq!(settings.update_dismissed, None);
+        assert!(!settings.update_auto);
+    });
+    assert!(host.checks.lock().is_empty());
+    assert!(drawn(cx, "update-check"));
+    press_as(cx, "Button", &t!("update.check"));
+    wait_for_check(&host);
+    assert_eq!(*host.checks.lock(), [Channel::Beta]);
+}
+
+#[gpui::test]
+fn a_check_from_before_two_channel_switches_cannot_change_the_new_status(cx: &mut TestAppContext) {
+    let host = fake_host_app(cx);
+    cx.update(|cx| choose_beta(cx, true));
+    cx.update(|cx| {
+        update::auto_changed(cx);
+        wait_for_check(&host);
+        choose_beta(cx, false);
+        choose_beta(cx, true);
+    });
+    cx.run_until_parked();
+    assert_eq!(*host.checks.lock(), [Channel::Beta]);
+    cx.update(|cx| {
+        assert_eq!(update::selected_channel(cx), Channel::Beta);
+        assert_eq!(UpdateState::get(cx), UpdateState::Idle);
+        assert_eq!(
+            SettingsStore::global(cx).read(cx).settings.update_checked,
+            None
+        );
+    });
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn leaving_beta_retires_in_flight_ready_and_restored_beta_updates(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    let host = fake_host(cx);
+    let beta = "99.1.0-beta.2";
+    let file = downloaded(beta);
+    cx.update(|_, cx| choose_beta(cx, true));
+    check_finds(cx, beta);
+    host.report(Report::Progress(10, 100));
+    cx.run_until_parked();
+    cx.update(|_, cx| choose_beta(cx, false));
+    assert!(host.downloads.lock()[0].stop.load(Ordering::Relaxed));
+    host.report(Report::Done(Ok(file.clone())));
+    cx.run_until_parked();
+    assert!(matches!(state(cx), UpdateState::Idle));
+    assert_eq!(
+        host.discarded.lock().as_slice(),
+        std::slice::from_ref(&file)
+    );
+    cx.update(|_, cx| choose_beta(cx, true));
+    let ready = download_ready(&host, cx, beta);
+    assert!(matches!(state(cx), UpdateState::Ready(..)));
+    cx.update(|_, cx| choose_beta(cx, false));
+    cx.run_until_parked();
+    assert!(!drawn(cx, "update-badge-restart"));
+    cx.update(|_, cx| update_quiet::restore(file.clone(), cx));
+    quit_as(cx, Some(QuitReason::User));
+    assert!(host.applied().is_empty());
+    assert_eq!(*host.discarded.lock(), [file.clone(), ready, file.clone()]);
+    cx.update(|_, cx| choose_beta(cx, true));
+    cx.update(|_, cx| update_quiet::restore(file.clone(), cx));
+    quit_as(cx, Some(QuitReason::User));
+    assert_eq!(host.applied(), [(file, Launch::Nothing)]);
+}
+
+/// With no opt-in, only a stable download can be restored after a restart.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_download_from_before_a_restart_waits_again(cx: &mut TestAppContext) {
@@ -481,7 +635,10 @@ fn with_automatic_updates_off_it_is_offered_by_hand(cx: &mut TestAppContext) {
 fn fake_host_app(cx: &mut TestAppContext) -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::default());
     let dyn_host: Arc<dyn Host> = Arc::clone(&host) as Arc<dyn Host>;
-    cx.update(|cx| update_quiet::set_host_for_test(dyn_host, cx));
+    cx.update(|cx| {
+        update_quiet::set_host_for_test(dyn_host, cx);
+        opt_in(cx);
+    });
     host
 }
 
@@ -819,14 +976,7 @@ fn turning_automatic_updates_on_checks_right_away(cx: &mut TestAppContext) {
 
 /// Waits for the check thread to reach the fake host.
 fn wait_for_check(host: &FakeHost) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while host.checks.lock().is_empty() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "no check was asked for"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_shell("no check was asked for", || !host.checks.lock().is_empty());
 }
 
 /// In Settings the switch does it: pressing "Update automatically" on starts a check.
@@ -841,8 +991,7 @@ fn the_settings_switch_checks_right_away(cx: &mut TestAppContext) {
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
-    expand_card(cx, &t!("update.title"));
+    settings_category(cx, &t!("studio.updates"));
     press_as(cx, "Switch", &t!("update.auto"));
     assert!(cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.update_auto));
     // The fake's check answers at once on its thread, so it may be over already.
@@ -865,7 +1014,6 @@ fn the_card_goes_from_found_to_ready_without_the_available_step(cx: &mut TestApp
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.about"));
-    expand_card(cx, &t!("update.title"));
     let status = |cx: &mut VisualTestContext| {
         screen::connect(cx);
         screen::Screen::read(cx).labels("Status")
@@ -885,9 +1033,9 @@ fn the_card_goes_from_found_to_ready_without_the_available_step(cx: &mut TestApp
 
     check_finds(cx, "99.0.0");
     assert!(status(cx).contains(&found(0)), "{:?}", status(cx));
-    for label in [t!("update.install"), t!("update.notes")] {
-        assert!(!buttons(cx).contains(&label.into_owned()), "no buttons yet");
-    }
+    assert!(buttons(cx).contains(&t!("update.notes").into_owned()));
+    assert!(!buttons(cx).contains(&t!("update.install").into_owned()));
+    assert!(!buttons(cx).contains(&t!("update.restart").into_owned()));
 
     host.report(Report::Progress(43, 100));
     cx.run_until_parked();
@@ -895,7 +1043,11 @@ fn the_card_goes_from_found_to_ready_without_the_available_step(cx: &mut TestApp
 
     host.report(Report::Done(Ok(downloaded("99.0.0"))));
     cx.run_until_parked();
-    let ready = t!("update.ready", version = "99.0.0").into_owned();
+    let ready = format!(
+        "{}\n{}",
+        t!("update.available", version = "99.0.0"),
+        t!("update.ready", version = "99.0.0")
+    );
     assert!(status(cx).contains(&ready), "{:?}", status(cx));
     assert!(buttons(cx).contains(&t!("update.restart").into_owned()));
 }
@@ -914,7 +1066,6 @@ fn with_automatic_updates_off_the_card_offers_the_download(cx: &mut TestAppConte
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     settings_category(cx, &t!("settings.about"));
-    expand_card(cx, &t!("update.title"));
 
     check_finds(cx, "99.0.0");
     assert!(host.asked().is_empty(), "nothing downloads by itself");
@@ -925,4 +1076,131 @@ fn with_automatic_updates_off_the_card_offers_the_download(cx: &mut TestAppConte
     let buttons = screen::Screen::read(cx).labels("Button");
     assert!(buttons.contains(&t!("update.install").into_owned()));
     assert!(buttons.contains(&t!("update.notes").into_owned()));
+}
+
+/// An installer for a folder that can't be written without approval (#2165, a per-user install
+/// under a Program Files folder): the card says Windows will ask, offers "Update" instead of
+/// "Restart now", and explains where the update goes on request. Pressed, the
+/// installer runs as administrator through the host; declined, the card says so and that this
+/// version stays, and offers to try again; done, Arke quits for the new version. Nothing runs it
+/// otherwise, not even quitting.
+#[gpui::test]
+fn an_installer_needing_approval_is_offered_as_administrator(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    let host = fake_host(cx);
+    host.needs_approval.store(true, Ordering::Relaxed);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.about"));
+
+    check_finds(cx, "99.1.0");
+    let setup = PathBuf::from(r"C:\fake\updates\arke-99.1.0-setup.exe");
+    host.report(Report::Done(Ok(setup.clone())));
+    cx.run_until_parked();
+    let shows = |cx: &mut VisualTestContext, title: &str, line: &str| {
+        screen::connect(cx);
+        let status = screen::Screen::read(cx).labels("Status");
+        let expected = format!("{title}\n{line}");
+        assert!(status.contains(&expected), "{expected:?}: {status:?}");
+    };
+    shows(
+        cx,
+        &t!("update.available", version = "99.1.0"),
+        &t!("update.admin_ready"),
+    );
+    assert!(!drawn(cx, "update-admin-reinstall"), "only when asked");
+    press_as(cx, "Link", &t!("update.admin_how"));
+    assert!(drawn(cx, "update-admin-reinstall"));
+    let buttons = screen::Screen::read(cx).labels("Button");
+    assert!(
+        buttons.contains(&t!("update.now").into_owned()),
+        "{buttons:?}"
+    );
+    assert!(
+        !buttons.contains(&t!("update.restart").into_owned()),
+        "{buttons:?}"
+    );
+
+    quit_as(cx, Some(QuitReason::User));
+    assert!(host.applied().is_empty(), "not as Arke quits");
+    assert!(host.as_admin.lock().is_empty(), "not without the button");
+
+    // Declined: nothing changed, and it says so in the same place.
+    host.admin_refused.store(true, Ordering::Relaxed);
+    let bounds = cx.debug_bounds("update-as-admin").expect("the button");
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(*host.as_admin.lock(), std::slice::from_ref(&setup));
+    assert!(host.applied().is_empty(), "never run without approval");
+    assert!(
+        matches!(state(cx), UpdateState::Canceled(ref r, ref f, Stopped::Declined) if r.version == "99.1.0" && *f == setup)
+    );
+    let stays = t!(
+        "update.stays",
+        why = t!("update.declined"),
+        version = crate::build_info::VERSION
+    );
+    shows(cx, &t!("update.canceled", version = "99.1.0"), &stays);
+    assert!(!cx.update(|_, cx| crate::update::admin_setup_running(cx)));
+
+    // Tried again and approved: Arke quits, and the new version starts.
+    host.admin_refused.store(false, Ordering::Relaxed);
+    press_as(cx, "Button", &t!("update.retry"));
+    assert_eq!(*host.as_admin.lock(), [setup.clone(), setup]);
+    assert!(update_quiet::quit_noted());
+    assert!(!cx.update(|_, cx| crate::update::admin_setup_running(cx)));
+}
+
+#[gpui::test]
+fn checks_downloads_and_idle_installation_are_independent(cx: &mut TestAppContext) {
+    let host = fake_host_app(cx);
+    update_quiet::mark_resident(true, false);
+    cx.update(|cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(
+                |s| {
+                    s.update_download = false;
+                    s.update_idle = false;
+                },
+                cx,
+            );
+        });
+    });
+    cx.update(|cx| crate::update::checked(Ok(Some(release("99.0.4"))), cx));
+    cx.run_until_parked();
+    assert!(host.downloads.lock().is_empty());
+    cx.update(|cx| assert!(matches!(UpdateState::get(cx), UpdateState::Available(_))));
+    cx.update(|cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(|s| s.update_download = true, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(host.downloads.lock().len(), 1);
+    host.report(Report::Done(Ok(downloaded("99.0.4"))));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(update_quiet::ready_quietly(cx));
+        assert!(!update_quiet::apply_when_idle(cx));
+    });
+    assert!(host.applied().is_empty());
+}
+
+#[gpui::test]
+fn switching_off_downloads_cancels_the_pending_job_but_keeps_the_offer(cx: &mut TestAppContext) {
+    let host = fake_host_app(cx);
+    cx.update(|cx| crate::update::checked(Ok(Some(release("99.0.5"))), cx));
+    cx.run_until_parked();
+    let stop = Arc::clone(&host.downloads.lock()[0].stop);
+    cx.update(|cx| {
+        SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(|s| s.update_download = false, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert!(stop.load(std::sync::atomic::Ordering::Relaxed));
+    cx.update(|cx| assert!(matches!(UpdateState::get(cx), UpdateState::Available(_))));
+    assert!(host.applied().is_empty());
 }

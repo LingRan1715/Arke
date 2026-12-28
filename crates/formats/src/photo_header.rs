@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A picture's shape and the day it was taken, from its first bytes (#289): what the photo wall
 //! lays its pictures out with before any of them is decoded.
 //!
@@ -111,6 +115,14 @@ pub fn read<R: Read + Seek + ?Sized>(r: &mut R) -> Option<PhotoHeader> {
             PhotoHeader::from_summary(&exif::summary(&head)?)
         }
     }
+}
+
+/// Whether the JPEG XL picture `r` holds has an alpha channel (#3014); `None` for another file or
+/// one that doesn't say so at its start.
+pub fn jxl_has_alpha<R: Read + Seek + ?Sized>(r: &mut R) -> Option<bool> {
+    let len = r.seek(SeekFrom::End(0)).ok()?;
+    let first = read_at(r, 0, 96, len)?;
+    crate::jxl::has_alpha(r, &first, len)
 }
 
 /// Up to `n` bytes at `at` (fewer at the end of the file); `None` when reading fails.

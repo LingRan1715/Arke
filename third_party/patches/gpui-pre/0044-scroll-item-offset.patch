@@ -1,0 +1,42 @@
+Limen: align a scroll item at its signed viewport offset before painting the measured layout.
+
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index f6a517d7f96b77d5fd48fc546f2800e49f1a38f7..1b2122b3a6abbdd3cb9593b993a6d289ee834fda 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -4473,5 +4473,5 @@ struct ScrollActiveItem {
+ enum ScrollStrategy {
+     #[default]
+     FirstVisible,
+-    Top,
++    Top(Pixels),
+ }
+@@ -4564,9 +4564,15 @@ impl ScrollHandle {
+     /// Update [ScrollHandleState]'s active item for scrolling to in prepaint
+     /// This scrolls the minimal amount to ensure that the child is the first visible element
+     pub fn scroll_to_top_of_item(&self, ix: usize) {
++        self.scroll_to_item_at_offset(ix, px(0.));
++    }
++
++    /// Place an item's top at a signed offset from the viewport top, using the
++    /// next layout's bounds. Negative offsets keep at least the last pixel in view.
++    pub fn scroll_to_item_at_offset(&self, ix: usize, offset: Pixels) {
+         let mut state = self.0.borrow_mut();
+         state.active_item = Some(ScrollActiveItem {
+             index: ix,
+-            strategy: ScrollStrategy::Top,
++            strategy: ScrollStrategy::Top(offset),
+         });
+     }
+@@ -4599,7 +4605,9 @@ impl ScrollHandle {
+                             }
+                         }
+                     }
+-                    ScrollStrategy::Top => {
+-                        scroll_offset.y = state.bounds.top() - bounds.top();
++                    ScrollStrategy::Top(offset) => {
++                        let top = state.bounds.top() - bounds.top();
++                        scroll_offset.y =
++                            top + offset.max((px(1.) - bounds.size.height).min(px(0.)));
+                     }
+                 }

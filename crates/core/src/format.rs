@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Display formatting: file sizes, counts, type labels and hex.
 
 use std::collections::{HashMap, HashSet};
@@ -16,11 +20,22 @@ pub fn set_decimal_sizes(decimal: bool) -> bool {
     DECIMAL_SIZES.swap(decimal, std::sync::atomic::Ordering::Relaxed) != decimal
 }
 
+static IEC_LABELS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Explicit KiB/MiB labels are opt-in; decimal labels never use a binary prefix.
+pub fn set_iec_labels(on: bool) -> bool {
+    IEC_LABELS.swap(on, std::sync::atomic::Ordering::Relaxed) != on
+}
+
+fn iec_labels() -> bool {
+    IEC_LABELS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// File size with one decimal below 10. Base follows the setting (default 1024).
 pub fn format_size(bytes: u64) -> String {
-    format_size_base(
+    format_size_with_labels(
         bytes,
         DECIMAL_SIZES.load(std::sync::atomic::Ordering::Relaxed),
+        iec_labels(),
     )
 }
 
@@ -57,27 +72,40 @@ fn format_kb(bytes: u64, step: u64) -> String {
         }
         out.push(ch);
     }
-    out.push_str(" KB");
+    out.push_str(if step == 1024 && iec_labels() {
+        " KiB"
+    } else {
+        " KB"
+    });
     out
 }
 
 /// File size in base 1000 if `decimal`, otherwise 1024.
 pub fn format_size_base(bytes: u64, decimal: bool) -> String {
-    const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
+    format_size_with_labels(bytes, decimal, false)
+}
+
+/// Formats a size independently of the process-wide preference.
+pub fn format_size_with_labels(bytes: u64, decimal: bool, iec: bool) -> String {
+    let units = if !decimal && iec {
+        ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
+    } else {
+        ["B", "KB", "MB", "GB", "TB", "PB"]
+    };
     let step = if decimal { 1000.0 } else { 1024.0 };
     if (bytes as f64) < step {
         return format!("{bytes} B");
     }
     let mut value = bytes as f64;
     let mut unit = 0;
-    while value >= step && unit < UNITS.len() - 1 {
+    while value >= step && unit < units.len() - 1 {
         value /= step;
         unit += 1;
     }
     if value < 10.0 {
-        format!("{value:.1} {}", UNITS[unit])
+        format!("{value:.1} {}", units[unit])
     } else {
-        format!("{value:.0} {}", UNITS[unit])
+        format!("{value:.0} {}", units[unit])
     }
 }
 
@@ -512,6 +540,9 @@ mod tests {
     #[test]
     fn sizes() {
         // Base 1000: the same byte count gives a larger number.
+        assert_eq!(format_size_with_labels(1024 * 1024, false, true), "1.0 MiB");
+        assert_eq!(format_size_with_labels(1024, false, true), "1.0 KiB");
+        assert_eq!(format_size_with_labels(1024, true, true), "1.0 KB");
         assert_eq!(format_size_base(999, true), "999 B");
         assert_eq!(format_size_base(1000, true), "1.0 KB");
         assert_eq!(format_size_base(1536, true), "1.5 KB");

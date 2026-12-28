@@ -1,21 +1,25 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Browsing › View and sort and Details view: the view and sort of folders that don't
 //! remember their own, the folders' own views, and the details columns.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ClickEvent, Context, SharedString, Window, div, prelude::*};
-use rust_i18n::t;
+use arke_core::SortColumn;
+use gpui::{AnyElement, App, Context, SharedString, WeakEntity, Window, div, prelude::*};
 
-use super::rows::{
-    Flag, card, choice, choice_flagged, set, sub_row, switch, text_button, two_controls,
-};
+use super::rows::{Flag, card, choice, choice_flagged, set, sub_row, switch, two_controls};
 use super::{Page, SettingsPanel};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::explorer::{GroupPick, IconSize, SORT_COLUMNS, ViewMode, group_picks};
+use crate::explorer::{GroupPick, IconSize, ViewMode, group_picks};
 use crate::keynav::KeyStop as _;
-use crate::settings::{FolderOrder, Settings, SettingsStore, SortBy};
+use crate::prefs::{Col, SORT_COLUMNS};
+use crate::settings::studio::{Dates, Sizes};
+use crate::settings::{FolderOrder, Settings, SettingsStore};
 use crate::theme;
 
 /// What a folder can open in, as the default view offers it. The size icons and pictures open at
@@ -35,7 +39,11 @@ pub(in crate::workspace) enum DefaultView {
 impl DefaultView {
     /// What `s` holds.
     pub(in crate::workspace) const fn of(s: &Settings) -> Self {
-        match s.default_view {
+        Self::from_mode(s.default_view)
+    }
+
+    pub(super) const fn from_mode(mode: ViewMode) -> Self {
+        match mode {
             ViewMode::Details => Self::Details,
             ViewMode::List => Self::List,
             ViewMode::Icons => Self::Icons,
@@ -46,13 +54,17 @@ impl DefaultView {
 
     /// Stores the pick; the size stays as it was.
     pub(in crate::workspace) const fn store(self, s: &mut Settings) {
-        s.default_view = match self {
+        s.default_view = self.mode();
+    }
+
+    pub(super) const fn mode(self) -> ViewMode {
+        match self {
             Self::Details => ViewMode::Details,
             Self::List => ViewMode::List,
             Self::Icons => ViewMode::Icons,
             Self::Columns => ViewMode::Columns,
             Self::Photos => ViewMode::Photos,
-        };
+        }
     }
 
     /// Whether the default size sizes this view: icons, or the photo wall's pictures.
@@ -174,14 +186,15 @@ fn set_default_size(size: IconSize, cx: &mut App) {
 }
 
 /// The columns a folder can be sorted by.
-pub(super) fn sort_by_options() -> [(SortBy, Cow<'static, str>); 5] {
+pub(super) fn sort_by_options() -> [(SortColumn, Cow<'static, str>); 5] {
     [
-        (SortBy::Name, t!("col.name")),
-        (SortBy::Modified, t!("col.modified")),
-        (SortBy::Type, t!("col.type")),
-        (SortBy::Size, t!("col.size")),
-        (SortBy::Created, t!("col.created")),
+        SortColumn::Name,
+        SortColumn::Modified,
+        SortColumn::Type,
+        SortColumn::Size,
+        SortColumn::Created,
     ]
+    .map(|column| (column, Col::of_sort(column).label()))
 }
 
 /// The sort, with its direction and where folders go on lines under it.
@@ -254,57 +267,23 @@ pub(super) fn folder_order(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
 
 /// "Remember view for each folder": the switch, and next to it a way to forget every folder.
 /// The button only shows while something is remembered, so pressing it visibly does something.
-pub(super) fn folder_views(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    let remembered = crate::folder_views::FolderViewStore::global(cx)
-        .read(cx)
-        .len();
-    let reset = if remembered > 0 {
-        text_button(
-            "reset-folder-views",
-            t!("settings.folder_views_reset"),
-            |_: &ClickEvent, _, cx: &mut App| {
-                let store = crate::folder_views::FolderViewStore::global(cx);
-                store.update(cx, crate::folder_views::FolderViewStore::clear);
-            },
-        )
-    } else {
-        div()
-            .text_size(theme::fs_12())
-            .text_color(theme::text_subtle())
-            .child(t!("settings.folder_views_none").to_string())
-            .into_any_element()
-    };
-    card(
-        Icon::Folder,
-        t!("settings.folder_views"),
-        Some(t!("settings.folder_views_desc")),
-        two_controls(
-            reset,
-            theme::s_12(),
-            switch("folder-views", p.s.remember_folder_views, |st| {
-                st.remember_folder_views = !st.remember_folder_views;
-            }),
-        ),
-    )
-}
-
-pub(super) fn columns(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+pub(super) fn columns(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     div()
         .debug_selector(|| "columns-card".to_owned())
         .child(card(
             Icon::ViewColumns,
             t!("settings.columns"),
             Some(t!("settings.columns_desc")),
-            column_toggles(p.s),
+            column_toggles(p, cx),
         ))
         .into_any_element()
 }
 
-/// Short or full dates, each with the time now written that way.
-pub(super) fn dates_options() -> [(bool, Cow<'static, str>); 2] {
+pub(super) fn dates_options() -> [(Dates, Cow<'static, str>); 3] {
     [
-        (false, crate::prefs::dates_label(false)),
-        (true, crate::prefs::dates_label(true)),
+        (Dates::Short, crate::prefs::dates_label(false)),
+        (Dates::Full, crate::prefs::dates_label(true)),
+        (Dates::Relative, t!("studio.relative")),
     ]
 }
 
@@ -316,18 +295,41 @@ pub(super) fn dates(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement 
         choice(
             "dates",
             &dates_options(),
-            p.s.full_dates,
-            |st, v| st.full_dates = v,
+            p.s.date_notation(),
+            Settings::set_date_notation,
             p.ui,
         ),
     )
 }
 
-/// 1024 or 1000 bytes to a kilobyte.
-pub(super) fn size_units_options() -> [(bool, Cow<'static, str>); 2] {
+pub(super) fn rate_options() -> [(bool, Cow<'static, str>); 2] {
     [
-        (false, t!("settings.size_units_binary")),
-        (true, t!("settings.size_units_decimal")),
+        (false, Cow::Borrowed("MB/s")),
+        (true, Cow::Borrowed("Mbps")),
+    ]
+}
+pub(super) fn rate_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Globe,
+        t!("studio.net_unit"),
+        Some(t!("studio.net_unit_tip")),
+        super::colors::mode_options(
+            p,
+            "rate-units",
+            7,
+            &rate_options(),
+            p.s.studio.components.network_bits,
+            |s, v| s.studio.components.network_bits = v,
+            t!("studio.net_unit"),
+        ),
+    )
+}
+
+pub(super) fn size_units_options() -> [(Sizes, Cow<'static, str>); 3] {
+    [
+        (Sizes::Windows, t!("settings.size_units_binary")),
+        (Sizes::Iec, t!("studio.iec")),
+        (Sizes::Decimal, t!("settings.size_units_decimal")),
     ]
 }
 
@@ -339,8 +341,8 @@ pub(super) fn size_units(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEle
         choice(
             "size-units",
             &size_units_options(),
-            p.s.decimal_sizes,
-            |st, v| st.decimal_sizes = v,
+            p.s.size_notation(),
+            Settings::set_size_notation,
             p.ui,
         ),
     )
@@ -368,8 +370,7 @@ pub(super) fn group_options() -> Vec<(GroupPick, Cow<'static, str>)> {
 /// another. Stored as `group_rows` (on or off, which an older version reads) and `group_by`.
 pub(in crate::workspace) fn group_pick_of(s: &Settings) -> GroupPick {
     if s.group_rows {
-        s.group_by
-            .map_or(GroupPick::BySort, |by| GroupPick::By(by.column()))
+        s.group_by.map_or(GroupPick::BySort, GroupPick::By)
     } else {
         GroupPick::Off
     }
@@ -386,7 +387,7 @@ pub(in crate::workspace) const fn store_group_pick(s: &mut Settings, pick: Group
         }
         GroupPick::By(column) => {
             s.group_rows = true;
-            s.group_by = Some(SortBy::from_column(column));
+            s.group_by = Some(column);
         }
         GroupPick::FoldersOwn => s.group_folders_own = !s.group_folders_own,
     }
@@ -433,56 +434,262 @@ pub(super) fn details_tree(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
     )
 }
 
-/// Visible columns: independently toggled chips (accent colored when on). The header's right-click
-/// menu flips the same settings.
-fn column_toggles(s: &Settings) -> AnyElement {
-    use crate::prefs::Col;
-    let chip = |col: Col| {
+/// The key context of a column's label while it has the keyboard.
+const COLUMN_CONTEXT: &str = "ColumnLabel";
+
+/// A column's label moves with Alt or Shift+Alt and the arrows, Home or End (#2229), as the rows
+/// of Settings › Context menu's order do; the labels sit side by side, so Left and Right move one
+/// too.
+pub(super) fn bind_keys(cx: &mut App) {
+    use crate::key_reorder::Layout;
+    crate::key_reorder::bind_alt_keys(cx, COLUMN_CONTEXT, Layout::Tiles);
+    crate::key_reorder::bind_keys(cx, COLUMN_CONTEXT, Layout::Tiles);
+}
+
+/// The columns' labels while one is moved (#2229): the one dragged, where it would land, and what
+/// screen readers were told of the last move by key.
+#[derive(Default)]
+pub(super) struct ColumnMoves {
+    /// The column whose label is dragged.
+    lifted: Option<Col>,
+    /// The label the pointer is over, and whether on its far half: the dragged one lands after it.
+    target: Option<(Col, bool)>,
+    said: Option<String>,
+    /// Counts the moves, so the same words told twice in a row are read twice.
+    turn: usize,
+}
+
+/// A column's label being dragged.
+#[derive(Clone, Copy)]
+struct DraggedColumn(Col);
+
+/// What follows the pointer: the label, lifted off the card.
+struct LiftedColumn {
+    label: SharedString,
+    on: bool,
+    /// Where in the label it was taken.
+    grabbed: gpui::Point<gpui::Pixels>,
+}
+
+impl Render for LiftedColumn {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let label = column_colors(column_shape(div()), self.on).child(self.label.clone());
+        let lifted = theme::lifted(div()).rounded(theme::R_FULL).child(label);
+        crate::reorder::follow_pointer(self.grabbed, theme::s_24(), lifted)
+    }
+}
+
+/// A column's label: a pill with the column's name.
+fn column_shape<E: Styled>(el: E) -> E {
+    el.h(theme::s_24())
+        .px(theme::s_12())
+        .flex()
+        .items_center()
+        .rounded(theme::R_FULL)
+        .border_1()
+        .text_size(theme::fs_12())
+}
+
+/// Its colors: filled with the accent while the column is shown.
+fn column_colors<E: Styled>(el: E, on: bool) -> E {
+    if on {
+        el.bg(theme::signal_wash())
+            .border_color(theme::signal_line())
+            .text_color(theme::text())
+    } else {
+        el.border_color(theme::line_strong())
+            .text_color(theme::text_subtle())
+    }
+}
+
+/// The details columns in the order the details header has them (one setting, `column_order`,
+/// which a drag of a header writes too), each a label that shows or hides it when clicked. A label
+/// is dragged to another place as the rows of Settings › Context menu's order are (#2229): its
+/// place left empty, a copy under the pointer, the insertion mark where it lands; from the
+/// keyboard, Alt or Shift+Alt with the arrows, Home or End moves it, its new place told. The
+/// header's right-click menu flips the same settings, and the header follows a move at once.
+fn column_toggles(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let s = p.s;
+    let moves = &p.panel.column_moves;
+    let weak = cx.entity().downgrade();
+    let dragging = cx.has_active_drag();
+    let lifted = moves.lifted.filter(|_| dragging);
+    let order = crate::prefs::parse_order(&s.column_order);
+    let count = order.len();
+    // Where the label lands, beside the one under the pointer; not where it would stay.
+    let mark = lifted
+        .zip(moves.target)
+        .filter(|(col, (over, after))| landing(&order, *col, *over, *after).is_some())
+        .map(|(_, target)| target);
+    let labels = order.iter().enumerate().map(|(ix, &col)| {
         let on = col.enabled_in(s);
-        div()
-            .id(("col-chip", col as usize))
-            .a11y_toggle(col.label().into_owned(), on)
-            .key_stop()
-            .h(theme::s_24())
-            .px(theme::s_12())
-            .flex()
-            .items_center()
-            .rounded(theme::R_FULL)
-            .border_1()
-            .cursor_pointer()
-            .text_size(theme::fs_12())
-            .when(on, |d| {
-                d.bg(theme::signal_wash())
-                    .border_color(theme::signal_line())
-                    .text_color(theme::text())
+        let label = SharedString::from(col.label().into_owned());
+        let away = lifted == Some(col);
+        let el = column_shape(
+            div()
+                .id(("col-chip", col as usize))
+                .debug_selector(move || format!("col-chip {}", col.key())),
+        )
+        .a11y_toggle(label.clone(), on)
+        .aria_position_in_set(ix)
+        .key_stop()
+        .key_context(COLUMN_CONTEXT)
+        .relative();
+        // Lifted, its place stays, empty, and still says where the label lands over it.
+        let el = if away {
+            el.border_color(theme::line())
+        } else {
+            column_colors(el, on).when(!on && !dragging, |d| d.hover(|s| s.bg(theme::wash())))
+        };
+        let el = crate::reorder::draggable(el, false)
+            .child(div().when(away, Styled::invisible).child(label.clone()))
+            .when_some(mark.filter(|(over, _)| *over == col), |d, (_, after)| {
+                d.child(crate::reorder::insertion_mark(true, !after))
             })
-            .when(!on, |d| {
-                d.border_color(theme::line_strong())
-                    .text_color(theme::text_subtle())
-                    .hover(|s| s.bg(theme::wash()))
-            })
-            .child(SharedString::from(col.label().into_owned()))
             .on_click(move |_, _, cx| {
                 set(cx, |st| {
                     if let Some(on) = col.setting(st) {
                         *on = !*on;
                     }
                 });
+            });
+        let start = weak.clone();
+        let over = weak.clone();
+        let el = el
+            .on_drag(DraggedColumn(col), move |dragged, grabbed, _, cx| {
+                lift(&start, dragged.0, cx);
+                let label = label.clone();
+                cx.new(|_| LiftedColumn { label, on, grabbed })
             })
-    };
+            .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedColumn>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    let after = e.event.position.x > e.bounds.center().x;
+                    aim(&over, Some((col, after)), cx);
+                }
+            });
+        let by_key = |to: crate::key_reorder::KeyMove| {
+            let weak = weak.clone();
+            move |cx: &mut App| move_by_key(&weak, col, to, cx)
+        };
+        let (earlier, later, first, last) = (
+            by_key(crate::key_reorder::KeyMove::Earlier),
+            by_key(crate::key_reorder::KeyMove::Later),
+            by_key(crate::key_reorder::KeyMove::First),
+            by_key(crate::key_reorder::KeyMove::Last),
+        );
+        el.on_action(move |_: &crate::key_reorder::MoveEarlier, _, cx| earlier(cx))
+            .on_action(move |_: &crate::key_reorder::MoveLater, _, cx| later(cx))
+            .on_action(move |_: &crate::key_reorder::MoveFirst, _, cx| first(cx))
+            .on_action(move |_: &crate::key_reorder::MoveLast, _, cx| last(cx))
+    });
+    let labels: Vec<gpui::Stateful<gpui::Div>> = labels.collect();
+    let said = moves.said.clone();
+    let (left, dropped) = (weak.clone(), weak);
     div()
+        .id("column-chips")
         .debug_selector(|| "column-chips".to_owned())
+        .a11y(gpui::Role::Group, t!("settings.columns"))
+        // Here and not on the labels: Windows is told the number of the list a label is in.
+        .aria_size_of_set(count)
+        .a11y_announce_each(moves.turn, move || said)
         .flex()
         .flex_wrap()
         .justify_end()
         .gap(theme::s_6())
-        .children(
-            Col::ALL
-                .into_iter()
-                .filter(|c| Col::MOVABLE.contains(c))
-                .map(chip),
-        )
+        .children(labels)
+        // Off the labels it lands nowhere; back over one, that says where.
+        .on_drag_move(move |e: &gpui::DragMoveEvent<DraggedColumn>, _, cx| {
+            if !e.bounds.contains(&e.event.position) {
+                aim(&left, None, cx);
+            }
+        })
+        .on_drop(move |dragged: &DraggedColumn, _, cx| let_go(&dropped, dragged.0, cx))
         .into_any_element()
+}
+
+/// The place `col` takes, let go beside the label of `over` (after it, or before it), in `order`;
+/// `None` where it already is.
+fn landing(order: &[Col], col: Col, over: Col, after: bool) -> Option<usize> {
+    let from = order.iter().position(|c| *c == col)?;
+    let gap = order.iter().position(|c| *c == over)? + usize::from(after);
+    let place = if gap > from { gap - 1 } else { gap };
+    (place != from).then_some(place)
+}
+
+/// The order the columns are in now.
+fn column_order(cx: &mut App) -> [Col; Col::MOVABLE.len()] {
+    crate::prefs::parse_order(&SettingsStore::global(cx).read(cx).settings.column_order)
+}
+
+/// Saves `order`, which the details header follows at once.
+fn save_order(order: [Col; Col::MOVABLE.len()], cx: &mut App) {
+    set(cx, move |st| {
+        st.column_order = crate::prefs::order_keys(&order);
+    });
+}
+
+/// A drag of `col`'s label starts: its place is left empty, and it lands nowhere yet.
+fn lift(weak: &WeakEntity<SettingsPanel>, col: Col, cx: &mut App) {
+    let _ = weak.update(cx, |panel, cx| {
+        panel.column_moves.lifted = Some(col);
+        panel.column_moves.target = None;
+        cx.notify();
+    });
+}
+
+/// Notes the label the dragged one would land beside, and draws the mark there; `None` while it
+/// is over none.
+fn aim(weak: &WeakEntity<SettingsPanel>, target: Option<(Col, bool)>, cx: &mut App) {
+    let _ = weak.update(cx, |panel, cx| {
+        if panel.column_moves.target != target {
+            panel.column_moves.target = target;
+            cx.notify();
+        }
+    });
+}
+
+/// `col`'s label was let go over the labels: it goes where the mark was.
+fn let_go(weak: &WeakEntity<SettingsPanel>, col: Col, cx: &mut App) {
+    let target = weak
+        .update(cx, |panel, cx| {
+            panel.column_moves.lifted = None;
+            cx.notify();
+            panel.column_moves.target.take()
+        })
+        .ok()
+        .flatten();
+    let Some((over, after)) = target else {
+        return;
+    };
+    let order = column_order(cx);
+    if let Some(place) = landing(&order, col, over, after) {
+        save_order(crate::prefs::placed(order, col, place), cx);
+    }
+}
+
+/// Alt or Shift+Alt with an arrow, Home or End on `col`'s label: it moves one place (or to an
+/// end), as a drag there does, and keeps the keyboard; screen readers are told its new place.
+fn move_by_key(
+    weak: &WeakEntity<SettingsPanel>,
+    col: Col,
+    to: crate::key_reorder::KeyMove,
+    cx: &mut App,
+) {
+    let order = column_order(cx);
+    let Some(at) = order.iter().position(|c| *c == col) else {
+        return;
+    };
+    let Some(place) = crate::key_reorder::target(at, order.len(), to) else {
+        return;
+    };
+    save_order(crate::prefs::placed(order, col, place), cx);
+    let said = crate::key_reorder::position_text(place, order.len());
+    let _ = weak.update(cx, |panel, cx| {
+        let moves = &mut panel.column_moves;
+        moves.said = Some(said);
+        moves.turn = moves.turn.wrapping_add(1);
+        cx.notify();
+    });
 }
 
 #[cfg(test)]
@@ -606,7 +813,6 @@ mod group_tests {
     use super::super::registry;
     use super::*;
     use crate::explorer::groups::Grouping;
-    use arke_core::SortColumn;
 
     /// #1748, #1749: the default grouping offers what the toolbar's "Group by" does: the same
     /// list, with every column a folder can be sorted by, and folders as a group of their own
@@ -651,7 +857,7 @@ mod group_tests {
         store_group_pick(&mut s, GroupPick::By(SortColumn::Size));
         store_group_pick(&mut s, GroupPick::Off);
         assert_eq!(group_pick_of(&s), GroupPick::Off);
-        assert_eq!(s.group_by, Some(SortBy::Size), "the column is kept");
+        assert_eq!(s.group_by, Some(SortColumn::Size), "the column is kept");
         let off = Grouping {
             on: false,
             by: None,
@@ -698,7 +904,7 @@ mod group_tests {
         }
         store_group_pick(&mut s, GroupPick::BySort);
         assert!(folders_own_counts(&s));
-        s.sort_by = SortBy::Size;
+        s.sort_by = SortColumn::Size;
         assert!(
             folders_own_counts(&s),
             "a folder may be sorted by something else"

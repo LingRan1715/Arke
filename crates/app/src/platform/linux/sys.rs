@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Linux's answers to the system queries (`platform/sys.rs`). Those defined or imported here are
 //! ported; the glob takes `unported/sys.rs`'s stand-ins for the rest, which the names here shadow.
 
@@ -10,6 +14,7 @@ pub(crate) use arke_platform::linux::gvfs_devices::Gvfs as SystemPortable;
 pub(crate) use arke_platform::linux::locale::{system_display_locale, ui_locale, user_locale_name};
 /// Remembered passwords: the desktop's keyring (Secret Service).
 pub(crate) use arke_platform::linux::secrets::SecretService as SystemSecrets;
+pub(crate) use arke_platform::linux::system::locale_encoding as ansi_encoding;
 /// Closes the descriptor of a ring of frames a video host handed over (`video_host.rs`).
 pub(crate) use arke_video::ring::close as close_shared_handle;
 
@@ -302,7 +307,7 @@ pub(crate) fn system_accent() -> Option<u32> {
 pub(crate) use super::instance::{
     Listener, apply_activation_token, ask, listen, quit_resident_of, resident_exists, send, serve,
 };
-pub(crate) use arke_platform::linux::instance::{process_exe, process_running, wait_for_process};
+pub(crate) use arke_platform::linux::instance::{process_exe, wait_for_process};
 
 // What the desktop calls a file type, its icon, and whether a thumbnailer makes its pictures.
 pub(crate) use super::icons::{

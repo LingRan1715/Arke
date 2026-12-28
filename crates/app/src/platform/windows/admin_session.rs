@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Setup directory checks and compatibility for the old, per-account high-privilege logon task.
 //! This module can inspect and retire an exact match. It cannot start or register a task.
 use std::path::{Path, PathBuf};
@@ -23,24 +27,10 @@ const RESTORE: &str = "--restore-user-logon";
 const RESTORE_INDEX: &str = "--restore-index";
 const FOUND: u8 = 10;
 
-fn machine_dir() -> Option<PathBuf> {
-    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-    let read = |value| {
-        super::read_reg_string(
-            HKEY_LOCAL_MACHINE,
-            crate::uninstall::SETUP_UNINSTALL_KEY,
-            value,
-        )
-    };
-    if read("Publisher")? != "LingRan1715" {
-        return None;
-    }
-    let dir = PathBuf::from(read("InstallLocation")?);
-    dir.is_absolute().then_some(dir)
-}
-
 pub(crate) fn machine_install(exe: &Path) -> bool {
-    machine_dir().is_some_and(|dir| same_path(exe, &dir.join("arke.exe")))
+    exe.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("limen.exe"))
+        && exe.parent().is_some_and(install_dir::is_registered)
 }
 
 fn protected_exe() -> Option<PathBuf> {
@@ -224,7 +214,8 @@ fn migrate(action: &str) -> Result<ExitCode> {
             Some(crate::INDEXD_ARG),
         ));
     }
-    let scheduler = Scheduler::connect(exe)?;
+    // The retired elevation task, if present, was registered for the pre-1.2 filename.
+    let scheduler = Scheduler::connect(exe.with_file_name("arke.exe"))?;
     if scheduler.existing()?.is_none() {
         return Ok(ExitCode::SUCCESS);
     }
@@ -256,7 +247,7 @@ pub(crate) fn migration_command(args: &[String]) -> Option<ExitCode> {
         let upgrade = action == "--setup-upgrade-dir";
         let create = action == "--setup-create-dir";
         let allowed = (!create || elevation::is_elevated())
-            && (!upgrade || machine_install(&path.join("arke.exe")))
+            && (!upgrade || machine_install(&path.join("limen.exe")))
             && install_dir::check(path, upgrade, create);
         return Some(if allowed {
             ExitCode::SUCCESS
@@ -344,7 +335,7 @@ mod tests {
     #[test]
     #[ignore = "read-only inspection of an existing administrator task"]
     fn verify_installed_legacy_definition_without_changes() {
-        let exe = machine_dir().unwrap().join("arke.exe");
+        let exe = install_dir::registered().unwrap().join("arke.exe");
         let mut scheduler = Scheduler::connect(exe).unwrap();
         let task = scheduler
             .existing()

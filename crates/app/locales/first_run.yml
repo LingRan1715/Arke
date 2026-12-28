@@ -5,6 +5,25 @@ _version: 2
 # crates/lang and writes the texts to translate.
 # %{name} is substituted; %USERPROFILE% (no braces) is left as is.
 
+start.too_old:
+  en: "This version of Windows is too old for Limen. It needs Windows 10 version 1809, Windows Server 2019 or later."
+  zh-TW: "這個 Windows 版本太舊，無法執行 Limen。需要 Windows 10 1809、Windows Server 2019 或更新的版本。"
+  zh-CN: "此 Windows 版本太旧，无法运行 Limen。需要 Windows 10 1809、Windows Server 2019 或更新的版本。"
+  de: "Diese Windows-Version ist zu alt für Limen. Erforderlich ist Windows 10 Version 1809, Windows Server 2019 oder neuer."
+  es: "Esta versión de Windows es demasiado antigua para Limen. Se necesita Windows 10 versión 1809, Windows Server 2019 o posterior."
+  pt-BR: "Esta versão do Windows é antiga demais para o Limen. É necessário o Windows 10 versão 1809, o Windows Server 2019 ou mais recente."
+  ja: "この Windows は古いため、Limen を実行できません。Windows 10 バージョン 1809、Windows Server 2019 以降が必要です。"
+  ru: "Эта версия Windows слишком старая для Limen. Требуется Windows 10 версии 1809, Windows Server 2019 или новее."
+  fr: "Cette version de Windows est trop ancienne pour Limen. Il faut Windows 10 version 1809, Windows Server 2019 ou une version ultérieure."
+  ko: "이 Windows 버전은 너무 오래되어 Limen를 실행할 수 없습니다. Windows 10 버전 1809, Windows Server 2019 이상이 필요합니다."
+  th: "Windows รุ่นนี้เก่าเกินไปสำหรับ Limen ต้องใช้ Windows 10 เวอร์ชัน 1809, Windows Server 2019 หรือใหม่กว่า"
+  vi: "Phiên bản Windows này quá cũ để chạy Limen. Cần Windows 10 phiên bản 1809, Windows Server 2019 trở lên."
+  it: "Questa versione di Windows è troppo vecchia per Limen. Serve Windows 10 versione 1809, Windows Server 2019 o successiva."
+  pl: "Ta wersja systemu Windows jest za stara dla Limen. Wymagany jest Windows 10 w wersji 1809, Windows Server 2019 lub nowszy."
+  uk: "Ця версія Windows застаріла для Limen. Потрібна Windows 10 версії 1809, Windows Server 2019 або новіша."
+  sk: Táto verzia systému Windows je pre Limen príliš stará. Vyžaduje Windows 10 verzie 1809, Windows Server 2019 alebo novší.
+  cs: Tato verze systému Windows je pro Limen příliš stará. Vyžaduje Windows 10 verze 1809, Windows Server 2019 nebo novější.
+
 update.title:
   en: Updates
   zh-TW: 更新
@@ -21,70 +40,123 @@ update.title:
   it: Aggiornamenti
   pl: Aktualizacje
   uk: Оновлення
+  sk: Aktualizácie
+  cs: Aktualizace
+
 update.desc_short:
-  en: "Stable updates only"
-  zh-TW: "只接收正式版更新"
-  zh-CN: "只接收正式版更新"
-  de: "Nur stabile Versionen"
-  es: "Solo actualizaciones estables"
-  pt-BR: "Somente atualizações estáveis"
-  ja: "安定版の更新のみ受け取ります"
-  ru: "Только стабильные обновления"
-  fr: "Mises à jour stables uniquement"
-  ko: "안정 버전 업데이트만 받기"
-  th: "รับเฉพาะการอัปเดตรุ่นเสถียร"
-  vi: "Chỉ bản ổn định"
-  it: "Solo aggiornamenti stabili"
-  pl: "Tylko stabilne aktualizacje"
-  uk: "Лише стабільні оновлення"
+  en: "Update channel"
+  zh-TW: "更新通道"
+  zh-CN: "更新通道"
+  de: "Updatekanal"
+  es: "Canal de actualización"
+  pt-BR: "Canal de atualização"
+  ja: "更新チャネル"
+  ru: "Канал обновлений"
+  fr: "Canal de mise à jour"
+  ko: "업데이트 채널"
+  th: "ช่องทางอัปเดต"
+  vi: "Kênh cập nhật"
+  it: "Canale di aggiornamento"
+  pl: "Kanał aktualizacji"
+  uk: "Канал оновлень"
+  sk: "Kanál aktualizácií"
+  cs: "Kanál aktualizací"
+
+channel.beta:
+  en: "Beta"
+  zh-TW: "Beta 版"
+  zh-CN: "Beta 版"
+  de: "Beta"
+  es: "Beta"
+  pt-BR: "Beta"
+  ja: "ベータ版"
+  ru: "Бета-версия"
+  fr: "Bêta"
+  ko: "베타"
+  th: "เบต้า"
+  vi: "Beta"
+  it: "Beta"
+  pl: "Beta"
+  uk: "Бета-версія"
+  sk: "Beta"
+  cs: "Beta"
+
+channel.help:
+  en: "Beta includes stable releases and early features that may be less reliable. Switching to Stable waits for a newer stable release."
+  zh-TW: "Beta 版包含正式版更新，可提早試用新功能，但可能較不穩定。切回穩定版後會等待更新的正式版，不會降級。"
+  zh-CN: "Beta 版也接收正式版更新，可提前体验新功能，但可能不够稳定。切回稳定版后会等待更新的正式版，不会降级。"
+  de: "Beta umfasst stabile und frühe, eventuell weniger zuverlässige Versionen. Nach dem Wechsel zu Stabil wird auf eine neuere stabile Version gewartet."
+  es: "Beta incluye versiones estables y anticipadas que pueden ser menos fiables. Al volver a Estable se espera una versión estable más reciente."
+  pt-BR: "Beta inclui versões estáveis e prévias que podem ser menos confiáveis. Ao voltar para Estável, aguarda-se uma versão estável mais recente."
+  ja: "ベータ版では安定版と開発中の機能の両方を受け取ります。動作が不安定な場合があります。安定版に戻すと、より新しい安定版が出るまで待ちます。"
+  ru: "Бета-канал включает стабильные и ранние, менее надёжные версии. При возврате на стабильный канал программа дождётся более новой стабильной версии."
+  fr: "Le canal Bêta inclut les versions stables et les nouveautés parfois moins fiables. Repasser au canal Stable attend une version stable plus récente."
+  ko: "베타는 안정 버전과 불안정할 수 있는 새 기능을 모두 제공합니다. 안정 채널로 돌아가면 더 높은 안정 버전이 나올 때까지 기다립니다."
+  th: "เบต้ารวมรุ่นเสถียรและฟีเจอร์ใหม่ที่อาจไม่เสถียร เมื่อสลับกลับจะรอรุ่นเสถียรที่ใหม่กว่า"
+  vi: "Beta gồm các bản ổn định và các tính năng thử nghiệm có thể kém ổn định. Khi chuyển lại, ứng dụng sẽ chờ bản ổn định mới hơn."
+  it: "Beta include le versioni stabili e le anteprime, potenzialmente meno affidabili. Tornando a Stabile si attende una versione stabile più recente."
+  pl: "Beta obejmuje wersje stabilne oraz wczesne, potencjalnie mniej niezawodne. Po powrocie do kanału stabilnego aplikacja poczeka na nowszą stabilną wersję."
+  uk: "Бета-канал включає стабільні та ранні, менш надійні версії. Після повернення на стабільний канал програма чекатиме новішої стабільної версії."
+  sk: "Kanál Beta zahŕňa stabilné aj skoršie, potenciálne menej spoľahlivé verzie. Po prepnutí späť sa počká na novšiu stabilnú verziu."
+  cs: "Kanál Beta zahrnuje stabilní i předběžné, méně spolehlivé verze. Po přepnutí zpět se počká na novější stabilní verzi."
+
 update.desc:
-  en: "Current version: Arke %{version}"
-  zh-TW: "目前版本：Arke %{version}"
-  zh-CN: "当前版本：Arke %{version}"
-  de: "Aktuelle Version: Arke %{version}"
-  es: "Versión actual: Arke %{version}"
-  pt-BR: "Versão atual: Arke %{version}"
-  ja: "現在のバージョン: Arke %{version}"
-  ru: "Текущая версия: Arke %{version}"
-  fr: "Version actuelle : Arke %{version}"
-  ko: "현재 버전: Arke %{version}"
-  th: "เวอร์ชันปัจจุบัน: Arke %{version}"
-  vi: "Phiên bản hiện tại: Arke %{version}"
-  it: "Versione corrente: Arke %{version}"
-  pl: "Bieżąca wersja: Arke %{version}"
-  uk: "Поточна версія: Arke %{version}"
+  en: "Current version: Limen %{version}"
+  zh-TW: "目前版本：Limen %{version}"
+  zh-CN: "当前版本：Limen %{version}"
+  de: "Aktuelle Version: Limen %{version}"
+  es: "Versión actual: Limen %{version}"
+  pt-BR: "Versão atual: Limen %{version}"
+  ja: "現在のバージョン: Limen %{version}"
+  ru: "Текущая версия: Limen %{version}"
+  fr: "Version actuelle : Limen %{version}"
+  ko: "현재 버전: Limen %{version}"
+  th: "เวอร์ชันปัจจุบัน: Limen %{version}"
+  vi: "Phiên bản hiện tại: Limen %{version}"
+  it: "Versione corrente: Limen %{version}"
+  pl: "Bieżąca wersja: Limen %{version}"
+  uk: "Поточна версія: Limen %{version}"
+  sk: "Aktuálna verzia: Limen %{version}"
+  cs: "Aktuální verze: Limen %{version}"
+
 update.auto:
-  en: Update automatically
-  zh-TW: 自動更新
-  zh-CN: 自动更新
-  de: Automatisch aktualisieren
-  es: Actualizar automáticamente
-  pt-BR: Atualizar automaticamente
-  ja: 自動的に更新
-  ru: "Обновлять автоматически"
-  fr: "Mettre à jour automatiquement"
-  ko: "자동으로 업데이트"
-  th: "อัปเดตอัตโนมัติ"
-  vi: Tự động cập nhật
-  it: Aggiorna automaticamente
-  pl: Aktualizuj automatycznie
-  uk: Оновлювати автоматично
+  en: "Check for updates automatically"
+  zh-TW: "自動檢查更新"
+  zh-CN: "自动检查更新"
+  de: "Automatisch nach Updates suchen"
+  es: "Buscar actualizaciones automáticamente"
+  pt-BR: "Verificar atualizações automaticamente"
+  ja: "更新を自動で確認"
+  ru: "Автоматически проверять обновления"
+  fr: "Vérifier automatiquement les mises à jour"
+  ko: "자동으로 업데이트 확인"
+  th: "ตรวจสอบการอัปเดตอัตโนมัติ"
+  vi: "Tự động kiểm tra cập nhật"
+  it: "Controlla aggiornamenti automaticamente"
+  pl: "Automatycznie sprawdzaj aktualizacje"
+  uk: "Автоматично перевіряти оновлення"
+  sk: "Automaticky kontrolovať aktualizácie"
+  cs: "Automaticky kontrolovat aktualizace"
+
 update.auto_desc:
-  en: "Checks about once an hour and downloads in the background; installs the next time Arke restarts"
-  zh-TW: "大約每小時檢查一次並在背景下載，下次 Arke 重新啟動時安裝"
-  zh-CN: "大约每小时检查一次并在后台下载，下次 Arke 重启时安装"
-  de: Sucht etwa einmal pro Stunde und lädt im Hintergrund herunter; installiert beim nächsten Neustart von Arke
-  es: Comprueba aproximadamente una vez por hora y descarga en segundo plano; se instala al reiniciar Arke
-  pt-BR: Verifica cerca de uma vez por hora e baixa em segundo plano; instala na próxima vez que o Arke reiniciar
-  ja: 約 1 時間ごとに確認してバックグラウンドでダウンロードし、次回 Arke の再起動時にインストールします
-  ru: "Проверяет примерно раз в час и скачивает в фоне; устанавливает при следующем перезапуске Arke"
-  fr: "Vérifie environ une fois par heure et télécharge en arrière-plan ; installe au prochain redémarrage d'Arke"
-  ko: "약 1시간마다 확인하고 백그라운드에서 다운로드하며, 다음에 Arke를 다시 시작할 때 설치합니다"
-  th: "ตรวจสอบประมาณชั่วโมงละครั้งและดาวน์โหลดในพื้นหลัง แล้วติดตั้งเมื่อเริ่ม Arke ใหม่ครั้งถัดไป"
-  vi: Kiểm tra khoảng mỗi giờ một lần và tải xuống trong nền; cài đặt vào lần khởi động lại Arke tiếp theo
-  it: Controlla circa una volta all’ora e scarica in background; installa al prossimo riavvio di Arke
-  pl: Sprawdza mniej więcej co godzinę i pobiera w tle; instaluje przy następnym uruchomieniu Arke
-  uk: Перевіряє приблизно щогодини й завантажує у фоновому режимі; установлює під час наступного перезапуску Arke
+  en: "Check for signed releases about once an hour. Choose when to download and install below."
+  zh-TW: "約每小時檢查一次已簽署的更新。下載和安裝方式可分別設定。"
+  zh-CN: "大约每小时检查一次已签名的更新。下载和安装方式可以分别设置。"
+  de: "Etwa stündlich nach signierten Versionen suchen. Download und Installation sind getrennt einstellbar."
+  es: "Busca versiones firmadas cada hora. Elige cuándo descargar e instalar."
+  pt-BR: "Busca versões assinadas a cada hora. Escolha quando baixar e instalar."
+  ja: "約 1 時間ごとに署名付き更新を確認します。ダウンロードとインストールは個別に設定できます。"
+  ru: "Проверять подписанные версии примерно каждый час. Загрузка и установка настраиваются отдельно."
+  fr: "Rechercher les versions signées environ une fois par heure. Configurez séparément le téléchargement et l’installation."
+  ko: "매시간 서명된 버전을 확인합니다. 다운로드와 설치를 따로 설정하세요."
+  th: "ตรวจสอบรุ่นที่ลงนามประมาณทุกชั่วโมง เลือกเวลาที่จะดาวน์โหลดและติดตั้งด้านล่าง"
+  vi: "Kiểm tra bản đã ký mỗi giờ. Chọn thời điểm tải xuống và cài đặt bên dưới."
+  it: "Controlla le versioni firmate ogni ora circa. Imposta download e installazione separatamente."
+  pl: "Sprawdzaj podpisane wydania co godzinę. Osobno ustaw pobieranie i instalację."
+  uk: "Перевіряти підписані випуски приблизно щогодини. Завантаження та встановлення налаштовуються окремо."
+  sk: "Kontrolovať podpísané verzie približne každú hodinu. Sťahovanie a inštalácia sa nastavujú samostatne."
+  cs: "Přibližně každou hodinu hledat podepsaná vydání. Stahování a instalace se nastavují zvlášť."
+
 update.check:
   en: Check now
   zh-TW: "立即檢查"
@@ -101,6 +173,9 @@ update.check:
   it: Controlla ora
   pl: Sprawdź teraz
   uk: Перевірити зараз
+  sk: Skontrolovať teraz
+  cs: Zkontrolovat nyní
+
 update.checking:
   en: Checking…
   zh-TW: 檢查中…
@@ -117,6 +192,9 @@ update.checking:
   it: Controllo in corso…
   pl: Sprawdzanie…
   uk: Перевірка…
+  sk: Kontrola…
+  cs: Kontrola…
+
 update.never_checked:
   en: Not checked yet
   zh-TW: 還沒檢查過
@@ -133,6 +211,9 @@ update.never_checked:
   it: Non ancora controllato
   pl: Jeszcze nie sprawdzano
   uk: Ще не перевірялося
+  sk: Zatiaľ nekontrolované
+  cs: Zatím nezkontrolováno
+
 update.up_to_date:
   en: "You're up to date"
   zh-TW: 已經是最新版
@@ -149,26 +230,32 @@ update.up_to_date:
   it: Hai la versione più recente
   pl: Masz najnowszą wersję
   uk: У вас найновіша версія
+  sk: Máte najnovšiu verziu
+  cs: Máte nejnovější verzi
+
 update.available:
-  en: "Arke %{version} is available"
-  zh-TW: 有新版：Arke %{version}
-  zh-CN: 有新版本：Arke %{version}
-  de: Arke %{version} ist verfügbar
-  es: Arke %{version} está disponible
-  pt-BR: O Arke %{version} está disponível
-  ja: Arke %{version} が利用できます
-  ru: "Доступна версия Arke %{version}"
-  fr: "Arke %{version} est disponible"
-  ko: "Arke %{version}을(를) 사용할 수 있습니다"
-  th: "มี Arke %{version} พร้อมให้อัปเดต"
-  vi: Đã có Arke %{version}
-  it: Arke %{version} è disponibile
-  pl: Dostępna jest wersja Arke %{version}
-  uk: "Доступна нова версія: Arke %{version}"
+  en: "Limen %{version} is available"
+  zh-TW: 有新版 %{version}
+  zh-CN: 有新版本 %{version}
+  de: Limen %{version} ist verfügbar
+  es: Limen %{version} está disponible
+  pt-BR: O Limen %{version} está disponível
+  ja: Limen %{version} が利用できます
+  ru: "Доступна версия Limen %{version}"
+  fr: "Limen %{version} est disponible"
+  ko: "Limen %{version}을(를) 사용할 수 있습니다"
+  th: "มี Limen %{version} พร้อมให้อัปเดต"
+  vi: Đã có Limen %{version}
+  it: Limen %{version} è disponibile
+  pl: Dostępna jest wersja Limen %{version}
+  uk: "Доступна нова версія: Limen %{version}"
+  sk: Je dostupná verzia Limen %{version}
+  cs: Je dostupná verze Limen %{version}
+
 update.notes:
   en: What's new
-  zh-TW: "查看更新內容"
-  zh-CN: 查看更新内容
+  zh-TW: "檢視更新內容"
+  zh-CN: "查看更新内容"
   de: Neuigkeiten
   es: Novedades
   pt-BR: Novidades
@@ -181,6 +268,9 @@ update.notes:
   it: Novità
   pl: Co nowego
   uk: Що нового
+  sk: Čo je nové
+  cs: Co je nového
+
 update.install:
   en: Download and update
   zh-TW: 下載並更新
@@ -197,6 +287,9 @@ update.install:
   it: Scarica e aggiorna
   pl: Pobierz i zaktualizuj
   uk: Завантажити й оновити
+  sk: Stiahnuť a aktualizovať
+  cs: Stáhnout a aktualizovat
+
 update.downloading:
   en: "Downloading %{version}: %{got} / %{total} MB"
   zh-TW: 下載 %{version} 中：%{got} / %{total} MB
@@ -213,38 +306,28 @@ update.downloading:
   it: "Download di %{version}: %{got} / %{total} MB"
   pl: "Pobieranie %{version}: %{got} / %{total} MB"
   uk: "Завантаження %{version}: %{got} / %{total} МБ"
-update.downloading_short:
-  en: Downloading…
-  zh-TW: 下載中…
-  zh-CN: 正在下载…
-  de: Wird heruntergeladen…
-  es: Descargando…
-  pt-BR: Baixando…
-  ja: ダウンロード中…
-  ru: "Скачивание…"
-  fr: "Téléchargement…"
-  ko: "다운로드 중…"
-  th: "กำลังดาวน์โหลด…"
-  vi: Đang tải xuống…
-  it: Download in corso…
-  pl: Pobieranie…
-  uk: Завантаження…
+  sk: "Sťahuje sa %{version}: %{got} / %{total} MB"
+  cs: "Stahování %{version}: %{got} / %{total} MB"
+
 update.ready:
-  en: "%{version} downloaded; restart Arke to update"
-  zh-TW: "%{version} 已下載，重新啟動 Arke 後套用"
-  zh-CN: "%{version} 已下载，重启 Arke 后生效"
-  de: "%{version} heruntergeladen; Arke neu starten, um zu aktualisieren"
-  es: "%{version} descargada; reinicie Arke para actualizar"
-  pt-BR: "%{version} baixada; reinicie o Arke para atualizar"
-  ja: "%{version} をダウンロードしました。更新するには Arke を再起動してください"
-  ru: "Версия %{version} скачана; перезапустите Arke, чтобы обновить"
-  fr: "%{version} téléchargée ; redémarrez Arke pour mettre à jour"
-  ko: "%{version}을(를) 다운로드했습니다. 업데이트하려면 Arke를 다시 시작하세요"
-  th: "ดาวน์โหลด %{version} แล้ว เริ่ม Arke ใหม่เพื่ออัปเดต"
-  vi: Đã tải xuống %{version}; hãy khởi động lại Arke để cập nhật
-  it: "%{version} scaricata: riavvia Arke per aggiornare"
-  pl: Pobrano %{version}; uruchom ponownie Arke, aby zaktualizować
-  uk: "%{version} завантажено; перезапустіть Arke, щоб оновити"
+  en: "%{version} downloaded; restart Limen to update"
+  zh-TW: "%{version} 已下載，重新啟動 Limen 後套用"
+  zh-CN: "%{version} 已下载，重启 Limen 后生效"
+  de: "%{version} heruntergeladen; Limen neu starten, um zu aktualisieren"
+  es: "%{version} descargada; reinicie Limen para actualizar"
+  pt-BR: "%{version} baixada; reinicie o Limen para atualizar"
+  ja: "%{version} をダウンロードしました。更新するには Limen を再起動してください"
+  ru: "Версия %{version} скачана; перезапустите Limen, чтобы обновить"
+  fr: "%{version} téléchargée ; redémarrez Limen pour mettre à jour"
+  ko: "%{version}을(를) 다운로드했습니다. 업데이트하려면 Limen를 다시 시작하세요"
+  th: "ดาวน์โหลด %{version} แล้ว เริ่ม Limen ใหม่เพื่ออัปเดต"
+  vi: Đã tải xuống %{version}; hãy khởi động lại Limen để cập nhật
+  it: "%{version} scaricata: riavvia Limen per aggiornare"
+  pl: Pobrano %{version}; uruchom ponownie Limen, aby zaktualizować
+  uk: "%{version} завантажено; перезапустіть Limen, щоб оновити"
+  sk: Verzia %{version} je stiahnutá; aktualizujte reštartovaním Limen
+  cs: Verze %{version} je stažena; aktualizujte restartováním Limen
+
 update.ready_short:
   en: Restart to update
   zh-TW: "重新啟動以更新"
@@ -261,10 +344,13 @@ update.ready_short:
   it: Riavvia per aggiornare
   pl: Uruchom ponownie, aby zaktualizować
   uk: Перезапустіть, щоб оновити
+  sk: Reštartovať a aktualizovať
+  cs: Restartovat a aktualizovat
+
 update.restart:
   en: Restart now
-  zh-TW: "立即重新啟動"
-  zh-CN: 立即重启
+  zh-TW: "重新啟動並更新"
+  zh-CN: "重启并更新"
   de: Jetzt neu starten
   es: Reiniciar ahora
   pt-BR: Reiniciar agora
@@ -277,6 +363,9 @@ update.restart:
   it: Riavvia ora
   pl: Uruchom ponownie teraz
   uk: Перезапустити зараз
+  sk: Reštartovať teraz
+  cs: Restartovat nyní
+
 update.restart_after_ops:
   en: Restarts when file tasks finish
   zh-TW: 檔案作業完成後重新啟動
@@ -293,6 +382,66 @@ update.restart_after_ops:
   it: Riavvio al termine delle operazioni sui file
   pl: Uruchomi się ponownie po zakończeniu operacji na plikach
   uk: Перезапуститься після завершення файлових операцій
+  sk: Reštartuje sa po dokončení operácií so súbormi
+  cs: Restartuje se po dokončení operací se soubory
+
+update.as_admin:
+  en: Update as administrator
+  zh-TW: 以系統管理員身分更新
+  zh-CN: 以管理员身份更新
+  de: Als Administrator aktualisieren
+  es: Actualizar como administrador
+  pt-BR: Atualizar como administrador
+  ja: 管理者として更新
+  ru: Обновить от имени администратора
+  fr: "Mettre à jour en tant qu'administrateur"
+  ko: 관리자 권한으로 업데이트
+  th: อัปเดตในฐานะผู้ดูแลระบบ
+  vi: Cập nhật với quyền quản trị viên
+  it: Aggiorna come amministratore
+  pl: Zaktualizuj jako administrator
+  uk: Оновити від імені адміністратора
+  sk: Aktualizovať ako správca
+  cs: Aktualizovat jako správce
+
+update.admin_needed:
+  en: "Limen's folder can only be changed with administrator approval, so this update doesn't go in by itself."
+  zh-TW: Limen 所在的資料夾需要系統管理員權限才能變更，所以這個更新無法自動套用。
+  zh-CN: Limen 所在的文件夹需要管理员权限才能更改，所以这个更新无法自动安装。
+  de: Limens Ordner lässt sich nur mit Administratorrechten ändern, daher wird dieses Update nicht von selbst installiert.
+  es: La carpeta de Limen solo se puede modificar con aprobación de administrador, así que esta actualización no se instala sola.
+  pt-BR: A pasta do Limen só pode ser alterada com aprovação de administrador, então esta atualização não é instalada sozinha.
+  ja: Limen のフォルダーは管理者の承認がないと変更できないため、この更新は自動では適用されません。
+  ru: "Папку Limen можно изменить только с разрешения администратора, поэтому это обновление не установится само."
+  fr: "Le dossier d'Limen ne peut être modifié qu'avec l'autorisation d'un administrateur : cette mise à jour ne s'installe donc pas d'elle-même."
+  ko: "Limen 폴더는 관리자 승인이 있어야 변경할 수 있어 이 업데이트는 자동으로 설치되지 않습니다."
+  th: "โฟลเดอร์ของ Limen เปลี่ยนแปลงได้เมื่อผู้ดูแลระบบอนุมัติเท่านั้น การอัปเดตนี้จึงไม่ติดตั้งเอง"
+  vi: Thư mục của Limen chỉ thay đổi được khi có phê duyệt của quản trị viên, nên bản cập nhật này không tự cài đặt.
+  it: "La cartella di Limen si può modificare solo con l'approvazione di un amministratore, quindi questo aggiornamento non si installa da solo."
+  pl: Folder Limen można zmienić tylko za zgodą administratora, więc ta aktualizacja nie zainstaluje się sama.
+  uk: Папку Limen можна змінити лише з дозволу адміністратора, тому це оновлення не встановиться саме.
+  sk: Priečinok Limen je možné zmeniť iba so schválením správcom, preto sa táto aktualizácia nenainštaluje sama.
+  cs: Složku Limen lze změnit pouze se schválením správce, proto se tato aktualizace nenainstaluje sama.
+
+update.admin_reinstall:
+  en: "Updates keep the original installation folder. You can cancel and try again later."
+  zh-TW: "更新沿用原安裝位置。可取消，稍後重試。"
+  zh-CN: "更新会沿用原安装位置。可以取消，稍后重试。"
+  de: "Updates behalten den Installationsordner. Sie können abbrechen und es später erneut versuchen."
+  es: "Se conservará la carpeta de instalación. Puedes cancelar e intentarlo más tarde."
+  pt-BR: "A pasta da instalação será mantida. Você pode cancelar e tentar de novo mais tarde."
+  ja: "更新後もインストール先は変わりません。キャンセルして後で再試行できます。"
+  ru: "Папка установки останется прежней. Можно отменить и повторить позже."
+  fr: "Le dossier d’installation est conservé. Vous pouvez annuler et réessayer plus tard."
+  ko: "설치 폴더가 유지됩니다. 취소하고 나중에 다시 시도해도 됩니다."
+  th: "คงโฟลเดอร์ติดตั้งเดิมไว้ ยกเลิกแล้วลองใหม่ภายหลังได้"
+  vi: "Giữ nguyên thư mục cài đặt. Bạn có thể hủy và thử lại sau."
+  it: "La cartella di installazione non cambia. Puoi annullare e riprovare in seguito."
+  pl: "Folder instalacji pozostanie ten sam. Możesz anulować i spróbować później."
+  uk: "Папка встановлення залишиться без змін. Можна скасувати й повторити пізніше."
+  sk: "Priečinok inštalácie sa nezmení. Môžete zrušiť a skúsiť neskôr."
+  cs: "Instalační složka se nezmění. Můžete zrušit a zkusit později."
+
 update.found_downloading:
   en: "Found %{version}, downloading in the background %{percent}%"
   zh-TW: 找到 %{version}，背景下載中 %{percent}%
@@ -309,6 +458,9 @@ update.found_downloading:
   it: Trovata %{version}, download in background %{percent}%
   pl: Znaleziono %{version}, pobieranie w tle %{percent}%
   uk: "Знайдено %{version}, фонове завантаження: %{percent}%"
+  sk: Nájdená verzia %{version}, sťahuje sa na pozadí %{percent}%
+  cs: Nalezena verze %{version}, stahování na pozadí %{percent} %
+
 update.found_downloading_start:
   en: "Found %{version}, downloading in the background"
   zh-TW: 找到 %{version}，背景下載中
@@ -325,6 +477,9 @@ update.found_downloading_start:
   it: Trovata %{version}, download in background
   pl: Znaleziono %{version}, pobieranie w tle
   uk: Знайдено %{version}, фонове завантаження
+  sk: Nájdená verzia %{version}, sťahuje sa na pozadí
+  cs: Nalezena verze %{version}, stahování na pozadí
+
 update.last_checked:
   en: "Last checked: %{when}"
   zh-TW: 上次檢查：%{when}
@@ -341,6 +496,9 @@ update.last_checked:
   it: "Ultimo controllo: %{when}"
   pl: "Ostatnie sprawdzenie: %{when}"
   uk: "Остання перевірка: %{when}"
+  sk: "Naposledy skontrolované: %{when}"
+  cs: "Naposledy zkontrolováno: %{when}"
+
 update.ahead_of_stable:
   en: "This test build is newer than the latest stable release. You can update when %{version} is released."
   zh-TW: "目前的測試版比最新正式版新，等 %{version} 正式版推出後即可更新。"
@@ -357,86 +515,85 @@ update.ahead_of_stable:
   it: "Questa versione di prova è più recente della versione stabile. Potrai aggiornare quando uscirà la versione %{version}."
   pl: "Ta wersja testowa jest nowsza od stabilnej. Aktualizacja będzie dostępna po wydaniu wersji %{version}."
   uk: "Ця тестова версія новіша за стабільну. Оновлення буде доступне після виходу версії %{version}."
+  sk: "Táto testovacia verzia je novšia. Aktualizovať môžete po vydaní stabilnej verzie %{version}."
+  cs: "Tato testovací verze je novější. Aktualizovat můžete po vydání stabilní verze %{version}."
+
 update.failed:
-  en: "Couldn't update: %{error}"
-  zh-TW: 無法更新：%{error}
-  zh-CN: 无法更新：%{error}
-  de: "Update fehlgeschlagen: %{error}"
-  es: "No se pudo actualizar: %{error}"
-  pt-BR: "Não foi possível atualizar: %{error}"
-  ja: "更新できませんでした: %{error}"
-  ru: "Не удалось обновить: %{error}"
-  fr: "Échec de la mise à jour : %{error}"
-  ko: "업데이트할 수 없습니다: %{error}"
-  th: "อัปเดตไม่สำเร็จ: %{error}"
-  vi: "Không thể cập nhật: %{error}"
-  it: "Impossibile aggiornare: %{error}"
-  pl: "Nie można zaktualizować: %{error}"
-  uk: "Не вдалося оновити: %{error}"
+  en: "Couldn't update"
+  zh-TW: 無法更新
+  zh-CN: 无法更新
+  de: Update fehlgeschlagen
+  es: No se pudo actualizar
+  pt-BR: Não foi possível atualizar
+  ja: 更新できませんでした
+  ru: "Не удалось обновить"
+  fr: Échec de la mise à jour
+  ko: "업데이트할 수 없습니다"
+  th: "อัปเดตไม่สำเร็จ"
+  vi: Không thể cập nhật
+  it: Impossibile aggiornare
+  pl: Nie można zaktualizować
+  uk: Не вдалося оновити
+  sk: Aktualizácia sa nepodarila
+  cs: Aktualizace se nezdařila
+
 update.rolled_back:
-  en: "the new version couldn't start (antivirus software may have blocked it), so Arke stays on this version. Allow arke.exe in your antivirus and update again. (%{error})"
-  zh-TW: 新版本無法啟動（可能被防毒軟體擋下），Arke 維持在目前版本。請在防毒軟體中允許 arke.exe 後再更新一次。（%{error}）
-  zh-CN: 新版本无法启动（可能被杀毒软件拦截），Arke 保持在当前版本。请在杀毒软件中允许 arke.exe 后再更新一次。（%{error}）
-  de: Die neue Version konnte nicht gestartet werden (möglicherweise von Antivirensoftware blockiert); Arke bleibt auf dieser Version. Erlauben Sie arke.exe in Ihrer Antivirensoftware und aktualisieren Sie erneut. (%{error})
-  es: la nueva versión no pudo iniciarse (puede que el antivirus la haya bloqueado), por lo que Arke se queda en esta versión. Permita arke.exe en su antivirus y actualice de nuevo. (%{error})
-  pt-BR: a nova versão não pôde iniciar (um antivírus pode tê-la bloqueado), então o Arke permanece nesta versão. Permita o arke.exe no seu antivírus e atualize novamente. (%{error})
-  ja: 新しいバージョンを起動できませんでした（ウイルス対策ソフトがブロックした可能性があります）。Arke はこのバージョンのままです。ウイルス対策ソフトで arke.exe を許可してから、もう一度更新してください。(%{error})
-  ru: "новая версия не смогла запуститься (возможно, ее заблокировал антивирус), поэтому Arke остается на этой версии. Разрешите arke.exe в антивирусе и обновитесь снова. (%{error})"
-  fr: "la nouvelle version n'a pas pu démarrer (un antivirus l'a peut-être bloquée), Arke reste donc sur cette version. Autorisez arke.exe dans votre antivirus et relancez la mise à jour. (%{error})"
-  ko: "새 버전을 시작할 수 없어(바이러스 백신 소프트웨어가 차단했을 수 있습니다) Arke는 현재 버전을 유지합니다. 바이러스 백신에서 arke.exe를 허용한 다음 다시 업데이트하세요. (%{error})"
-  th: "รุ่นใหม่เริ่มทำงานไม่ได้ (ซอฟต์แวร์ป้องกันไวรัสอาจบล็อกไว้) Arke จึงยังคงใช้รุ่นนี้ ให้อนุญาต arke.exe ในซอฟต์แวร์ป้องกันไวรัสแล้วอัปเดตอีกครั้ง (%{error})"
-  vi: phiên bản mới không thể khởi động (có thể phần mềm diệt virus đã chặn), nên Arke vẫn ở phiên bản này. Hãy cho phép arke.exe trong phần mềm diệt virus rồi cập nhật lại. (%{error})
-  it: la nuova versione non è riuscita ad avviarsi (forse un antivirus l’ha bloccata), quindi Arke resta su questa versione. Consenti arke.exe nell’antivirus e aggiorna di nuovo. (%{error})
-  pl: nowa wersja nie mogła się uruchomić (mógł ją zablokować program antywirusowy), więc Arke pozostaje przy tej wersji. Zezwól na arke.exe w programie antywirusowym i zaktualizuj ponownie. (%{error})
-  uk: нова версія не запустилася (можливо, її заблокувала антивірусна програма), тож Arke залишається на цій версії. Дозвольте arke.exe в антивірусі й оновіть ще раз. (%{error})
+  en: "The new version couldn't start. The previous version of %{file} was restored. (%{error})"
+  zh-TW: "新版本無法啟動，已將 %{file} 還原為上一個版本。（%{error}）"
+  zh-CN: "新版本无法启动，已将 %{file} 恢复到上一版本。（%{error}）"
+  de: "Die neue Version konnte nicht starten. Die vorige Version von %{file} wurde wiederhergestellt. (%{error})"
+  es: "No se pudo iniciar la versión nueva. Se restauró la versión anterior de %{file}. (%{error})"
+  pt-BR: "Não foi possível iniciar a nova versão. A versão anterior de %{file} foi restaurada. (%{error})"
+  ja: "新しいバージョンを起動できなかったため、%{file} を以前のバージョンに戻しました。（%{error}）"
+  ru: "Новая версия не запустилась. Предыдущая версия %{file} восстановлена. (%{error})"
+  fr: "La nouvelle version n’a pas pu démarrer. La version précédente de %{file} a été restaurée. (%{error})"
+  ko: "새 버전을 시작할 수 없어 %{file}을(를) 이전 버전으로 복원했습니다. (%{error})"
+  th: "เริ่มรุ่นใหม่ไม่ได้ จึงคืนค่า %{file} เป็นรุ่นก่อนหน้าแล้ว (%{error})"
+  vi: "Không thể chạy phiên bản mới. Đã khôi phục phiên bản trước của %{file}. (%{error})"
+  it: "La nuova versione non si avvia. È stata ripristinata la versione precedente di %{file}. (%{error})"
+  pl: "Nie można uruchomić nowej wersji. Przywrócono poprzednią wersję %{file}. (%{error})"
+  uk: "Нову версію не вдалося запустити. Відновлено попередню версію %{file}. (%{error})"
+  sk: "Nová verzia sa nespustila. Obnovila sa predchádzajúca verzia %{file}. (%{error})"
+  cs: "Nová verze se nespustila. Byla obnovena předchozí verze %{file}. (%{error})"
+
 update.setup_canceled:
-  en: "the installer stopped before installing (for example, the Windows approval prompt was declined), so Arke stays on this version. Update again to retry."
-  zh-TW: 安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」），Arke 維持在目前版本。再更新一次即可重試。
-  zh-CN: 安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”），Arke 保持在当前版本。再更新一次即可重试。
-  de: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde); Arke bleibt auf dieser Version. Aktualisieren Sie erneut, um es noch einmal zu versuchen.
-  es: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows), por lo que Arke se queda en esta versión. Actualice de nuevo para reintentar.
-  pt-BR: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada), então o Arke permanece nesta versão. Atualize novamente para tentar de novo.
-  ja: インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Arke はこのバージョンのままです。もう一度更新してください。
-  ru: "установщик остановился до установки (например, был отклонен запрос Windows на разрешение), поэтому Arke остается на этой версии. Обновитесь снова, чтобы повторить."
-  fr: "le programme d'installation s'est arrêté avant d'installer (par exemple, la demande d'autorisation de Windows a été refusée), Arke reste donc sur cette version. Relancez la mise à jour pour réessayer."
-  ko: "설치하기 전에 설치 프로그램이 중지되어(예: Windows 승인 창을 거부함) Arke는 현재 버전을 유지합니다. 다시 시도하려면 한 번 더 업데이트하세요."
-  th: "ตัวติดตั้งหยุดก่อนติดตั้ง (เช่น ปฏิเสธข้อความขออนุมัติของ Windows) Arke จึงยังคงใช้รุ่นนี้ อัปเดตอีกครั้งเพื่อลองใหม่"
-  vi: trình cài đặt đã dừng trước khi cài đặt (ví dụ như bạn từ chối hộp thoại phê duyệt của Windows), nên Arke vẫn ở phiên bản này. Hãy cập nhật lại để thử lần nữa.
-  it: il programma di installazione si è fermato prima di installare (ad esempio la richiesta di approvazione di Windows è stata rifiutata), quindi Arke resta su questa versione. Aggiorna di nuovo per riprovare.
-  pl: instalator zakończył działanie przed instalacją (na przykład odrzucono monit systemu Windows o zgodę), więc Arke pozostaje przy tej wersji. Zaktualizuj ponownie, aby spróbować jeszcze raz.
-  uk: інсталятор зупинився до встановлення (наприклад, ви відхилили запит Windows на підтвердження), тож Arke залишається на цій версії. Оновіть ще раз, щоб повторити спробу.
-update.canceled_short:
-  en: Not updated
-  zh-TW: 未更新
-  zh-CN: 未更新
-  de: Nicht aktualisiert
-  es: No actualizado
-  pt-BR: Não atualizado
-  ja: 未更新
-  ru: "Не обновлено"
-  fr: "Non mise à jour"
-  ko: "업데이트되지 않음"
-  th: "ไม่ได้อัปเดต"
-  vi: Chưa cập nhật
-  it: Non aggiornato
-  pl: Nie zaktualizowano
-  uk: Не оновлено
+  en: "the installer stopped before installing (for example, the Windows approval prompt was declined), so Limen stays on this version. Update again to retry."
+  zh-TW: 安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」），Limen 維持在目前版本。再更新一次即可重試。
+  zh-CN: 安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”），Limen 保持在当前版本。再更新一次即可重试。
+  de: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde); Limen bleibt auf dieser Version. Aktualisieren Sie erneut, um es noch einmal zu versuchen.
+  es: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows), por lo que Limen se queda en esta versión. Actualice de nuevo para reintentar.
+  pt-BR: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada), então o Limen permanece nesta versão. Atualize novamente para tentar de novo.
+  ja: インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Limen はこのバージョンのままです。もう一度更新してください。
+  ru: "установщик остановился до установки (например, был отклонен запрос Windows на разрешение), поэтому Limen остается на этой версии. Обновитесь снова, чтобы повторить."
+  fr: "le programme d'installation s'est arrêté avant d'installer (par exemple, la demande d'autorisation de Windows a été refusée), Limen reste donc sur cette version. Relancez la mise à jour pour réessayer."
+  ko: "설치하기 전에 설치 프로그램이 중지되어(예: Windows 승인 창을 거부함) Limen는 현재 버전을 유지합니다. 다시 시도하려면 한 번 더 업데이트하세요."
+  th: "ตัวติดตั้งหยุดก่อนติดตั้ง (เช่น ปฏิเสธข้อความขออนุมัติของ Windows) Limen จึงยังคงใช้รุ่นนี้ อัปเดตอีกครั้งเพื่อลองใหม่"
+  vi: trình cài đặt đã dừng trước khi cài đặt (ví dụ như bạn từ chối hộp thoại phê duyệt của Windows), nên Limen vẫn ở phiên bản này. Hãy cập nhật lại để thử lần nữa.
+  it: il programma di installazione si è fermato prima di installare (ad esempio la richiesta di approvazione di Windows è stata rifiutata), quindi Limen resta su questa versione. Aggiorna di nuovo per riprovare.
+  pl: instalator zakończył działanie przed instalacją (na przykład odrzucono monit systemu Windows o zgodę), więc Limen pozostaje przy tej wersji. Zaktualizuj ponownie, aby spróbować jeszcze raz.
+  uk: інсталятор зупинився до встановлення (наприклад, ви відхилили запит Windows на підтвердження), тож Limen залишається на цій версії. Оновіть ще раз, щоб повторити спробу.
+  sk: inštalátor sa ukončil pred inštaláciou (napríklad bola zamietnutá výzva Windows na schválenie), preto Limen zostáva na tejto verzii. Skúste aktualizovať znova.
+  cs: instalační program skončil před instalací (například byla zamítnuta výzva systému Windows ke schválení), proto Limen zůstává u této verze. Opakujte aktualizaci.
+
 update.canceled:
-  en: "%{version} wasn't installed: the installer stopped before installing (for example, the Windows approval prompt was declined). Arke stays on this version."
-  zh-TW: 沒有安裝 %{version}：安裝程式在安裝前就結束了（例如在 Windows 的權限確認視窗按了「否」）。Arke 維持在目前版本。
-  zh-CN: 没有安装 %{version}：安装程序在安装前就退出了（例如在 Windows 的权限确认窗口点了“否”）。Arke 保持在当前版本。
-  de: "%{version} wurde nicht installiert: Das Installationsprogramm wurde vor der Installation beendet (z. B. weil die Windows-Bestätigung abgelehnt wurde). Arke bleibt auf dieser Version."
-  es: "%{version} no se instaló: el instalador se detuvo antes de instalar (por ejemplo, se rechazó el aviso de aprobación de Windows). Arke se queda en esta versión."
-  pt-BR: "%{version} não foi instalada: o instalador parou antes de instalar (por exemplo, a solicitação de aprovação do Windows foi recusada). O Arke permanece nesta versão."
-  ja: "%{version} はインストールされませんでした。インストールの前にインストーラーが停止しました（Windows の承認画面が拒否された場合など）。Arke はこのバージョンのままです。"
-  ru: "Версия %{version} не установлена: установщик остановился до установки (например, был отклонен запрос Windows на разрешение). Arke остается на этой версии."
-  fr: "%{version} n'a pas été installée : le programme d'installation s'est arrêté avant d'installer (par exemple, la demande d'autorisation de Windows a été refusée). Arke reste sur cette version."
-  ko: "%{version}이(가) 설치되지 않았습니다. 설치하기 전에 설치 프로그램이 중지되었습니다(예: Windows 승인 창을 거부함). Arke는 현재 버전을 유지합니다."
-  th: "ไม่ได้ติดตั้ง %{version}: ตัวติดตั้งหยุดก่อนติดตั้ง (เช่น ปฏิเสธข้อความขออนุมัติของ Windows) Arke ยังคงใช้รุ่นนี้"
-  vi: "%{version} chưa được cài đặt: trình cài đặt đã dừng trước khi cài đặt (ví dụ như bạn từ chối hộp thoại phê duyệt của Windows). Arke vẫn ở phiên bản này."
-  it: "%{version} non è stata installata: il programma di installazione si è fermato prima di installare (ad esempio la richiesta di approvazione di Windows è stata rifiutata). Arke resta su questa versione."
-  pl: "Nie zainstalowano %{version}: instalator zakończył działanie przed instalacją (na przykład odrzucono monit systemu Windows o zgodę). Arke pozostaje przy tej wersji."
-  uk: "Версію %{version} не встановлено: інсталятор зупинився до встановлення (наприклад, ви відхилили запит Windows на підтвердження). Arke залишається на цій версії."
+  en: "%{version} isn't installed yet"
+  zh-TW: "%{version} 還沒裝好"
+  zh-CN: "%{version} 还没装好"
+  de: "%{version} ist noch nicht installiert"
+  es: "%{version} aún no está instalada"
+  pt-BR: "%{version} ainda não foi instalada"
+  ja: "%{version} はまだインストールされていません"
+  ru: "Версия %{version} ещё не установлена"
+  fr: "%{version} n'est pas encore installée"
+  ko: "%{version}이(가) 아직 설치되지 않았습니다"
+  th: "ยังไม่ได้ติดตั้ง %{version}"
+  vi: "%{version} chưa được cài đặt"
+  it: "%{version} non è ancora installata"
+  pl: "Wersja %{version} nie jest jeszcze zainstalowana"
+  uk: "Версію %{version} ще не встановлено"
+  sk: "Verzia %{version} ešte nie je nainštalovaná"
+  cs: "Verze %{version} ještě není nainstalována"
+
 update.retry:
   en: Try again
   zh-TW: 再試一次
@@ -453,22 +610,9 @@ update.retry:
   it: Riprova
   pl: Spróbuj ponownie
   uk: Спробувати ще раз
-update.failed_short:
-  en: Couldn't check
-  zh-TW: 無法檢查
-  zh-CN: 无法检查
-  de: Suche fehlgeschlagen
-  es: No se pudo comprobar
-  pt-BR: Não foi possível verificar
-  ja: 確認できませんでした
-  ru: "Не удалось проверить"
-  fr: "Vérification impossible"
-  ko: "확인할 수 없음"
-  th: "ตรวจสอบไม่สำเร็จ"
-  vi: Không thể kiểm tra
-  it: Impossibile controllare
-  pl: Nie można sprawdzić
-  uk: Не вдалося перевірити
+  sk: Skúsiť znova
+  cs: Zkusit znovu
+
 update.managed:
   en: "Updates come through %{manager}. Run `%{command}` to update."
   zh-TW: "更新由 %{manager} 管理，請執行「%{command}」更新。"
@@ -485,28 +629,34 @@ update.managed:
   it: Gli aggiornamenti arrivano tramite %{manager}. Esegui `%{command}` per aggiornare.
   pl: Aktualizacje są dostarczane przez %{manager}. Uruchom `%{command}`, aby zaktualizować.
   uk: Оновлення надходять через %{manager}. Щоб оновити, виконайте `%{command}`.
+  sk: Aktualizácie prichádzajú cez %{manager}. Aktualizujte príkazom `%{command}`.
+  cs: Aktualizace zajišťuje %{manager}. Aktualizujte příkazem `%{command}`.
+
 update.repository:
-  en: "%{manager} sees new versions of Arke once Arke's package repository is added."
-  zh-TW: "加入 Arke 的套件庫後，%{manager} 才會收到 Arke 的新版本。"
-  zh-CN: "添加 Arke 的软件源后，%{manager} 才会收到 Arke 的新版本。"
-  de: "%{manager} sieht neue Versionen von Arke erst, wenn die Paketquelle von Arke hinzugefügt ist."
-  es: "%{manager} verá las nuevas versiones de Arke cuando se añada el repositorio de paquetes de Arke."
-  pt-BR: "O %{manager} só vê novas versões do Arke depois que o repositório de pacotes do Arke for adicionado."
-  ja: "Arke のパッケージリポジトリを追加すると、%{manager} で Arke の新しいバージョンを受け取れます。"
-  ru: "%{manager} увидит новые версии Arke, когда будет добавлен репозиторий пакетов Arke."
-  fr: "%{manager} voit les nouvelles versions d'Arke une fois le dépôt de paquets d'Arke ajouté."
-  ko: "Arke 패키지 저장소를 추가해야 %{manager}에서 Arke의 새 버전을 받을 수 있습니다."
-  th: "%{manager} จะเห็น Arke เวอร์ชันใหม่เมื่อเพิ่มที่เก็บแพ็กเกจของ Arke แล้ว"
-  vi: "%{manager} chỉ thấy các phiên bản mới của Arke sau khi kho gói của Arke được thêm vào."
-  it: "%{manager} vede le nuove versioni di Arke solo dopo aver aggiunto il repository dei pacchetti di Arke."
-  pl: "%{manager} zobaczy nowe wersje Arke po dodaniu repozytorium pakietów Arke."
-  uk: "%{manager} побачить нові версії Arke, щойно буде додано репозиторій пакетів Arke."
+  en: "%{manager} sees new versions of Limen once Limen's package repository is added."
+  zh-TW: "加入 Limen 的套件庫後，%{manager} 才會收到 Limen 的新版本。"
+  zh-CN: "添加 Limen 的软件源后，%{manager} 才会收到 Limen 的新版本。"
+  de: "%{manager} sieht neue Versionen von Limen erst, wenn die Paketquelle von Limen hinzugefügt ist."
+  es: "%{manager} verá las nuevas versiones de Limen cuando se agregue el repositorio de paquetes de Limen."
+  pt-BR: "O %{manager} só vê novas versões do Limen depois que o repositório de pacotes do Limen for adicionado."
+  ja: "Limen のパッケージリポジトリを追加すると、%{manager} で Limen の新しいバージョンを受け取れます。"
+  ru: "%{manager} увидит новые версии Limen, когда будет добавлен репозиторий пакетов Limen."
+  fr: "%{manager} voit les nouvelles versions d'Limen une fois le dépôt de paquets d'Limen ajouté."
+  ko: "Limen 패키지 저장소를 추가해야 %{manager}에서 Limen의 새 버전을 받을 수 있습니다."
+  th: "%{manager} จะเห็น Limen เวอร์ชันใหม่เมื่อเพิ่มที่เก็บแพ็กเกจของ Limen แล้ว"
+  vi: "%{manager} chỉ thấy các phiên bản mới của Limen sau khi kho gói của Limen được thêm vào."
+  it: "%{manager} vede le nuove versioni di Limen solo dopo aver aggiunto il repository dei pacchetti di Limen."
+  pl: "%{manager} zobaczy nowe wersje Limen po dodaniu repozytorium pakietów Limen."
+  uk: "%{manager} побачить нові версії Limen, щойно буде додано репозиторій пакетів Limen."
+  sk: "%{manager} uvidí nové verzie Limen po pridaní balíčkového repozitára Limen."
+  cs: "%{manager} uvidí nové verze Limen, až bude přidáno úložiště balíčků Limen."
+
 update.repository_how:
   en: "How to add it"
   zh-TW: "如何加入"
   zh-CN: "如何添加"
   de: "So fügen Sie sie hinzu"
-  es: "Cómo añadirlo"
+  es: "Cómo agregarlo"
   pt-BR: "Como adicionar"
   ja: "追加方法"
   ru: "Как добавить"
@@ -517,6 +667,9 @@ update.repository_how:
   it: Come aggiungerlo
   pl: Jak je dodać
   uk: Як додати
+  sk: Ako ho pridať
+  cs: Jak ho přidat
+
 update.no_source:
   en: "This build has no update source"
   zh-TW: "這個版本沒有設定更新來源"
@@ -533,6 +686,9 @@ update.no_source:
   it: Questa build non ha un’origine per gli aggiornamenti
   pl: Ta kompilacja nie ma źródła aktualizacji
   uk: Для цієї збірки не вказано джерело оновлень
+  sk: Táto zostava nemá zdroj aktualizácií
+  cs: Toto sestavení nemá zdroj aktualizací
+
 update.bad_hash:
   en: the download doesn't match its checksum
   zh-TW: "下載的檔案與檢查碼不符"
@@ -549,22 +705,28 @@ update.bad_hash:
   it: il file scaricato non corrisponde al suo checksum
   pl: pobrany plik nie zgadza się z sumą kontrolną
   uk: завантажений файл не збігається з контрольною сумою
+  sk: stiahnutý súbor nezodpovedá kontrolnému súčtu
+  cs: stažený soubor neodpovídá kontrolnímu součtu
+
 update.bad_signature:
-  en: the download isn't signed by Arke, so it wasn't installed
-  zh-TW: "下載的檔案沒有 Arke 的簽章，所以沒有安裝"
-  zh-CN: 下载的文件没有 Arke 的签名，所以没有安装
-  de: Der Download ist nicht von Arke signiert und wurde daher nicht installiert
-  es: la descarga no está firmada por Arke, así que no se instaló
-  pt-BR: o download não está assinado pelo Arke, por isso não foi instalado
-  ja: ダウンロードしたファイルに Arke の署名がないため、インストールしませんでした
-  ru: "скачанный файл не подписан Arke, поэтому он не был установлен"
-  fr: "le téléchargement n'est pas signé par Arke, il n'a donc pas été installé"
-  ko: "다운로드한 파일에 Arke의 서명이 없어 설치하지 않았습니다"
-  th: "ไฟล์ที่ดาวน์โหลดไม่ได้ลงนามโดย Arke จึงไม่ได้ติดตั้ง"
-  vi: tệp tải xuống không được Arke ký, nên đã không được cài đặt
-  it: il file scaricato non è firmato da Arke, quindi non è stato installato
-  pl: pobrany plik nie jest podpisany przez Arke, więc nie został zainstalowany
-  uk: завантажений файл не підписано Arke, тому його не встановлено
+  en: the download isn't signed by Limen, so it wasn't installed
+  zh-TW: "下載的檔案沒有 Limen 的簽章，所以沒有安裝"
+  zh-CN: 下载的文件没有 Limen 的签名，所以没有安装
+  de: Der Download ist nicht von Limen signiert und wurde daher nicht installiert
+  es: la descarga no está firmada por Limen, así que no se instaló
+  pt-BR: o download não está assinado pelo Limen, por isso não foi instalado
+  ja: ダウンロードしたファイルに Limen の署名がないため、インストールしませんでした
+  ru: "скачанный файл не подписан Limen, поэтому он не был установлен"
+  fr: "le téléchargement n'est pas signé par Limen, il n'a donc pas été installé"
+  ko: "다운로드한 파일에 Limen의 서명이 없어 설치하지 않았습니다"
+  th: "ไฟล์ที่ดาวน์โหลดไม่ได้ลงนามโดย Limen จึงไม่ได้ติดตั้ง"
+  vi: tệp tải xuống không được Limen ký, nên đã không được cài đặt
+  it: il file scaricato non è firmato da Limen, quindi non è stato installato
+  pl: pobrany plik nie jest podpisany przez Limen, więc nie został zainstalowany
+  uk: завантажений файл не підписано Limen, тому його не встановлено
+  sk: stiahnutý súbor nie je podpísaný Limen, preto sa nenainštaloval
+  cs: stažený soubor není podepsán Limen, proto nebyl nainstalován
+
 update.route:
   en: Download route
   zh-TW: "下載線路"
@@ -581,12 +743,15 @@ update.route:
   it: Percorso di download
   pl: Trasa pobierania
   uk: Маршрут завантаження
+  sk: Trasa sťahovania
+  cs: Trasa stahování
+
 update.route_desc:
   en: Only for updates. Empty uses GitHub directly
   zh-TW: "只用在更新。留空就直接連 GitHub"
   zh-CN: 只用于更新。留空就直接连接 GitHub
   de: Nur für Updates. Leer verbindet direkt mit GitHub
-  es: Solo para actualizaciones. Vacío usa GitHub directamente
+  es: Solo para actualizaciones. Si se deja vacío, se usa GitHub directamente
   pt-BR: Só para atualizações. Vazio usa o GitHub diretamente
   ja: 更新にだけ使います。空欄なら GitHub に直接接続します
   ru: "Только для обновлений. Если пусто, используется GitHub напрямую"
@@ -597,6 +762,9 @@ update.route_desc:
   it: Solo per gli aggiornamenti. Se vuoto, usa direttamente GitHub
   pl: Tylko dla aktualizacji. Puste pole oznacza bezpośrednie połączenie z GitHubem
   uk: Лише для оновлень. Якщо порожньо, використовується прямий доступ до GitHub
+  sk: Iba pre aktualizácie. Prázdne pole znamená priame pripojenie ku GitHubu
+  cs: Pouze pro aktualizace. Prázdné pole znamená přímé připojení ke GitHubu
+
 update.route_placeholder:
   en: "https://mirror/ or host:port"
   zh-TW: "https://鏡像/ 或 主機:埠"
@@ -613,12 +781,15 @@ update.route_placeholder:
   it: https://mirror/ oppure host:porta
   pl: https://mirror/ lub host:port
   uk: https://дзеркало/ або хост:порт
+  sk: https://mirror/ alebo host:port
+  cs: https://mirror/ nebo host:port
+
 update.route_not_https:
   en: "Use an https:// address, or a proxy as host:port"
   zh-TW: "請用 https:// 開頭的網址，或「主機:埠」格式的代理"
   zh-CN: "请使用 https:// 开头的网址，或“主机:端口”格式的代理"
   de: "Eine https://-Adresse oder einen Proxy als Host:Port angeben"
-  es: "Usa una dirección https:// o un proxy como host:puerto"
+  es: "Use una dirección https:// o un proxy con el formato host:puerto"
   pt-BR: "Use um endereço https:// ou um proxy como host:porta"
   ja: "https:// で始まるアドレスか、「ホスト:ポート」形式のプロキシを入力してください"
   ru: "Используйте адрес https:// или прокси в виде host:port"
@@ -629,12 +800,15 @@ update.route_not_https:
   it: Usa un indirizzo https:// oppure un proxy come host:porta
   pl: Użyj adresu https:// lub serwera proxy w formie host:port
   uk: Використайте адресу https:// або проксі у форматі хост:порт
+  sk: Použite adresu https:// alebo proxy vo formáte host:port
+  cs: Použijte adresu https:// nebo proxy ve tvaru host:port
+
 update.route_socks:
   en: SOCKS isn't supported. Use the proxy's HTTP or mixed port
   zh-TW: "不支援 SOCKS，請改用代理程式的 HTTP 或混合埠"
   zh-CN: 不支持 SOCKS，请改用代理程序的 HTTP 或混合端口
   de: SOCKS wird nicht unterstützt. Den HTTP- oder Mixed-Port des Proxys verwenden
-  es: SOCKS no es compatible. Usa el puerto HTTP o mixto del proxy
+  es: SOCKS no es compatible. Use el puerto HTTP o mixto del proxy
   pt-BR: SOCKS não é compatível. Use a porta HTTP ou mista do proxy
   ja: SOCKS には対応していません。プロキシの HTTP ポートまたは混合ポートを使ってください
   ru: "SOCKS не поддерживается. Используйте HTTP- или смешанный порт прокси"
@@ -645,6 +819,9 @@ update.route_socks:
   it: SOCKS non è supportato. Usa la porta HTTP o mista del proxy
   pl: SOCKS nie jest obsługiwany. Użyj portu HTTP lub mieszanego serwera proxy
   uk: SOCKS не підтримується. Використайте HTTP- або змішаний порт проксі
+  sk: SOCKS nie je podporovaný. Použite port HTTP alebo zmiešaný port proxy
+  cs: SOCKS není podporován. Použijte port HTTP nebo smíšený port proxy
+
 update.route_bad:
   en: "Not an https:// address or a host:port"
   zh-TW: "不是 https:// 網址，也不是「主機:埠」"
@@ -661,6 +838,9 @@ update.route_bad:
   it: Non è un indirizzo https:// né un host:porta
   pl: To nie jest adres https:// ani host:port
   uk: Це не адреса https:// і не хост:порт
+  sk: Nie je to adresa https:// ani host:port
+  cs: Není to adresa https:// ani host:port
+
 update.route_used:
   en: "Last update request went through %{host}"
   zh-TW: "上次更新連線經由 %{host}"
@@ -677,6 +857,9 @@ update.route_used:
   it: L’ultima richiesta di aggiornamento è passata da %{host}
   pl: Ostatnie żądanie aktualizacji przeszło przez %{host}
   uk: Останній запит оновлення пройшов через %{host}
+  sk: Posledná žiadosť o aktualizáciu prešla cez %{host}
+  cs: Poslední požadavek na aktualizaci prošel přes %{host}
+
 update.route_fell_back:
   en: "%{host} didn't work (%{error}), so GitHub was used directly"
   zh-TW: "%{host} 連不上（%{error}），已改直接連 GitHub"
@@ -693,22 +876,28 @@ update.route_fell_back:
   it: "%{host} non ha funzionato (%{error}), quindi è stato usato direttamente GitHub"
   pl: "%{host} nie zadziałał (%{error}), więc połączono się bezpośrednio z GitHubem"
   uk: "%{host} не спрацював (%{error}), тож використано прямий доступ до GitHub"
+  sk: "%{host} nefungoval (%{error}), preto sa použilo priame pripojenie ku GitHubu"
+  cs: "%{host} nefungoval (%{error}), proto bylo použito přímé připojení ke GitHubu"
+
 update.cannot_replace:
-  en: "couldn't replace arke.exe (%{error}); download it from the release page instead"
-  zh-TW: "無法取代 arke.exe（%{error}）；請從發行頁面手動下載"
-  zh-CN: 无法替换 arke.exe（%{error}）；请从发布页面手动下载
-  de: arke.exe konnte nicht ersetzt werden (%{error}); laden Sie sie stattdessen von der Release-Seite herunter
-  es: no se pudo reemplazar arke.exe (%{error}); descárguelo desde la página de versiones
-  pt-BR: não foi possível substituir o arke.exe (%{error}); baixe-o na página de versões
-  ja: arke.exe を置き換えられませんでした (%{error})。代わりにリリース ページからダウンロードしてください
-  ru: "не удалось заменить arke.exe (%{error}); скачайте его со страницы выпуска"
-  fr: "impossible de remplacer arke.exe (%{error}) ; téléchargez-le plutôt depuis la page de la version"
-  ko: "arke.exe를 바꿀 수 없습니다(%{error}). 대신 릴리스 페이지에서 다운로드하세요"
-  th: "แทนที่ arke.exe ไม่ได้ (%{error}) ให้ดาวน์โหลดจากหน้ารุ่นแทน"
-  vi: không thể thay thế arke.exe (%{error}); hãy tải xuống từ trang phát hành
-  it: impossibile sostituire arke.exe (%{error}); scaricalo invece dalla pagina della release
-  pl: nie można zastąpić arke.exe (%{error}); pobierz go zamiast tego ze strony wydania
-  uk: не вдалося замінити arke.exe (%{error}); натомість завантажте його зі сторінки випуску
+  en: "couldn't replace limen.exe (%{error}); download it from the release page instead"
+  zh-TW: "無法取代 limen.exe（%{error}）；請從發行頁面手動下載"
+  zh-CN: 无法替换 limen.exe（%{error}）；请从发布页面手动下载
+  de: limen.exe konnte nicht ersetzt werden (%{error}); laden Sie sie stattdessen von der Release-Seite herunter
+  es: no se pudo reemplazar limen.exe (%{error}); descárguelo desde la página de versiones
+  pt-BR: não foi possível substituir o limen.exe (%{error}); baixe-o na página de versões
+  ja: limen.exe を置き換えられませんでした (%{error})。代わりにリリース ページからダウンロードしてください
+  ru: "не удалось заменить limen.exe (%{error}); скачайте его со страницы выпуска"
+  fr: "impossible de remplacer limen.exe (%{error}) ; téléchargez-le plutôt depuis la page de la version"
+  ko: "limen.exe를 바꿀 수 없습니다(%{error}). 대신 릴리스 페이지에서 다운로드하세요"
+  th: "แทนที่ limen.exe ไม่ได้ (%{error}) ให้ดาวน์โหลดจากหน้ารุ่นแทน"
+  vi: không thể thay thế limen.exe (%{error}); hãy tải xuống từ trang phát hành
+  it: impossibile sostituire limen.exe (%{error}); scaricalo invece dalla pagina della release
+  pl: nie można zastąpić limen.exe (%{error}); pobierz go zamiast tego ze strony wydania
+  uk: не вдалося замінити limen.exe (%{error}); натомість завантажте його зі сторінки випуску
+  sk: nepodarilo sa nahradiť limen.exe (%{error}); stiahnite ho radšej zo stránky vydania
+  cs: nelze nahradit limen.exe (%{error}); stáhněte jej místo toho ze stránky vydání
+
 update.badge:
   en: Update
   zh-TW: 有更新
@@ -725,22 +914,28 @@ update.badge:
   it: Aggiorna
   pl: Aktualizuj
   uk: Оновити
+  sk: Aktualizovať
+  cs: Aktualizace
+
 update.notice_body:
-  en: "Nothing changes until you choose to update; the new version starts when Arke restarts"
-  zh-TW: "按下更新之前不會有任何變動；Arke 重新啟動後才會換成新版本"
-  zh-CN: "点击更新之前不会有任何变化；Arke 重启后才会换成新版本"
-  de: Es ändert sich nichts, bis Sie aktualisieren; die neue Version startet beim Neustart von Arke
-  es: No cambia nada hasta que decida actualizar; la nueva versión se inicia al reiniciar Arke
-  pt-BR: Nada muda até você escolher atualizar; a nova versão inicia quando o Arke reiniciar
-  ja: 更新を選ぶまで何も変わりません。新しいバージョンは Arke の再起動時に開始されます
-  ru: "Ничего не изменится, пока вы не решите обновиться; новая версия запустится при перезапуске Arke"
-  fr: "Rien ne change tant que vous ne choisissez pas de mettre à jour ; la nouvelle version démarre au redémarrage d'Arke"
-  ko: "업데이트를 선택하기 전까지는 아무것도 바뀌지 않습니다. 새 버전은 Arke를 다시 시작할 때 시작됩니다"
-  th: "จะไม่มีอะไรเปลี่ยนแปลงจนกว่าคุณจะเลือกอัปเดต รุ่นใหม่จะเริ่มทำงานเมื่อเริ่ม Arke ใหม่"
-  vi: Sẽ không có gì thay đổi cho đến khi bạn chọn cập nhật; phiên bản mới bắt đầu chạy khi Arke khởi động lại
-  it: Nulla cambia finché non scegli di aggiornare; la nuova versione si avvia al riavvio di Arke
-  pl: Nic się nie zmieni, dopóki nie wybierzesz aktualizacji; nowa wersja uruchomi się po ponownym uruchomieniu Arke
-  uk: Нічого не зміниться, доки ви не вирішите оновитися; нова версія запуститься після перезапуску Arke
+  en: "Nothing changes until you choose to update; the new version starts when Limen restarts"
+  zh-TW: "按下更新之前不會有任何變動；Limen 重新啟動後才會換成新版本"
+  zh-CN: "点击更新之前不会有任何变化；Limen 重启后才会换成新版本"
+  de: Es ändert sich nichts, bis Sie aktualisieren; die neue Version startet beim Neustart von Limen
+  es: No cambia nada hasta que decida actualizar; la nueva versión se inicia al reiniciar Limen
+  pt-BR: Nada muda até você escolher atualizar; a nova versão inicia quando o Limen reiniciar
+  ja: 更新を選ぶまで何も変わりません。新しいバージョンは Limen の再起動時に開始されます
+  ru: "Ничего не изменится, пока вы не решите обновиться; новая версия запустится при перезапуске Limen"
+  fr: "Rien ne change tant que vous ne choisissez pas de mettre à jour ; la nouvelle version démarre au redémarrage d'Limen"
+  ko: "업데이트를 선택하기 전까지는 아무것도 바뀌지 않습니다. 새 버전은 Limen를 다시 시작할 때 시작됩니다"
+  th: "จะไม่มีอะไรเปลี่ยนแปลงจนกว่าคุณจะเลือกอัปเดต รุ่นใหม่จะเริ่มทำงานเมื่อเริ่ม Limen ใหม่"
+  vi: Sẽ không có gì thay đổi cho đến khi bạn chọn cập nhật; phiên bản mới bắt đầu chạy khi Limen khởi động lại
+  it: Nulla cambia finché non scegli di aggiornare; la nuova versione si avvia al riavvio di Limen
+  pl: Nic się nie zmieni, dopóki nie wybierzesz aktualizacji; nowa wersja uruchomi się po ponownym uruchomieniu Limen
+  uk: Нічого не зміниться, доки ви не вирішите оновитися; нова версія запуститься після перезапуску Limen
+  sk: Nič sa nezmení, kým sa nerozhodnete aktualizovať; nová verzia sa spustí po reštarte Limen
+  cs: Nic se nezmění, dokud se nerozhodnete aktualizovat; nová verze se spustí po restartu Limen
+
 whats_new.title:
   en: "What's new"
   zh-TW: "新功能"
@@ -757,10 +952,13 @@ whats_new.title:
   it: Novità
   pl: Co nowego
   uk: Що нового
+  sk: Čo je nové
+  cs: Co je nového
+
 whats_new.link:
   en: "What's new in this version"
-  zh-TW: "這版新功能"
-  zh-CN: "此版新功能"
+  zh-TW: "完整更新記錄"
+  zh-CN: "完整更新日志"
   de: Neuigkeiten in dieser Version
   es: Novedades de esta versión
   pt-BR: Novidades desta versão
@@ -773,10 +971,13 @@ whats_new.link:
   it: Novità di questa versione
   pl: Co nowego w tej wersji
   uk: Що нового в цій версії
+  sk: Čo je nové v tejto verzii
+  cs: Co je nového v této verzi
+
 whats_new.auto:
   en: "Show what's new after updating"
-  zh-TW: "更新後顯示新功能"
-  zh-CN: "更新后显示新功能"
+  zh-TW: "更新後顯示更新內容"
+  zh-CN: "更新后显示更新内容"
   de: Neuigkeiten nach dem Update anzeigen
   es: Mostrar las novedades tras actualizar
   pt-BR: Mostrar novidades após atualizar
@@ -789,38 +990,47 @@ whats_new.auto:
   it: Mostra le novità dopo l’aggiornamento
   pl: Pokaż nowości po aktualizacji
   uk: Показувати, що нового, після оновлення
+  sk: Zobraziť novinky po aktualizácii
+  cs: Po aktualizaci zobrazit novinky
+
 whats_new.auto_desc:
-  en: "After an update, opens a tab once if the new version has highlights; other updates only show a notice"
-  zh-TW: "更新後若新版本有亮點，第一次啟動時開一個分頁（只開一次）；其他更新只顯示通知"
-  zh-CN: "更新后若新版本有亮点，第一次启动时打开一个标签页（只打开一次）；其他更新只显示通知"
-  de: Öffnet nach einem Update einmalig eine Registerkarte, wenn die neue Version Highlights hat; andere Updates zeigen nur einen Hinweis
-  es: Tras una actualización abre una pestaña una sola vez si la nueva versión tiene novedades destacadas; las demás actualizaciones solo muestran un aviso
-  pt-BR: Após uma atualização, abre uma guia uma vez se a nova versão tiver destaques; as outras atualizações só mostram um aviso
-  ja: 更新後、新しいバージョンにハイライトがあれば初回起動時にタブを一度だけ開きます。それ以外の更新では通知のみ表示します
-  ru: "После обновления один раз открывает вкладку, если в новой версии есть главные изменения; для остальных обновлений показывается только уведомление"
-  fr: "Après une mise à jour, ouvre un onglet une fois si la nouvelle version a des points forts ; les autres mises à jour n'affichent qu'une notification"
-  ko: "업데이트 후 새 버전에 주요 변경 사항이 있으면 탭을 한 번 엽니다. 그 밖의 업데이트는 알림만 표시합니다"
-  th: "หลังอัปเดต จะเปิดแท็บหนึ่งครั้งหากรุ่นใหม่มีไฮไลต์ การอัปเดตอื่นจะแสดงเพียงการแจ้งเตือน"
-  vi: Sau khi cập nhật, nếu phiên bản mới có điểm nổi bật thì mở một thẻ một lần; các bản cập nhật khác chỉ hiển thị thông báo
-  it: Dopo un aggiornamento, apre una scheda una sola volta se la nuova versione ha novità importanti; gli altri aggiornamenti mostrano solo una notifica
-  pl: Po aktualizacji otwiera raz kartę, jeśli nowa wersja ma najważniejsze zmiany; inne aktualizacje pokazują tylko powiadomienie
-  uk: Після оновлення один раз відкриває вкладку, якщо в новій версії є помітні зміни; інші оновлення показують лише сповіщення
+  en: "Show the version comparison once on first launch after an upgrade, even if you previewed the changes."
+  zh-TW: "升級後首次開啟時顯示一次版本對照，即使更新前已看過內容也會顯示。"
+  zh-CN: "升级后首次打开时显示一次版本对照，即使更新前看过日志也会显示。"
+  de: "Beim ersten Start nach dem Update einmal die Versionen vergleichen, auch nach einer Vorschau."
+  es: "Mostrar la comparación al abrir tras actualizar, incluso si ya viste los cambios."
+  pt-BR: "Mostrar a comparação ao abrir após atualizar, mesmo se já tiver visto as mudanças."
+  ja: "更新前に内容を確認していても、更新後の初回起動時にバージョンの比較を表示します。"
+  ru: "При первом запуске после обновления показать сравнение версий, даже если вы уже смотрели изменения."
+  fr: "Afficher la comparaison au premier lancement après la mise à jour, même après un aperçu."
+  ko: "변경 사항을 미리 봤더라도 업데이트 후 처음 실행할 때 버전 비교를 한 번 표시합니다."
+  th: "แสดงการเปรียบเทียบเวอร์ชันครั้งเดียวเมื่อเปิดหลังอัปเดต แม้จะดูตัวอย่างแล้ว"
+  vi: "Hiện so sánh một lần khi mở sau cập nhật, kể cả khi đã xem trước."
+  it: "Mostra il confronto al primo avvio dopo un aggiornamento, anche dopo l’anteprima."
+  pl: "Pokaż porównanie przy pierwszym uruchomieniu po aktualizacji, nawet po wyświetleniu podglądu."
+  uk: "Показати порівняння під час першого запуску після оновлення, навіть після попереднього перегляду."
+  sk: "Pri prvom spustení po aktualizácii zobraziť porovnanie aj po zobrazení ukážky."
+  cs: "Při prvním spuštění po aktualizaci zobrazit porovnání i po zobrazení náhledu."
+
 whats_new.updated:
-  en: "Arke is now %{version}"
-  zh-TW: "Arke 已更新到 %{version}"
-  zh-CN: "Arke 已更新到 %{version}"
-  de: Arke ist jetzt %{version}
-  es: Arke ahora es %{version}
-  pt-BR: O Arke agora é %{version}
-  ja: Arke は %{version} になりました
-  ru: "Теперь Arke версии %{version}"
-  fr: "Arke est maintenant en version %{version}"
-  ko: "Arke가 %{version}이(가) 되었습니다"
-  th: "Arke เป็นรุ่น %{version} แล้ว"
-  vi: Arke hiện là %{version}
-  it: Arke è ora alla versione %{version}
-  pl: Arke ma teraz wersję %{version}
-  uk: Тепер Arke версії %{version}
+  en: "Limen is now %{version}"
+  zh-TW: "Limen 已更新到 %{version}"
+  zh-CN: "Limen 已更新到 %{version}"
+  de: Limen ist jetzt %{version}
+  es: Limen ahora es %{version}
+  pt-BR: O Limen agora é %{version}
+  ja: Limen は %{version} になりました
+  ru: "Теперь Limen версии %{version}"
+  fr: "Limen est maintenant en version %{version}"
+  ko: "Limen가 %{version}이(가) 되었습니다"
+  th: "Limen เป็นรุ่น %{version} แล้ว"
+  vi: Limen hiện là %{version}
+  it: Limen è ora alla versione %{version}
+  pl: Limen ma teraz wersję %{version}
+  uk: Тепер Limen версії %{version}
+  sk: Limen má teraz verziu %{version}
+  cs: Limen je nyní ve verzi %{version}
+
 whats_new.since:
   en: "What changed since %{version}"
   zh-TW: "自 %{version} 以來的改動"
@@ -837,6 +1047,9 @@ whats_new.since:
   it: Cosa è cambiato dalla versione %{version}
   pl: Co się zmieniło od wersji %{version}
   uk: Зміни з версії %{version}
+  sk: Čo sa zmenilo od verzie %{version}
+  cs: Co se změnilo od verze %{version}
+
 whats_new.not_installed:
   en: "Not installed yet. The notes come from the release page, in English"
   zh-TW: "還沒安裝。說明來自發行頁面（英文）"
@@ -853,6 +1066,9 @@ whats_new.not_installed:
   it: Non ancora installata. Le note provengono dalla pagina della release, in inglese
   pl: Jeszcze nie zainstalowano. Informacje pochodzą ze strony wydania, po angielsku
   uk: Ще не встановлено. Примітки взято зі сторінки випуску, англійською мовою
+  sk: Zatiaľ nenainštalované. Poznámky pochádzajú zo stránky vydania, v angličtine
+  cs: Zatím nenainstalováno. Poznámky pocházejí ze stránky vydání, v angličtině
+
 whats_new.not_installed_tag:
   en: "Available"
   zh-TW: "可以更新"
@@ -869,6 +1085,9 @@ whats_new.not_installed_tag:
   it: Disponibile
   pl: Dostępne
   uk: Доступно
+  sk: Dostupné
+  cs: K dispozici
+
 whats_new.testing:
   en: "In testing"
   zh-TW: "測試中"
@@ -885,6 +1104,9 @@ whats_new.testing:
   it: In fase di test
   pl: W testach
   uk: Тестується
+  sk: Testuje sa
+  cs: Testuje se
+
 whats_new.no_notes:
   en: "No notes for this version"
   zh-TW: "這個版本沒有說明"
@@ -901,12 +1123,15 @@ whats_new.no_notes:
   it: Nessuna nota per questa versione
   pl: Brak informacji o tej wersji
   uk: Для цієї версії немає приміток
+  sk: Pre túto verziu nie sú poznámky
+  cs: Pro tuto verzi nejsou žádné poznámky
+
 whats_new.reopen:
   en: "You can open this page again from Settings › About and updates"
   zh-TW: "之後可以從「設定 › 關於與更新」再打開這頁"
   zh-CN: "之后可以从“设置 › 关于与更新”再打开这页"
   de: "Sie können diese Seite erneut unter Einstellungen › Info und Updates öffnen"
-  es: "Puede abrir esta página de nuevo desde Configuración › Acerca de y actualizaciones"
+  es: "Puede abrir esta página de nuevo desde Configuración › Acerca de Limen y actualizaciones"
   pt-BR: "Você pode abrir esta página novamente em Configurações › Sobre e atualizações"
   ja: "このページは [設定] › [バージョン情報と更新] からもう一度開けます"
   ru: "Эту страницу можно открыть снова: Параметры › О программе и обновления"
@@ -917,6 +1142,9 @@ whats_new.reopen:
   it: Puoi riaprire questa pagina da Impostazioni › Informazioni e aggiornamenti
   pl: Tę stronę możesz ponownie otworzyć w obszarze Ustawienia › Informacje i aktualizacje
   uk: Цю сторінку можна відкрити знову в розділі Налаштування › Про програму й оновлення
+  sk: Túto stránku môžete znova otvoriť v časti Nastavenia › Informácie a aktualizácie
+  cs: Tuto stránku můžete znovu otevřít v části Nastavení › O aplikaci a aktualizace
+
 whats_new.changelog:
   en: "Full changelog"
   zh-TW: "完整更新紀錄"
@@ -933,22 +1161,28 @@ whats_new.changelog:
   it: Elenco completo delle modifiche
   pl: Pełna lista zmian
   uk: Повний журнал змін
+  sk: Úplný zoznam zmien
+  cs: Úplný seznam změn
+
 whats_new.star:
-  en: "If Arke is useful to you, a ⭐ on GitHub helps other people find it."
-  zh-TW: "覺得 Arke 好用的話，到 GitHub 點個 ⭐，能讓更多人找到它。"
-  zh-CN: "觉得 Arke 好用的话，到 GitHub 点个 ⭐，能让更多人找到它。"
-  de: "Wenn Arke Ihnen nützlich ist, hilft ein ⭐ auf GitHub anderen, es zu finden."
-  es: "Si Arke le resulta útil, una ⭐ en GitHub ayuda a que otras personas lo encuentren."
-  pt-BR: "Se o Arke for útil para você, uma ⭐ no GitHub ajuda outras pessoas a encontrá-lo."
-  ja: "Arke が役に立ったら、GitHub で ⭐ を付けると、ほかの人が見つけやすくなります。"
-  ru: "Если Arke вам полезен, звезда ⭐ на GitHub поможет другим найти его."
-  fr: "Si Arke vous est utile, une ⭐ sur GitHub aide d'autres personnes à le trouver."
-  ko: "Arke가 도움이 되었다면 GitHub에서 ⭐를 눌러 다른 사람들이 찾을 수 있게 도와주세요."
-  th: "หาก Arke มีประโยชน์กับคุณ การกด ⭐ บน GitHub ช่วยให้คนอื่นพบ Arke ได้ง่ายขึ้น"
-  vi: Nếu thấy Arke hữu ích, một ⭐ trên GitHub sẽ giúp nhiều người khác tìm thấy nó.
-  it: Se Arke ti è utile, una ⭐ su GitHub aiuta altre persone a trovarlo.
-  pl: Jeśli Arke jest przydatny, ⭐ na GitHubie pomoże innym go znaleźć.
-  uk: Якщо Arke вам корисний, ⭐ на GitHub допоможе іншим його знайти.
+  en: "If Limen is useful to you, a ⭐ on GitHub helps other people find it."
+  zh-TW: "覺得 Limen 好用的話，到 GitHub 點個 ⭐，能讓更多人找到它。"
+  zh-CN: "觉得 Limen 好用的话，到 GitHub 点个 ⭐，能让更多人找到它。"
+  de: "Wenn Limen Ihnen nützlich ist, hilft ein ⭐ auf GitHub anderen, es zu finden."
+  es: "Si Limen le resulta útil, una ⭐ en GitHub ayuda a que otras personas lo encuentren."
+  pt-BR: "Se o Limen for útil para você, uma ⭐ no GitHub ajuda outras pessoas a encontrá-lo."
+  ja: "Limen が役に立ったら、GitHub で ⭐ を付けると、ほかの人が見つけやすくなります。"
+  ru: "Если Limen вам полезен, звезда ⭐ на GitHub поможет другим найти его."
+  fr: "Si Limen vous est utile, une ⭐ sur GitHub aide d'autres personnes à le trouver."
+  ko: "Limen가 도움이 되었다면 GitHub에서 ⭐를 눌러 다른 사람들이 찾을 수 있게 도와주세요."
+  th: "หาก Limen มีประโยชน์กับคุณ การกด ⭐ บน GitHub ช่วยให้คนอื่นพบ Limen ได้ง่ายขึ้น"
+  vi: Nếu thấy Limen hữu ích, một ⭐ trên GitHub sẽ giúp nhiều người khác tìm thấy nó.
+  it: Se Limen ti è utile, una ⭐ su GitHub aiuta altre persone a trovarlo.
+  pl: Jeśli Limen jest przydatny, ⭐ na GitHubie pomoże innym go znaleźć.
+  uk: Якщо Limen вам корисний, ⭐ на GitHub допоможе іншим його знайти.
+  sk: Ak je Limen pre vás užitočný, ⭐ na GitHube pomôže ďalším ľuďom ho nájsť.
+  cs: Pokud je Limen užitečný, ⭐ na GitHubu pomůže ostatním ho najít.
+
 whats_new.others:
   en: "Other new features and fixes"
   zh-TW: "其他新功能與修正"
@@ -965,10 +1199,13 @@ whats_new.others:
   it: Altre novità e correzioni
   pl: Inne nowe funkcje i poprawki
   uk: Інші нові функції та виправлення
+  sk: Ďalšie nové funkcie a opravy
+  cs: Další novinky a opravy
+
 whats_new.group_count:
   en: "%{heading} %{count}"
-  zh-TW: "%{heading} %{count} 項"
-  zh-CN: "%{heading} %{count} 项"
+  zh-TW: "%{heading} %{count}"
+  zh-CN: "%{heading} %{count}"
   de: "%{heading}: %{count}"
   es: "%{heading}: %{count}"
   pt-BR: "%{heading}: %{count}"
@@ -981,26 +1218,165 @@ whats_new.group_count:
   it: "%{heading} %{count}"
   pl: "%{heading}: %{count}"
   uk: "%{heading}: %{count}"
-whats_new.notice_title:
-  en: "Updated to %{version}"
-  zh-TW: "已更新到 %{version}"
-  zh-CN: "已更新到 %{version}"
-  de: Auf %{version} aktualisiert
-  es: Actualizado a %{version}
-  pt-BR: Atualizado para %{version}
-  ja: "%{version} に更新しました"
-  ru: "Обновлено до %{version}"
-  fr: "Mis à jour vers %{version}"
-  ko: "%{version}(으)로 업데이트되었습니다"
-  th: "อัปเดตเป็น %{version} แล้ว"
-  vi: Đã cập nhật lên %{version}
-  it: Aggiornato alla versione %{version}
-  pl: Zaktualizowano do %{version}
-  uk: Оновлено до %{version}
+  sk: "%{heading}: %{count}"
+  cs: "%{heading}: %{count}"
+
+whats_new.current_notes:
+  en: "This version’s changes"
+  zh-TW: "檢視本版更新"
+  zh-CN: "查看本版更新"
+  de: "Neuerungen dieser Version"
+  es: "Cambios de esta versión"
+  pt-BR: "Novidades desta versão"
+  ja: "このバージョンの変更点"
+  ru: "Изменения в этой версии"
+  fr: "Nouveautés de cette version"
+  ko: "이번 버전 변경 사항"
+  th: "สิ่งใหม่ในเวอร์ชันนี้"
+  vi: "Thay đổi của phiên bản này"
+  it: "Novità di questa versione"
+  pl: "Zmiany w tej wersji"
+  uk: "Зміни цієї версії"
+  sk: "Zmeny v tejto verzii"
+  cs: "Změny v této verzi"
+
+whats_new.current:
+  en: "Current version"
+  zh-TW: "目前版本"
+  zh-CN: "当前版本"
+  de: "Aktuelle Version"
+  es: "Versión actual"
+  pt-BR: "Versão atual"
+  ja: "現在のバージョン"
+  ru: "Текущая версия"
+  fr: "Version actuelle"
+  ko: "현재 버전"
+  th: "เวอร์ชันปัจจุบัน"
+  vi: "Phiên bản hiện tại"
+  it: "Versione attuale"
+  pl: "Bieżąca wersja"
+  uk: "Поточна версія"
+  sk: "Aktuálna verzia"
+  cs: "Aktuální verze"
+
+whats_new.previous:
+  en: "Before updating"
+  zh-TW: "更新前"
+  zh-CN: "更新前"
+  de: "Vor dem Update"
+  es: "Antes de actualizar"
+  pt-BR: "Antes de atualizar"
+  ja: "更新前"
+  ru: "До обновления"
+  fr: "Avant la mise à jour"
+  ko: "업데이트 전"
+  th: "ก่อนอัปเดต"
+  vi: "Trước khi cập nhật"
+  it: "Prima di aggiornare"
+  pl: "Przed aktualizacją"
+  uk: "До оновлення"
+  sk: "Pred aktualizáciou"
+  cs: "Před aktualizací"
+
+whats_new.next_version:
+  en: "New version"
+  zh-TW: "新版本"
+  zh-CN: "新版本"
+  de: "Neue Version"
+  es: "Nueva versión"
+  pt-BR: "Nova versão"
+  ja: "新しいバージョン"
+  ru: "Новая версия"
+  fr: "Nouvelle version"
+  ko: "새 버전"
+  th: "เวอร์ชันใหม่"
+  vi: "Phiên bản mới"
+  it: "Nuova versione"
+  pl: "Nowa wersja"
+  uk: "Нова версія"
+  sk: "Nová verzia"
+  cs: "Nová verze"
+
+whats_new.verified:
+  en: "Signature verified"
+  zh-TW: "簽章驗證通過"
+  zh-CN: "签名校验通过"
+  de: "Signatur geprüft"
+  es: "Firma verificada"
+  pt-BR: "Assinatura verificada"
+  ja: "署名を確認済み"
+  ru: "Подпись проверена"
+  fr: "Signature vérifiée"
+  ko: "서명 확인됨"
+  th: "ตรวจสอบลายเซ็นแล้ว"
+  vi: "Đã xác minh chữ ký"
+  it: "Firma verificata"
+  pl: "Zweryfikowano podpis"
+  uk: "Підпис перевірено"
+  sk: "Podpis overený"
+  cs: "Podpis ověřen"
+
+whats_new.later:
+  en: "Later"
+  zh-TW: "稍後"
+  zh-CN: "稍后"
+  de: "Später"
+  es: "Más tarde"
+  pt-BR: "Mais tarde"
+  ja: "後で"
+  ru: "Позже"
+  fr: "Plus tard"
+  ko: "나중에"
+  th: "ภายหลัง"
+  vi: "Để sau"
+  it: "Più tardi"
+  pl: "Później"
+  uk: "Пізніше"
+  sk: "Neskôr"
+  cs: "Později"
+
+whats_new.summary:
+  en: "What’s new in Limen %{version}"
+  zh-TW: "Limen %{version} 的更新內容"
+  zh-CN: "Limen %{version} 的更新内容"
+  de: "Neu in Limen %{version}"
+  es: "Novedades de Limen %{version}"
+  pt-BR: "Novidades do Limen %{version}"
+  ja: "Limen %{version} の更新内容"
+  ru: "Что нового в Limen %{version}"
+  fr: "Nouveautés de Limen %{version}"
+  ko: "Limen %{version} 업데이트 내용"
+  th: "สิ่งใหม่ใน Limen %{version}"
+  vi: "Có gì mới trong Limen %{version}"
+  it: "Novità di Limen %{version}"
+  pl: "Nowości w Limen %{version}"
+  uk: "Що нового в Limen %{version}"
+  sk: "Novinky v Limen %{version}"
+  cs: "Novinky v Limen %{version}"
+
+whats_new.ready:
+  en: "Limen %{version} is ready"
+  zh-TW: "Limen %{version} 已準備就緒"
+  zh-CN: "Limen %{version} 已准备就绪"
+  de: "Limen %{version} ist bereit"
+  es: "Limen %{version} está listo"
+  pt-BR: "Limen %{version} está pronto"
+  ja: "Limen %{version} の準備完了"
+  ru: "Limen %{version} готов к установке"
+  fr: "Limen %{version} est prêt"
+  ko: "Limen %{version} 준비 완료"
+  th: "Limen %{version} พร้อมแล้ว"
+  vi: "Limen %{version} đã sẵn sàng"
+  it: "Limen %{version} è pronto"
+  pl: "Limen %{version} jest gotowy"
+  uk: "Limen %{version} готовий"
+  sk: "Limen %{version} je pripravený"
+  cs: "Limen %{version} je připraven"
+
 whats_new.notice_open:
   en: "See what changed"
-  zh-TW: "看改了什麼"
-  zh-CN: "看改了什么"
+  zh-TW: "檢視詳細記錄"
+  zh-CN: "查看详细日志"
   de: Änderungen ansehen
   es: Ver qué cambió
   pt-BR: Ver o que mudou
@@ -1013,6 +1389,9 @@ whats_new.notice_open:
   it: Scopri cosa è cambiato
   pl: Zobacz, co się zmieniło
   uk: Переглянути зміни
+  sk: Pozrieť, čo sa zmenilo
+  cs: Zobrazit změny
+
 welcome.later_hint:
   en: "You can change these later in Settings › General and Settings › Integration"
   zh-TW: "之後可以在 設定 › 一般 與 設定 › 整合 更改"
@@ -1029,23 +1408,29 @@ welcome.later_hint:
   it: Puoi cambiarle in seguito in Impostazioni › Generali e Impostazioni › Integrazione
   pl: Możesz to później zmienić w obszarach Ustawienia › Ogólne i Ustawienia › Integracja
   uk: Це можна змінити пізніше в розділах Налаштування › Загальні та Налаштування › Інтеграція
+  sk: Môžete to neskôr zmeniť v časti Nastavenia › Všeobecné a Nastavenia › Integrácia
+  cs: Tato nastavení můžete později změnit v části Nastavení › Obecné a Nastavení › Integrace
 # ─── Welcome page sections (first run, Settings > About, command palette)
+
 onboarding.welcome:
-  en: "Welcome to Arke"
-  zh-TW: "歡迎使用 Arke"
-  zh-CN: "欢迎使用 Arke"
-  de: "Willkommen bei Arke"
-  es: "Le damos la bienvenida a Arke"
-  pt-BR: "Boas-vindas ao Arke"
-  ja: "Arke へようこそ"
-  ru: "Добро пожаловать в Arke"
-  fr: "Bienvenue dans Arke"
-  ko: "Arke에 오신 것을 환영합니다"
-  th: "ยินดีต้อนรับสู่ Arke"
-  vi: Chào mừng bạn đến với Arke
-  it: Ti diamo il benvenuto in Arke
-  pl: Witamy w Arke
-  uk: Вітаємо в Arke
+  en: "Welcome to Limen"
+  zh-TW: "歡迎使用 Limen"
+  zh-CN: "欢迎使用 Limen"
+  de: "Willkommen bei Limen"
+  es: "Le damos la bienvenida a Limen"
+  pt-BR: "Boas-vindas ao Limen"
+  ja: "Limen へようこそ"
+  ru: "Добро пожаловать в Limen"
+  fr: "Bienvenue dans Limen"
+  ko: "Limen에 오신 것을 환영합니다"
+  th: "ยินดีต้อนรับสู่ Limen"
+  vi: Chào mừng bạn đến với Limen
+  it: Ti diamo il benvenuto in Limen
+  pl: Witamy w Limen
+  uk: Вітаємо в Limen
+  sk: Vitajte v Limen
+  cs: Vítejte v Limen
+
 onboarding.source_title:
   en: "Where are you coming from?"
   zh-TW: "你之前用哪個檔案管理工具？"
@@ -1062,22 +1447,28 @@ onboarding.source_title:
   it: Da quale programma arrivi?
   pl: Z jakiego programu przechodzisz?
   uk: Яким файловим менеджером ви користувалися раніше?
+  sk: Z akého programu prechádzate?
+  cs: Odkud přicházíte?
+
 onboarding.source_desc:
-  en: "Arke can work the way you're used to. Everything can be changed later in Settings."
-  zh-TW: "Arke 可以照你習慣的方式運作。之後都能在設定裡更改。"
-  zh-CN: "Arke 可以按你习惯的方式工作。之后都能在设置中更改。"
-  de: "Arke kann so arbeiten, wie Sie es gewohnt sind. Alles lässt sich später in den Einstellungen ändern."
-  es: "Arke puede funcionar como está acostumbrado. Puede cambiarlo todo más tarde en Configuración."
-  pt-BR: "O Arke pode funcionar do jeito que você está acostumado. Tudo pode ser mudado depois em Configurações."
+  en: "Limen can work the way you're used to. Everything can be changed later in Settings."
+  zh-TW: "Limen 可以照你習慣的方式運作。之後都能在設定裡更改。"
+  zh-CN: "Limen 可以按你习惯的方式工作。之后都能在设置中更改。"
+  de: "Limen kann so arbeiten, wie Sie es gewohnt sind. Alles lässt sich später in den Einstellungen ändern."
+  es: "Limen puede funcionar como está acostumbrado. Puede cambiarlo todo más tarde en Configuración."
+  pt-BR: "O Limen pode funcionar do jeito que você está acostumado. Tudo pode ser mudado depois em Configurações."
   ja: "使い慣れた動作に合わせられます。あとから [設定] ですべて変更できます。"
-  ru: "Arke может работать так, как вы привыкли. Все можно изменить позже в параметрах."
-  fr: "Arke peut fonctionner comme vous en avez l'habitude. Tout peut être modifié plus tard dans les paramètres."
-  ko: "Arke는 익숙한 방식대로 동작할 수 있습니다. 모든 항목은 나중에 설정에서 변경할 수 있습니다."
-  th: "Arke ทำงานได้ตามแบบที่คุณคุ้นเคย เปลี่ยนทุกอย่างได้ภายหลังในการตั้งค่า"
-  vi: Arke có thể hoạt động theo cách bạn quen dùng. Mọi thứ đều có thể thay đổi sau trong Cài đặt.
-  it: Arke può funzionare come sei abituato. Tutto si può cambiare in seguito nelle Impostazioni.
-  pl: Arke może działać tak, jak jesteś przyzwyczajony. Wszystko można później zmienić w Ustawieniach.
-  uk: Arke може працювати так, як вам звично. Усе можна змінити пізніше в налаштуваннях.
+  ru: "Limen может работать так, как вы привыкли. Все можно изменить позже в параметрах."
+  fr: "Limen peut fonctionner comme vous en avez l'habitude. Tout peut être modifié plus tard dans les paramètres."
+  ko: "Limen는 익숙한 방식대로 동작할 수 있습니다. 모든 항목은 나중에 설정에서 변경할 수 있습니다."
+  th: "Limen ทำงานได้ตามแบบที่คุณคุ้นเคย เปลี่ยนทุกอย่างได้ภายหลังในการตั้งค่า"
+  vi: Limen có thể hoạt động theo cách bạn quen dùng. Mọi thứ đều có thể thay đổi sau trong Cài đặt.
+  it: Limen può funzionare come sei abituato. Tutto si può cambiare in seguito nelle Impostazioni.
+  pl: Limen może działać tak, jak jesteś przyzwyczajony. Wszystko można później zmienić w Ustawieniach.
+  uk: Limen може працювати так, як вам звично. Усе можна змінити пізніше в налаштуваннях.
+  sk: Limen môže fungovať tak, ako ste zvyknutí. Všetko je možné neskôr zmeniť v Nastaveniach.
+  cs: Limen může fungovat tak, jak jste zvyklí. Vše lze později změnit v Nastavení.
+
 onboarding.from_explorer:
   en: "Windows File Explorer"
   zh-TW: "Windows 檔案總管"
@@ -1094,6 +1485,9 @@ onboarding.from_explorer:
   it: Esplora file di Windows
   pl: Eksplorator plików systemu Windows
   uk: Провідник Windows
+  sk: Prieskumník Windows
+  cs: Průzkumník souborů ve Windows
+
 onboarding.changes:
   en: "Get started changes:"
   zh-TW: "按「開始使用」後會變更："
@@ -1110,22 +1504,28 @@ onboarding.changes:
   it: "Con Inizia cambia:"
   pl: "Po wybraniu opcji Rozpocznij zmieni się:"
   uk: "Після «Почати» буде змінено:"
+  sk: "Po výbere možnosti Začať sa zmení:"
+  cs: "Po spuštění se změní:"
+
 onboarding.no_changes:
-  en: "Arke already works this way."
-  zh-TW: "Arke 已經是這樣設定了。"
-  zh-CN: "Arke 已经是这样设置的。"
-  de: "Arke ist bereits so eingestellt."
-  es: "Arke ya funciona así."
-  pt-BR: "O Arke já funciona assim."
-  ja: "Arke はすでにこの設定です。"
-  ru: "Arke уже работает так."
-  fr: "Arke fonctionne déjà ainsi."
-  ko: "Arke는 이미 이렇게 동작합니다."
-  th: "Arke ทำงานแบบนี้อยู่แล้ว"
-  vi: Arke đã hoạt động theo cách này rồi.
-  it: Arke funziona già in questo modo.
-  pl: Arke już tak działa.
-  uk: Arke вже працює так.
+  en: "Limen already works this way."
+  zh-TW: "Limen 已經是這樣設定了。"
+  zh-CN: "Limen 已经是这样设置的。"
+  de: "Limen ist bereits so eingestellt."
+  es: "Limen ya funciona así."
+  pt-BR: "O Limen já funciona assim."
+  ja: "Limen はすでにこの設定です。"
+  ru: "Limen уже работает так."
+  fr: "Limen fonctionne déjà ainsi."
+  ko: "Limen는 이미 이렇게 동작합니다."
+  th: "Limen ทำงานแบบนี้อยู่แล้ว"
+  vi: Limen đã hoạt động theo cách này rồi.
+  it: Limen funziona già in questo modo.
+  pl: Limen już tak działa.
+  uk: Limen вже працює так.
+  sk: Limen už takto funguje.
+  cs: Limen už takto funguje.
+
 onboarding.column:
   en: "%{name} column"
   zh-TW: "「%{name}」欄"
@@ -1142,6 +1542,9 @@ onboarding.column:
   it: Colonna “%{name}”
   pl: Kolumna „%{name}”
   uk: Стовпець «%{name}»
+  sk: Stĺpec „%{name}“
+  cs: Sloupec „%{name}“
+
 onboarding.on:
   en: "On"
   zh-TW: "開啟"
@@ -1158,6 +1561,9 @@ onboarding.on:
   it: Attivo
   pl: Włączone
   uk: Увімкнено
+  sk: Zapnuté
+  cs: Zapnuto
+
 onboarding.off:
   en: "Off"
   zh-TW: "關閉"
@@ -1174,70 +1580,85 @@ onboarding.off:
   it: Disattivato
   pl: Wyłączone
   uk: Вимкнено
-onboarding.look_title:
-  en: "Pick a look"
-  zh-TW: "選擇外觀"
-  zh-CN: "选择外观"
-  de: "Aussehen wählen"
-  es: "Elija una apariencia"
-  pt-BR: "Escolha a aparência"
-  ja: "外観を選ぶ"
-  ru: "Выберите оформление"
-  fr: "Choisissez une apparence"
-  ko: "모양 선택"
-  th: "เลือกรูปลักษณ์"
-  vi: Chọn giao diện
-  it: Scegli un aspetto
-  pl: Wybierz wygląd
-  uk: Виберіть вигляд
+  sk: Vypnuté
+  cs: Vypnuto
+
 onboarding.look_desc:
-  en: "Changes show right away."
-  zh-TW: "選了馬上套用。"
-  zh-CN: "选择后立即生效。"
-  de: "Änderungen sind sofort zu sehen."
-  es: "Los cambios se ven al instante."
-  pt-BR: "As mudanças aparecem na hora."
-  ja: "選ぶとすぐに反映されます。"
-  ru: "Изменения видны сразу."
-  fr: "Les changements s'appliquent tout de suite."
-  ko: "변경 사항이 바로 표시됩니다."
-  th: "การเปลี่ยนแปลงจะแสดงทันที"
-  vi: Thay đổi được áp dụng ngay.
-  it: Le modifiche si vedono subito.
-  pl: Zmiany są widoczne od razu.
-  uk: Зміни застосовуються одразу.
+  en: "Changes apply after confirmation."
+  zh-TW: "確認後才會套用。"
+  zh-CN: "确认后生效。"
+  de: "Änderungen gelten nach der Bestätigung."
+  es: "Los cambios se aplican al confirmar."
+  pt-BR: "As alterações serão aplicadas após a confirmação."
+  ja: "確定後に反映されます。"
+  ru: "Изменения вступят в силу после подтверждения."
+  fr: "Les changements s’appliquent après confirmation."
+  ko: "확인 후 적용됩니다."
+  th: "การเปลี่ยนแปลงจะมีผลหลังยืนยัน"
+  vi: "Các thay đổi có hiệu lực sau khi xác nhận."
+  it: "Le modifiche si applicano dopo la conferma."
+  pl: "Zmiany zostaną zastosowane po potwierdzeniu."
+  uk: "Зміни набудуть чинності після підтвердження."
+  sk: "Zmeny sa použijú po potvrdení."
+  cs: "Změny se projeví po potvrzení."
+
+limen.route_replaced:
+  en: "Use the new route"
+  zh-TW: "改用新線路"
+  zh-CN: "改用新线路"
+  de: "Neue Route verwenden"
+  es: "Usar la nueva ruta"
+  pt-BR: "Usar a nova rota"
+  ja: "新しい経路を使う"
+  ru: "Использовать новый маршрут"
+  fr: "Utiliser le nouvel itinéraire"
+  ko: "새 경로 사용"
+  th: "ใช้เส้นทางใหม่"
+  vi: "Dùng tuyến mới"
+  it: "Usa il nuovo percorso"
+  pl: "Użyj nowej trasy"
+  uk: "Використовувати новий маршрут"
+  sk: "Použiť novú trasu"
+  cs: "Použít novou trasu"
+
 onboarding.connect_title:
-  en: "Open folders in Arke?"
-  zh-TW: "要用 Arke 開啟資料夾嗎？"
-  zh-CN: "要用 Arke 打开文件夹吗？"
-  de: "Ordner in Arke öffnen?"
-  es: "¿Abrir carpetas en Arke?"
-  pt-BR: "Abrir pastas no Arke?"
-  ja: "フォルダーを Arke で開きますか?"
-  ru: "Открывать папки в Arke?"
-  fr: "Ouvrir les dossiers dans Arke ?"
-  ko: "Arke에서 폴더를 여시겠습니까?"
-  th: "เปิดโฟลเดอร์ใน Arke ไหม"
-  vi: Mở thư mục bằng Arke?
-  it: Aprire le cartelle in Arke?
-  pl: Otwierać foldery w Arke?
-  uk: Відкривати папки в Arke?
+  en: "Open folders in Limen?"
+  zh-TW: "要用 Limen 開啟資料夾嗎？"
+  zh-CN: "要用 Limen 打开文件夹吗？"
+  de: "Ordner in Limen öffnen?"
+  es: "¿Abrir carpetas en Limen?"
+  pt-BR: "Abrir pastas no Limen?"
+  ja: "フォルダーを Limen で開きますか?"
+  ru: "Открывать папки в Limen?"
+  fr: "Ouvrir les dossiers dans Limen ?"
+  ko: "Limen에서 폴더를 여시겠습니까?"
+  th: "เปิดโฟลเดอร์ใน Limen ไหม"
+  vi: Mở thư mục bằng Limen?
+  it: Aprire le cartelle in Limen?
+  pl: Otwierać foldery w Limen?
+  uk: Відкривати папки в Limen?
+  sk: Otvárať priečinky v Limen?
+  cs: Otevírat složky v Limen?
+
 onboarding.connect_desc:
-  en: "Choose how much of File Explorer's work Arke takes on."
-  zh-TW: "選擇要讓 Arke 接手多少檔案總管的工作。"
-  zh-CN: "选择让 Arke 接手多少文件资源管理器的工作。"
-  de: "Wählen Sie, wie viel Arke vom Datei-Explorer übernimmt."
-  es: "Elija cuánto del trabajo del Explorador de archivos asume Arke."
-  pt-BR: "Escolha quanto do trabalho do Explorador de Arquivos o Arke assume."
-  ja: "エクスプローラーの役割をどこまで Arke に任せるかを選びます。"
-  ru: "Выберите, какую часть работы Проводника возьмет на себя Arke."
-  fr: "Choisissez la part du travail de l'Explorateur de fichiers qu'Arke reprend."
-  ko: "파일 탐색기의 역할을 Arke가 어디까지 맡을지 선택하세요."
-  th: "เลือกว่าจะให้ Arke รับช่วงงานของ File Explorer มากน้อยเพียงใด"
-  vi: Chọn mức độ Arke đảm nhận công việc của File Explorer.
-  it: Scegli quanto del lavoro di Esplora file deve svolgere Arke.
-  pl: Wybierz, jak dużo pracy Eksploratora plików ma przejąć Arke.
-  uk: Виберіть, яку частину роботи Провідника Arke візьме на себе.
+  en: "Choose how much of File Explorer's work Limen takes on."
+  zh-TW: "選擇要讓 Limen 接手多少檔案總管的工作。"
+  zh-CN: "选择让 Limen 接手多少文件资源管理器的工作。"
+  de: "Wählen Sie, wie viel Limen vom Datei-Explorer übernimmt."
+  es: "Elija cuánto del trabajo del Explorador de archivos asume Limen."
+  pt-BR: "Escolha quanto do trabalho do Explorador de Arquivos o Limen assume."
+  ja: "エクスプローラーの役割をどこまで Limen に任せるかを選びます。"
+  ru: "Выберите, какую часть работы Проводника возьмет на себя Limen."
+  fr: "Choisissez la part du travail de l'Explorateur de fichiers qu'Limen reprend."
+  ko: "파일 탐색기의 역할을 Limen가 어디까지 맡을지 선택하세요."
+  th: "เลือกว่าจะให้ Limen รับช่วงงานของ File Explorer มากน้อยเพียงใด"
+  vi: Chọn mức độ Limen đảm nhận công việc của File Explorer.
+  it: Scegli quanto del lavoro di Esplora file deve svolgere Limen.
+  pl: Wybierz, jak dużo pracy Eksploratora plików ma przejąć Limen.
+  uk: Виберіть, яку частину роботи Провідника Limen візьме на себе.
+  sk: Vyberte, koľko práce Prieskumníka má Limen prevziať.
+  cs: Zvolte, kolik práce Průzkumníku souborů má Limen převzít.
+
 onboarding.takeover_off:
   en: "Keep File Explorer"
   zh-TW: "繼續用檔案總管"
@@ -1254,8 +1675,11 @@ onboarding.takeover_off:
   it: Mantieni Esplora file
   pl: Zachowaj Eksplorator plików
   uk: Залишити Провідник
+  sk: Ponechať Prieskumník
+  cs: Ponechat Průzkumník souborů
 # The same choice on Linux, where the desktop's own file manager (GNOME Files, Dolphin...) opens
 # folders until Arke does.
+
 onboarding.takeover_off_linux:
   en: "Keep the current file manager"
   zh-TW: "繼續用目前的檔案管理員"
@@ -1272,38 +1696,47 @@ onboarding.takeover_off_linux:
   it: Mantieni il gestore file attuale
   pl: Zachowaj obecny menedżer plików
   uk: Залишити поточний файловий менеджер
+  sk: Ponechať súčasného správcu súborov
+  cs: Ponechat stávající správce souborů
+
 onboarding.takeover_off_desc:
-  en: "Arke opens only when you start it"
-  zh-TW: "只有你自己啟動時才開 Arke"
-  zh-CN: "只有你自己启动时才打开 Arke"
-  de: "Arke öffnet sich nur, wenn Sie es starten"
-  es: "Arke solo se abre cuando usted lo inicia"
-  pt-BR: "O Arke só abre quando você o inicia"
-  ja: "Arke は自分で起動したときだけ開きます"
-  ru: "Arke открывается только когда вы его запускаете"
-  fr: "Arke ne s'ouvre que lorsque vous le lancez"
-  ko: "Arke는 직접 실행할 때만 열립니다"
-  th: "Arke จะเปิดเมื่อคุณเริ่มใช้งานเองเท่านั้น"
-  vi: Arke chỉ mở khi bạn tự khởi động nó
-  it: Arke si apre solo quando lo avvii tu
-  pl: Arke otwiera się tylko po jego uruchomieniu
-  uk: Arke відкривається, лише коли ви його запустите
+  en: "Limen opens only when you start it"
+  zh-TW: "只有自己啟動時才開 Limen"
+  zh-CN: "只有你自己启动时才打开 Limen"
+  de: "Limen öffnet sich nur, wenn Sie es starten"
+  es: "Limen solo se abre cuando usted lo inicia"
+  pt-BR: "O Limen só abre quando você o inicia"
+  ja: "Limen は自分で起動したときだけ開きます"
+  ru: "Limen открывается только когда вы его запускаете"
+  fr: "Limen ne s'ouvre que lorsque vous le lancez"
+  ko: "Limen는 직접 실행할 때만 열립니다"
+  th: "Limen จะเปิดเมื่อคุณเริ่มใช้งานเองเท่านั้น"
+  vi: Limen chỉ mở khi bạn tự khởi động nó
+  it: Limen si apre solo quando lo avvii tu
+  pl: Limen otwiera się tylko po jego uruchomieniu
+  uk: Limen відкривається, лише коли ви його запустите
+  sk: Limen sa otvorí iba po jeho spustení
+  cs: Limen se otevře, pouze když ho spustíte
+
 onboarding.takeover_folders_desc:
-  en: "Folders from other apps open in Arke"
-  zh-TW: "其他程式開的資料夾改用 Arke 開啟"
-  zh-CN: "其他程序打开的文件夹改用 Arke 打开"
-  de: "Ordner aus anderen Apps öffnen sich in Arke"
-  es: "Las carpetas de otras aplicaciones se abren en Arke"
-  pt-BR: "Pastas de outros apps abrem no Arke"
-  ja: "ほかのアプリのフォルダーを Arke で開きます"
-  ru: "Папки из других приложений открываются в Arke"
-  fr: "Les dossiers d'autres applications s'ouvrent dans Arke"
-  ko: "다른 앱의 폴더를 Arke에서 엽니다"
-  th: "โฟลเดอร์จากแอปอื่นจะเปิดใน Arke"
-  vi: Thư mục từ các ứng dụng khác sẽ mở trong Arke
-  it: Le cartelle aperte da altre app si aprono in Arke
-  pl: Foldery z innych aplikacji otwierają się w Arke
-  uk: Папки з інших застосунків відкриваються в Arke
+  en: "Folders from other apps open in Limen"
+  zh-TW: "其他程式打開的資料夾改由 Limen 開啟"
+  zh-CN: "其他程序打开的文件夹改用 Limen 打开"
+  de: "Ordner aus anderen Apps öffnen sich in Limen"
+  es: "Las carpetas de otras aplicaciones se abren en Limen"
+  pt-BR: "Pastas de outros apps abrem no Limen"
+  ja: "ほかのアプリのフォルダーを Limen で開きます"
+  ru: "Папки из других приложений открываются в Limen"
+  fr: "Les dossiers d'autres applications s'ouvrent dans Limen"
+  ko: "다른 앱의 폴더를 Limen에서 엽니다"
+  th: "โฟลเดอร์จากแอปอื่นจะเปิดใน Limen"
+  vi: Thư mục từ các ứng dụng khác sẽ mở trong Limen
+  it: Le cartelle aperte da altre app si aprono in Limen
+  pl: Foldery z innych aplikacji otwierają się w Limen
+  uk: Папки з інших застосунків відкриваються в Limen
+  sk: Priečinky z iných aplikácií sa otvoria v Limen
+  cs: Složky z jiných aplikací se otevřou v Limen
+
 onboarding.takeover_all:
   en: "Also Win+E"
   zh-TW: "連 Win+E 也是"
@@ -1320,38 +1753,47 @@ onboarding.takeover_all:
   it: Anche Win+E
   pl: Także Win+E
   uk: Також Win+E
+  sk: Aj Win+E
+  cs: Také Win+E
+
 onboarding.takeover_all_desc:
-  en: "Win+E and the File Explorer icon open Arke too"
-  zh-TW: "Win+E 和檔案總管圖示也開 Arke"
-  zh-CN: "Win+E 和文件资源管理器图标也打开 Arke"
-  de: "Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Arke"
-  es: "Win+E y el icono del Explorador también abren Arke"
-  pt-BR: "Win+E e o ícone do Explorador também abrem o Arke"
-  ja: "Win+E とエクスプローラーのアイコンでも Arke を開きます"
-  ru: "Win+E и значок Проводника тоже открывают Arke"
-  fr: "Win+E et l'icône de l'Explorateur de fichiers ouvrent aussi Arke"
-  ko: "Win+E와 파일 탐색기 아이콘으로도 Arke를 엽니다"
-  th: "Win+E และไอคอน File Explorer จะเปิด Arke ด้วย"
-  vi: Win+E và biểu tượng File Explorer cũng mở Arke
-  it: Win+E e l’icona di Esplora file aprono anche Arke
-  pl: Win+E i ikona Eksploratora plików również otwierają Arke
-  uk: Win+E і значок Провідника теж відкривають Arke
+  en: "Win+E and the File Explorer icon open Limen too"
+  zh-TW: "Win+E 和檔案總管圖示也開 Limen"
+  zh-CN: "Win+E 和文件资源管理器图标也打开 Limen"
+  de: "Win+E und das Datei-Explorer-Symbol öffnen ebenfalls Limen"
+  es: "Win+E y el icono del Explorador también abren Limen"
+  pt-BR: "Win+E e o ícone do Explorador também abrem o Limen"
+  ja: "Win+E とエクスプローラーのアイコンでも Limen を開きます"
+  ru: "Win+E и значок Проводника тоже открывают Limen"
+  fr: "Win+E et l'icône de l'Explorateur de fichiers ouvrent aussi Limen"
+  ko: "Win+E와 파일 탐색기 아이콘으로도 Limen를 엽니다"
+  th: "Win+E และไอคอน File Explorer จะเปิด Limen ด้วย"
+  vi: Win+E và biểu tượng File Explorer cũng mở Limen
+  it: Win+E e l’icona di Esplora file aprono anche Limen
+  pl: Win+E i ikona Eksploratora plików również otwierają Limen
+  uk: Win+E і значок Провідника теж відкривають Limen
+  sk: Win+E a ikona Prieskumníka otvoria tiež Limen
+  cs: Win+E a ikona Průzkumníku souborů otevřou také Limen
+
 onboarding.registry_note:
-  en: "Arke registers itself for your account only, under HKEY_CURRENT_USER\\Software\\Classes. Turning it off puts back exactly what was there."
-  zh-TW: "Arke 只為你的帳戶登錄，位置在 HKEY_CURRENT_USER\\Software\\Classes。關閉時會原樣還原。"
-  zh-CN: "Arke 只为你的账户注册，位置在 HKEY_CURRENT_USER\\Software\\Classes。关闭时会原样还原。"
-  de: "Arke registriert sich nur für Ihr Konto unter HKEY_CURRENT_USER\\Software\\Classes. Beim Ausschalten wird genau der vorherige Zustand wiederhergestellt."
-  es: "Arke se registra solo para su cuenta, en HKEY_CURRENT_USER\\Software\\Classes. Al desactivarlo se restaura exactamente lo que había."
-  pt-BR: "O Arke se registra só para a sua conta, em HKEY_CURRENT_USER\\Software\\Classes. Ao desativar, tudo volta exatamente como estava."
-  ja: "Arke は HKEY_CURRENT_USER\\Software\\Classes に、このアカウントだけを対象に登録します。オフにすると元の状態にそのまま戻ります。"
-  ru: "Arke регистрируется только для вашей учетной записи, в HKEY_CURRENT_USER\\Software\\Classes. Если отключить, все возвращается точно как было."
-  fr: "Arke s'enregistre uniquement pour votre compte, sous HKEY_CURRENT_USER\\Software\\Classes. Le désactiver remet exactement ce qui était là."
-  ko: "Arke는 HKEY_CURRENT_USER\\Software\\Classes 아래에 현재 계정에 대해서만 등록됩니다. 끄면 원래 상태 그대로 되돌립니다."
-  th: "Arke ลงทะเบียนเฉพาะบัญชีของคุณ ภายใต้ HKEY_CURRENT_USER\\Software\\Classes เมื่อปิดใช้งาน ระบบจะคืนค่าเดิมทุกประการ"
-  vi: "Arke chỉ đăng ký cho tài khoản của bạn, trong HKEY_CURRENT_USER\\Software\\Classes. Khi tắt đi, mọi thứ được trả về đúng như trước."
-  it: "Arke si registra solo per il tuo account, in HKEY_CURRENT_USER\\Software\\Classes. Se lo disattivi, viene ripristinato esattamente ciò che c’era."
-  pl: "Arke rejestruje się tylko dla Twojego konta, w HKEY_CURRENT_USER\\Software\\Classes. Wyłączenie przywraca dokładnie to, co tam było."
-  uk: "Arke реєструється лише для вашого облікового запису, у HKEY_CURRENT_USER\\Software\\Classes. Вимкнення повертає все, як було."
+  en: "Limen registers itself for your account only, under HKEY_CURRENT_USER\\Software\\Classes. Turning it off puts back exactly what was there."
+  zh-TW: "Limen 只為你的帳戶登錄，位置在 HKEY_CURRENT_USER\\Software\\Classes。關閉時會原樣還原。"
+  zh-CN: "Limen 只为你的账户注册，位置在 HKEY_CURRENT_USER\\Software\\Classes。关闭时会原样还原。"
+  de: "Limen registriert sich nur für Ihr Konto unter HKEY_CURRENT_USER\\Software\\Classes. Beim Ausschalten wird genau der vorherige Zustand wiederhergestellt."
+  es: "Limen se registra solo para su cuenta, en HKEY_CURRENT_USER\\Software\\Classes. Al desactivarlo se restaura exactamente lo que había."
+  pt-BR: "O Limen se registra só para a sua conta, em HKEY_CURRENT_USER\\Software\\Classes. Ao desativar, tudo volta exatamente como estava."
+  ja: "Limen は HKEY_CURRENT_USER\\Software\\Classes に、このアカウントだけを対象に登録します。オフにすると元の状態にそのまま戻ります。"
+  ru: "Limen регистрируется только для вашей учетной записи, в HKEY_CURRENT_USER\\Software\\Classes. Если отключить, все возвращается точно как было."
+  fr: "Limen s'enregistre uniquement pour votre compte, sous HKEY_CURRENT_USER\\Software\\Classes. Le désactiver remet exactement ce qui était là."
+  ko: "Limen는 HKEY_CURRENT_USER\\Software\\Classes 아래에 현재 계정에 대해서만 등록됩니다. 끄면 원래 상태 그대로 되돌립니다."
+  th: "Limen ลงทะเบียนเฉพาะบัญชีของคุณ ภายใต้ HKEY_CURRENT_USER\\Software\\Classes เมื่อปิดใช้งาน ระบบจะคืนค่าเดิมทุกประการ"
+  vi: "Limen chỉ đăng ký cho tài khoản của bạn, trong HKEY_CURRENT_USER\\Software\\Classes. Khi tắt đi, mọi thứ được trả về đúng như trước."
+  it: "Limen si registra solo per il tuo account, in HKEY_CURRENT_USER\\Software\\Classes. Se lo disattivi, viene ripristinato esattamente ciò che c’era."
+  pl: "Limen rejestruje się tylko dla Twojego konta, w HKEY_CURRENT_USER\\Software\\Classes. Wyłączenie przywraca dokładnie to, co tam było."
+  uk: "Limen реєструється лише для вашого облікового запису, у HKEY_CURRENT_USER\\Software\\Classes. Вимкнення повертає все, як було."
+  sk: "Limen sa registruje iba pre váš účet, v HKEY_CURRENT_USER\\Software\\Classes. Vypnutím sa obnoví presne to, čo tam bolo."
+  cs: "Limen se registruje pouze pro váš účet, v HKEY_CURRENT_USER\\Software\\Classes. Vypnutím se vrátí přesně to, co tam bylo."
+
 onboarding.registry_none:
   en: "Nothing changes in Windows."
   zh-TW: "不會變更 Windows 的任何設定。"
@@ -1368,22 +1810,28 @@ onboarding.registry_none:
   it: Non cambia nulla in Windows.
   pl: W systemie Windows nic się nie zmienia.
   uk: У Windows нічого не змінюється.
+  sk: V systéme Windows sa nič nemení.
+  cs: Ve Windows se nic nemění.
+
 onboarding.background_needed:
-  en: "Needed to open folders in Arke"
-  zh-TW: "用 Arke 開啟資料夾時必須開著"
-  zh-CN: "用 Arke 打开文件夹时必须开启"
-  de: "Nötig, um Ordner in Arke zu öffnen"
-  es: "Necesario para abrir carpetas en Arke"
-  pt-BR: "Necessário para abrir pastas no Arke"
-  ja: "フォルダーを Arke で開くには必要です"
-  ru: "Нужно, чтобы открывать папки в Arke"
-  fr: "Nécessaire pour ouvrir les dossiers dans Arke"
-  ko: "Arke에서 폴더를 열려면 필요합니다"
-  th: "จำเป็นสำหรับการเปิดโฟลเดอร์ใน Arke"
-  vi: Cần có để mở thư mục bằng Arke
-  it: Necessario per aprire le cartelle in Arke
-  pl: Wymagane do otwierania folderów w Arke
-  uk: Потрібно для відкриття папок в Arke
+  en: "Needed to open folders in Limen"
+  zh-TW: "用 Limen 開啟資料夾時需要開著"
+  zh-CN: "用 Limen 打开文件夹时必须开启"
+  de: "Nötig, um Ordner in Limen zu öffnen"
+  es: "Necesario para abrir carpetas en Limen"
+  pt-BR: "Necessário para abrir pastas no Limen"
+  ja: "フォルダーを Limen で開くには必要です"
+  ru: "Нужно, чтобы открывать папки в Limen"
+  fr: "Nécessaire pour ouvrir les dossiers dans Limen"
+  ko: "Limen에서 폴더를 열려면 필요합니다"
+  th: "จำเป็นสำหรับการเปิดโฟลเดอร์ใน Limen"
+  vi: Cần có để mở thư mục bằng Limen
+  it: Necessario per aprire le cartelle in Limen
+  pl: Wymagane do otwierania folderów w Limen
+  uk: Потрібно для відкриття папок в Limen
+  sk: Potrebné na otváranie priečinkov v Limen
+  cs: Potřebné pro otevírání složek v Limen
+
 onboarding.pins_title:
   en: "Bring your Quick access folders"
   zh-TW: "帶入快速存取的資料夾"
@@ -1400,6 +1848,9 @@ onboarding.pins_title:
   it: Porta le cartelle di Accesso rapido
   pl: Przenieś foldery z Szybkiego dostępu
   uk: Перенесіть папки зі «Швидкого доступу»
+  sk: Preniesť priečinky z Rýchleho prístupu
+  cs: Převezměte složky z Rychlého přístupu
+
 onboarding.pins_desc:
   en: "Folders pinned in File Explorer, added to your favorites. File Explorer stays as it is."
   zh-TW: "把檔案總管裡釘選的資料夾加到最愛。檔案總管不會被更動。"
@@ -1416,6 +1867,9 @@ onboarding.pins_desc:
   it: Le cartelle fissate in Esplora file vengono aggiunte ai preferiti. Esplora file resta invariato.
   pl: Foldery przypięte w Eksploratorze plików zostaną dodane do ulubionych. Eksplorator plików pozostanie bez zmian.
   uk: Папки, закріплені в Провіднику, додаються до вашого вибраного. Провідник лишається без змін.
+  sk: Priečinky pripnuté v Prieskumníkovi sa pridajú do obľúbených. Prieskumník zostane nezmenený.
+  cs: Složky připnuté v Průzkumníku souborů se přidají do oblíbených. Průzkumník souborů zůstane beze změny.
+
 onboarding.pins_reading:
   en: "Reading Quick access…"
   zh-TW: "正在讀取快速存取…"
@@ -1432,6 +1886,9 @@ onboarding.pins_reading:
   it: Lettura di Accesso rapido…
   pl: Odczytywanie Szybkiego dostępu…
   uk: Читання швидкого доступу…
+  sk: Číta sa Rýchly prístup…
+  cs: Čtení Rychlého přístupu…
+
 onboarding.pins_failed:
   en: "File Explorer's Quick access couldn't be read."
   zh-TW: "無法讀取檔案總管的快速存取。"
@@ -1448,8 +1905,11 @@ onboarding.pins_failed:
   it: Impossibile leggere Accesso rapido di Esplora file.
   pl: Nie można odczytać Szybkiego dostępu Eksploratora plików.
   uk: Не вдалося прочитати швидкий доступ Провідника.
+  sk: Rýchly prístup Prieskumníka sa nepodarilo prečítať.
+  cs: Rychlý přístup Průzkumníku souborů se nepodařilo přečíst.
 # The same section on Linux: the folders bookmarked in the file manager (GTK's bookmarks, shared by
 # GNOME Files, Caja, Nemo and Thunar).
+
 onboarding.pins_title_linux:
   en: "Bring your bookmarked folders"
   zh-TW: "帶入書籤中的資料夾"
@@ -1466,6 +1926,9 @@ onboarding.pins_title_linux:
   it: Porta le cartelle dei segnalibri
   pl: Przenieś foldery z zakładek
   uk: Перенесіть папки із закладок
+  sk: Preniesť priečinky zo záložiek
+  cs: Převezměte složky ze záložek
+
 onboarding.pins_desc_linux:
   en: "Folders bookmarked in your file manager, added to your favorites. The file manager stays as it is."
   zh-TW: "把檔案管理員書籤裡的資料夾加到最愛。檔案管理員不會被更動。"
@@ -1482,6 +1945,9 @@ onboarding.pins_desc_linux:
   it: Le cartelle nei segnalibri del gestore file vengono aggiunte ai preferiti. Il gestore file resta invariato.
   pl: Foldery z zakładek menedżera plików zostaną dodane do ulubionych. Menedżer plików pozostanie bez zmian.
   uk: Папки із закладок вашого файлового менеджера додаються до вашого вибраного. Файловий менеджер лишається без змін.
+  sk: Priečinky v záložkách správcu súborov sa pridajú do obľúbených. Správca súborov zostane nezmenený.
+  cs: Složky ze záložek ve vašem správci souborů se přidají do oblíbených. Správce souborů zůstane beze změny.
+
 onboarding.pins_reading_linux:
   en: "Reading bookmarks…"
   zh-TW: "正在讀取書籤…"
@@ -1498,6 +1964,9 @@ onboarding.pins_reading_linux:
   it: Lettura dei segnalibri…
   pl: Odczytywanie zakładek…
   uk: Читання закладок…
+  sk: Čítajú sa záložky…
+  cs: Čtení záložek…
+
 onboarding.pins_failed_linux:
   en: "The file manager's bookmarks couldn't be read."
   zh-TW: "無法讀取檔案管理員的書籤。"
@@ -1514,6 +1983,9 @@ onboarding.pins_failed_linux:
   it: Impossibile leggere i segnalibri del gestore file.
   pl: Nie można odczytać zakładek menedżera plików.
   uk: Не вдалося прочитати закладки файлового менеджера.
+  sk: Záložky správcu súborov sa nepodarilo prečítať.
+  cs: Záložky správce souborů se nepodařilo přečíst.
+
 onboarding.pins_none:
   en: "Everything pinned there is already in your favorites."
   zh-TW: "那裡釘選的資料夾都已經在最愛裡了。"
@@ -1530,6 +2002,9 @@ onboarding.pins_none:
   it: Tutto ciò che è fissato lì è già nei preferiti.
   pl: Wszystko, co tam przypięto, jest już w ulubionych.
   uk: Усе закріплене там уже є у вашому вибраному.
+  sk: Všetko, čo je tam pripnuté, už je v obľúbených.
+  cs: Vše, co je tam připnuto, už je v oblíbených.
+
 onboarding.whats_new_title:
   en: "New: the welcome page"
   zh-TW: "新功能：歡迎頁"
@@ -1546,22 +2021,28 @@ onboarding.whats_new_title:
   it: "Novità: la pagina di benvenuto"
   pl: "Nowość: strona powitalna"
   uk: "Нове: вітальна сторінка"
+  sk: "Novinka: uvítacia stránka"
+  cs: "Novinka: uvítací stránka"
+
 onboarding.whats_new_body:
-  en: "Tell Arke which file manager you used before, pick a look and where the tabs go, and choose whether Arke opens your folders."
-  zh-TW: "告訴 Arke 你之前用的檔案管理工具、選擇外觀與分頁位置，並決定是否用 Arke 開啟資料夾。"
-  zh-CN: "告诉 Arke 你之前用的文件管理器、选择外观与标签页位置，并决定是否用 Arke 打开文件夹。"
-  de: "Sagen Sie Arke, welchen Dateimanager Sie bisher benutzt haben, wählen Sie das Aussehen und die Position der Registerkarten und ob Arke Ihre Ordner öffnet."
-  es: "Indique a Arke qué administrador de archivos usaba, elija una apariencia y dónde van las pestañas, y decida si Arke abre sus carpetas."
-  pt-BR: "Diga ao Arke qual gerenciador de arquivos você usava, escolha a aparência e onde ficam as guias, e decida se o Arke abre suas pastas."
-  ja: "これまでのファイル マネージャーを選び、外観とタブの位置を決めて、フォルダーを Arke で開くかどうかを選べます。"
-  ru: "Укажите Arke, каким файловым менеджером вы пользовались раньше, выберите оформление и расположение вкладок и решите, будет ли Arke открывать ваши папки."
-  fr: "Indiquez à Arke quel gestionnaire de fichiers vous utilisiez, choisissez une apparence et l'emplacement des onglets, puis décidez si Arke ouvre vos dossiers."
-  ko: "이전에 사용하던 파일 관리자를 알려 주고, 모양과 탭 위치를 고르고, Arke에서 폴더를 열지 선택하세요."
-  th: "บอก Arke ว่าก่อนหน้านี้คุณใช้โปรแกรมจัดการไฟล์ใด เลือกรูปลักษณ์และตำแหน่งของแท็บ และเลือกว่าจะให้ Arke เปิดโฟลเดอร์ของคุณหรือไม่"
-  vi: Cho Arke biết trước đây bạn dùng trình quản lý tệp nào, chọn giao diện và vị trí của các thẻ, rồi chọn có để Arke mở thư mục của bạn hay không.
-  it: Indica ad Arke quale gestore file usavi prima, scegli l’aspetto e dove vanno le schede, e decidi se Arke deve aprire le tue cartelle.
-  pl: Powiedz Arke, z jakiego menedżera plików korzystano wcześniej, wybierz wygląd i miejsce kart oraz zdecyduj, czy Arke ma otwierać foldery.
-  uk: Скажіть Arke, яким файловим менеджером ви користувалися, виберіть вигляд і розташування вкладок та вирішіть, чи відкриватиме Arke ваші папки.
+  en: "Tell Limen which file manager you used before, pick a look and where the tabs go, and choose whether Limen opens your folders."
+  zh-TW: "告訴 Limen 你之前用的檔案管理工具、選擇外觀與分頁位置，並決定是否用 Limen 開啟資料夾。"
+  zh-CN: "告诉 Limen 你之前用的文件管理器、选择外观与标签页位置，并决定是否用 Limen 打开文件夹。"
+  de: "Sagen Sie Limen, welchen Dateimanager Sie bisher benutzt haben, wählen Sie das Aussehen und die Position der Registerkarten und ob Limen Ihre Ordner öffnet."
+  es: "Indique a Limen qué administrador de archivos usaba, elija una apariencia y dónde van las pestañas, y decida si Limen abre sus carpetas."
+  pt-BR: "Diga ao Limen qual gerenciador de arquivos você usava, escolha a aparência e onde ficam as guias, e decida se o Limen abre suas pastas."
+  ja: "これまでのファイル マネージャーを選び、外観とタブの位置を決めて、フォルダーを Limen で開くかどうかを選べます。"
+  ru: "Укажите Limen, каким файловым менеджером вы пользовались раньше, выберите оформление и расположение вкладок и решите, будет ли Limen открывать ваши папки."
+  fr: "Indiquez à Limen quel gestionnaire de fichiers vous utilisiez, choisissez une apparence et l'emplacement des onglets, puis décidez si Limen ouvre vos dossiers."
+  ko: "이전에 사용하던 파일 관리자를 알려 주고, 모양과 탭 위치를 고르고, Limen에서 폴더를 열지 선택하세요."
+  th: "บอก Limen ว่าก่อนหน้านี้คุณใช้โปรแกรมจัดการไฟล์ใด เลือกรูปลักษณ์และตำแหน่งของแท็บ และเลือกว่าจะให้ Limen เปิดโฟลเดอร์ของคุณหรือไม่"
+  vi: Cho Limen biết trước đây bạn dùng trình quản lý tệp nào, chọn giao diện và vị trí của các thẻ, rồi chọn có để Limen mở thư mục của bạn hay không.
+  it: Indica ad Limen quale gestore file usavi prima, scegli l’aspetto e dove vanno le schede, e decidi se Limen deve aprire le tue cartelle.
+  pl: Powiedz Limen, z jakiego menedżera plików korzystano wcześniej, wybierz wygląd i miejsce kart oraz zdecyduj, czy Limen ma otwierać foldery.
+  uk: Скажіть Limen, яким файловим менеджером ви користувалися, виберіть вигляд і розташування вкладок та вирішіть, чи відкриватиме Limen ваші папки.
+  sk: Povedzte Limen, aký správca súborov ste používali predtým, vyberte vzhľad a umiestnenie kariet a rozhodnite, či má Limen otvárať vaše priečinky.
+  cs: Řekněte Limen, jaký správce souborů jste dříve používali, vyberte vzhled a umístění karet a rozhodněte, zda má Limen otevírat vaše složky.
+
 onboarding.whats_new_open:
   en: "Open the welcome page"
   zh-TW: "開啟歡迎頁"
@@ -1578,6 +2059,9 @@ onboarding.whats_new_open:
   it: Apri la pagina di benvenuto
   pl: Otwórz stronę powitalną
   uk: Відкрити вітальну сторінку
+  sk: Otvoriť uvítaciu stránku
+  cs: Otevřít uvítací stránku
+
 onboarding.settings_title:
   en: "Welcome page"
   zh-TW: "歡迎頁"
@@ -1594,22 +2078,28 @@ onboarding.settings_title:
   it: Pagina di benvenuto
   pl: Strona powitalna
   uk: Вітальна сторінка
+  sk: Uvítacia stránka
+  cs: Uvítací stránka
+
 onboarding.settings_desc:
-  en: "Where you're coming from, the look, and how Arke opens folders"
-  zh-TW: "之前用的工具、外觀，以及 Arke 如何開啟資料夾"
-  zh-CN: "之前用的工具、外观，以及 Arke 如何打开文件夹"
-  de: "Bisheriger Dateimanager, Aussehen und wie Arke Ordner öffnet"
-  es: "De dónde viene, la apariencia y cómo abre Arke las carpetas"
-  pt-BR: "De onde você vem, a aparência e como o Arke abre pastas"
-  ja: "以前のツール、外観、Arke でフォルダーを開く方法"
-  ru: "Чем вы пользовались раньше, оформление и способ открытия папок в Arke"
-  fr: "D'où vous venez, l'apparence et la façon dont Arke ouvre les dossiers"
-  ko: "이전에 사용하던 도구, 모양, Arke에서 폴더를 여는 방법"
-  th: "โปรแกรมที่คุณย้ายมา รูปลักษณ์ และวิธีที่ Arke เปิดโฟลเดอร์"
-  vi: Công cụ bạn dùng trước đây, giao diện và cách Arke mở thư mục
-  it: Da dove arrivi, l’aspetto e come Arke apre le cartelle
-  pl: Skąd przychodzisz, wygląd i sposób otwierania folderów przez Arke
-  uk: Звідки ви прийшли, вигляд і спосіб відкриття папок в Arke
+  en: "Where you're coming from, the look, and how Limen opens folders"
+  zh-TW: "之前用的工具、外觀，以及 Limen 如何開啟資料夾"
+  zh-CN: "之前用的工具、外观，以及 Limen 如何打开文件夹"
+  de: "Bisheriger Dateimanager, Aussehen und wie Limen Ordner öffnet"
+  es: "De dónde viene, la apariencia y cómo abre Limen las carpetas"
+  pt-BR: "De onde você vem, a aparência e como o Limen abre pastas"
+  ja: "以前のツール、外観、Limen でフォルダーを開く方法"
+  ru: "Чем вы пользовались раньше, оформление и способ открытия папок в Limen"
+  fr: "D'où vous venez, l'apparence et la façon dont Limen ouvre les dossiers"
+  ko: "이전에 사용하던 도구, 모양, Limen에서 폴더를 여는 방법"
+  th: "โปรแกรมที่คุณย้ายมา รูปลักษณ์ และวิธีที่ Limen เปิดโฟลเดอร์"
+  vi: Công cụ bạn dùng trước đây, giao diện và cách Limen mở thư mục
+  it: Da dove arrivi, l’aspetto e come Limen apre le cartelle
+  pl: Skąd przychodzisz, wygląd i sposób otwierania folderów przez Limen
+  uk: Звідки ви прийшли, вигляд і спосіб відкриття папок в Limen
+  sk: Odkiaľ prichádzate, vzhľad a spôsob, akým Limen otvára priečinky
+  cs: Odkud přicházíte, vzhled a způsob, jakým Limen otevírá složky
+
 onboarding.settings_open:
   en: "Reopen"
   zh-TW: "重新開啟"
@@ -1626,23 +2116,10 @@ onboarding.settings_open:
   it: Riapri
   pl: Otwórz ponownie
   uk: Відкрити знову
+  sk: Otvoriť znova
+  cs: Otevřít znovu
 # ─── Welcome page (first run's first tab; `onboarding.*` above are its sections)
-welcome.lead:
-  en: "Already set the way most people like it: press Get started. You can change any of it later in Settings."
-  zh-TW: "已經照多數人的習慣選好了，按「開始使用」就好。之後都能在「設定」裡改。"
-  zh-CN: "已经按多数人的习惯选好了，点“开始使用”就好。之后都能在“设置”里改。"
-  de: "Schon so eingestellt, wie es die meisten mögen: Klicken Sie auf „Los geht’s“. Alles lässt sich später in den Einstellungen ändern."
-  es: "Ya está configurado como lo prefiere la mayoría: pulse Empezar. Puede cambiarlo todo más tarde en Configuración."
-  pt-BR: "Já está configurado como a maioria prefere: clique em Começar. Tudo pode ser mudado depois em Configurações."
-  ja: "多くの人に合う設定を選んであります。[始める] を押すだけです。あとから [設定] でいつでも変更できます。"
-  ru: "Уже настроено так, как нравится большинству: нажмите «Начать». Все это можно изменить позже в параметрах."
-  fr: "Déjà réglé comme la plupart des gens l'aiment : appuyez sur Commencer. Vous pourrez tout modifier plus tard dans les Paramètres."
-  ko: "대부분의 사람들이 선호하는 방식으로 이미 설정되어 있습니다. 시작하기를 누르세요. 나중에 설정에서 언제든지 변경할 수 있습니다."
-  th: "ตั้งค่าตามที่คนส่วนใหญ่ชอบไว้แล้ว: กด เริ่มต้นใช้งาน คุณเปลี่ยนค่าใดก็ได้ภายหลังในการตั้งค่า"
-  vi: "Mọi thứ đã được đặt như nhiều người ưa thích: nhấn Bắt đầu. Bạn có thể thay đổi bất kỳ mục nào sau trong Cài đặt."
-  it: "Già impostato come piace alla maggior parte delle persone: premi Inizia. Puoi cambiare tutto in seguito nelle Impostazioni."
-  pl: "Wszystko jest już ustawione tak, jak lubi większość osób: wybierz Rozpocznij. Każdą rzecz możesz później zmienić w Ustawieniach."
-  uk: "Уже налаштовано так, як подобається більшості: натисніть «Почати». Усе можна змінити пізніше в налаштуваннях."
+
 welcome.start:
   en: "Get started"
   zh-TW: "開始使用"
@@ -1659,22 +2136,9 @@ welcome.start:
   it: Inizia
   pl: Rozpocznij
   uk: Почати
-welcome.customize:
-  en: "Customize"
-  zh-TW: "自訂"
-  zh-CN: "自定义"
-  de: "Anpassen"
-  es: "Personalizar"
-  pt-BR: "Personalizar"
-  ja: "カスタマイズ"
-  ru: "Настроить"
-  fr: "Personnaliser"
-  ko: "사용자 지정"
-  th: "กำหนดเอง"
-  vi: Tùy chỉnh
-  it: Personalizza
-  pl: Dostosuj
-  uk: Налаштувати
+  sk: Začať
+  cs: Začít
+
 welcome.sum_source:
   en: "Coming from"
   zh-TW: "之前用的工具"
@@ -1691,6 +2155,9 @@ welcome.sum_source:
   it: Provenienza
   pl: Poprzedni program
   uk: Звідки ви прийшли
+  sk: Predchádzajúci program
+  cs: Předchozí program
+
 welcome.sum_look:
   en: "Look"
   zh-TW: "外觀"
@@ -1707,6 +2174,9 @@ welcome.sum_look:
   it: Aspetto
   pl: Wygląd
   uk: Вигляд
+  sk: Vzhľad
+  cs: Vzhled
+
 welcome.sum_connect:
   en: "Opening folders"
   zh-TW: "開啟資料夾"
@@ -1723,6 +2193,9 @@ welcome.sum_connect:
   it: Apertura delle cartelle
   pl: Otwieranie folderów
   uk: Відкриття папок
+  sk: Otváranie priečinkov
+  cs: Otevírání složek
+
 welcome.sum_pins:
   en: "Quick access"
   zh-TW: "快速存取"
@@ -1739,38 +2212,47 @@ welcome.sum_pins:
   it: Accesso rapido
   pl: Szybki dostęp
   uk: Швидкий доступ
+  sk: Rýchly prístup
+  cs: Rychlý přístup
+
 welcome.source_arke:
-  en: "Arke as it is"
-  zh-TW: "維持 Arke 的設定"
-  zh-CN: "保持 Arke 的设置"
-  de: "Arke, wie es ist"
-  es: "Arke tal como está"
-  pt-BR: "O Arke como está"
-  ja: "Arke のまま"
-  ru: "Arke как есть"
-  fr: "Arke tel quel"
-  ko: "Arke 그대로"
-  th: "Arke ตามค่าเดิม"
-  vi: Arke như hiện tại
-  it: Arke così com’è
-  pl: Arke bez zmian
-  uk: Arke як є
+  en: "Limen's own way"
+  zh-TW: "Limen 原本的樣子"
+  zh-CN: "Limen 原本的样子"
+  de: "Wie Limen von Haus aus ist"
+  es: "Tal como viene Limen"
+  pt-BR: "O jeito do Limen"
+  ja: "Limen の標準"
+  ru: "Как задумано в Limen"
+  fr: "Limen tel qu'il est conçu"
+  ko: "Limen 기본 방식"
+  th: "แบบของ Limen เอง"
+  vi: "Kiểu riêng của Limen"
+  it: "Lo stile di Limen"
+  pl: "Domyślny układ Limen"
+  uk: "Як задумано в Limen"
+  sk: "Pôvodný štýl Limen"
+  cs: "Původní styl Limen"
+
 welcome.source_keep:
-  en: "Arke's settings stay as they are."
-  zh-TW: "Arke 的設定維持不變。"
-  zh-CN: "Arke 的设置保持不变。"
-  de: "Die Einstellungen von Arke bleiben, wie sie sind."
-  es: "La configuración de Arke se queda como está."
-  pt-BR: "As configurações do Arke ficam como estão."
-  ja: "Arke の設定はそのままです。"
-  ru: "Параметры Arke остаются как есть."
-  fr: "Les paramètres d'Arke restent inchangés."
-  ko: "Arke의 설정은 그대로 유지됩니다."
-  th: "การตั้งค่าของ Arke จะไม่เปลี่ยนแปลง"
-  vi: Cài đặt của Arke được giữ nguyên.
-  it: Le impostazioni di Arke restano invariate.
-  pl: Ustawienia Arke pozostają bez zmian.
-  uk: Налаштування Arke лишаються без змін.
+  en: "Limen's settings stay as they are."
+  zh-TW: "Limen 的設定維持不變。"
+  zh-CN: "Limen 的设置保持不变。"
+  de: "Die Einstellungen von Limen bleiben, wie sie sind."
+  es: "La configuración de Limen se queda como está."
+  pt-BR: "As configurações do Limen ficam como estão."
+  ja: "Limen の設定はそのままです。"
+  ru: "Параметры Limen остаются как есть."
+  fr: "Les paramètres d'Limen restent inchangés."
+  ko: "Limen의 설정은 그대로 유지됩니다."
+  th: "การตั้งค่าของ Limen จะไม่เปลี่ยนแปลง"
+  vi: Cài đặt của Limen được giữ nguyên.
+  it: Le impostazioni di Limen restano invariate.
+  pl: Ustawienia Limen pozostają bez zmian.
+  uk: Налаштування Limen лишаються без змін.
+  sk: Nastavenia Limen zostanú nezmenené.
+  cs: Nastavení Limen zůstanou beze změny.
+
 welcome.source_sub_one:
   en: "1 setting is set the way it works there"
   zh-TW: "%{count} 項設定改成那邊的習慣"
@@ -1787,6 +2269,9 @@ welcome.source_sub_one:
   it: 1 impostazione è configurata come funziona lì
   pl: 1 ustawienie dostosowane do tamtego programu
   uk: 1 налаштування змінено на звичний там варіант
+  sk: 1 nastavenie je prispôsobené tamojšiemu fungovaniu
+  cs: 1 nastavení upraveno podle toho programu
+
 welcome.source_sub_other:
   en: "%{count} settings are set the way it works there"
   zh-TW: "%{count} 項設定改成那邊的習慣"
@@ -1803,6 +2288,9 @@ welcome.source_sub_other:
   it: "%{count} impostazioni sono configurate come funziona lì"
   pl: "Ustawienia dostosowane do tamtego programu: %{count}"
   uk: "Налаштувань змінено на звичний там варіант: %{count}"
+  sk: "Nastavenia prispôsobené tamojšiemu fungovaniu: %{count}"
+  cs: "Nastavení upravená podle toho programu: %{count}"
+
 welcome.pins_nothing:
   en: "No folders to bring in"
   zh-TW: "沒有要帶入的資料夾"
@@ -1819,6 +2307,9 @@ welcome.pins_nothing:
   it: Nessuna cartella da importare
   pl: Brak folderów do przeniesienia
   uk: Немає папок для перенесення
+  sk: Žiadne priečinky na prenos
+  cs: Žádné složky k převzetí
+
 welcome.pins_value_one:
   en: "Bring 1 pinned folder to your favorites"
   zh-TW: "帶入 %{count} 個釘選資料夾到最愛"
@@ -1835,6 +2326,9 @@ welcome.pins_value_one:
   it: Aggiungi 1 cartella fissata ai preferiti
   pl: Przenieś 1 przypięty folder do ulubionych
   uk: Перенести 1 закріплену папку до вибраного
+  sk: Preniesť 1 pripnutý priečinok do obľúbených
+  cs: Převzít 1 připnutou složku do oblíbených
+
 welcome.pins_value_other:
   en: "Bring %{count} pinned folders to your favorites"
   zh-TW: "帶入 %{count} 個釘選資料夾到最愛"
@@ -1851,6 +2345,9 @@ welcome.pins_value_other:
   it: Aggiungi %{count} cartelle fissate ai preferiti
   pl: "Przenieś przypięte foldery do ulubionych: %{count}"
   uk: "Перенести закріплені папки до вибраного: %{count}"
+  sk: "Preniesť pripnuté priečinky do obľúbených: %{count}"
+  cs: "Převzít připnuté složky do oblíbených: %{count}"
+
 welcome.pins_sub:
   en: "%{names}. File Explorer stays as it is."
   zh-TW: "%{names}；檔案總管不會被更動。"
@@ -1867,6 +2364,9 @@ welcome.pins_sub:
   it: "%{names}. Esplora file resta invariato."
   pl: "%{names}. Eksplorator plików pozostanie bez zmian."
   uk: "%{names}. Провідник лишається без змін."
+  sk: "%{names}. Prieskumník zostane nezmenený."
+  cs: "%{names}. Průzkumník souborů zůstane beze změny."
+
 welcome.pins_sub_linux:
   en: "%{names}. The file manager stays as it is."
   zh-TW: "%{names}；檔案管理員不會被更動。"
@@ -1883,6 +2383,9 @@ welcome.pins_sub_linux:
   it: "%{names}. Il gestore file resta invariato."
   pl: "%{names}. Menedżer plików pozostanie bez zmian."
   uk: "%{names}. Файловий менеджер лишається без змін."
+  sk: "%{names}. Správca súborov zostane nezmenený."
+  cs: "%{names}. Správce souborů zůstane beze změny."
+
 welcome.sum_pins_linux:
   en: "Bookmarks"
   zh-TW: "書籤"
@@ -1899,6 +2402,9 @@ welcome.sum_pins_linux:
   it: Segnalibri
   pl: Zakładki
   uk: Закладки
+  sk: Záložky
+  cs: Záložky
+
 welcome.will_title:
   en: "Get started will:"
   zh-TW: "按「開始使用」會："
@@ -1915,6 +2421,9 @@ welcome.will_title:
   it: "Inizia farà quanto segue:"
   pl: "Rozpocznij:"
   uk: "Що зробить «Почати»:"
+  sk: "Začať:"
+  cs: "Příkaz Začít:"
+
 welcome.will_nothing:
   en: "Get started changes nothing: every setting stays as it is."
   zh-TW: "按「開始使用」不會變更任何設定。"
@@ -1931,6 +2440,9 @@ welcome.will_nothing:
   it: "Inizia non cambia nulla: ogni impostazione resta com’è."
   pl: "Rozpocznij niczego nie zmienia: wszystkie ustawienia pozostają bez zmian."
   uk: "«Почати» нічого не змінює: усі налаштування лишаються як є."
+  sk: "Začať nič nemení: všetky nastavenia zostanú nezmenené."
+  cs: "Příkaz Začít nic nemění: všechna nastavení zůstanou beze změny."
+
 welcome.will_preset_one:
   en: "Set 1 setting the way %{program} works"
   zh-TW: "把 %{count} 項設定改成 %{program} 的習慣"
@@ -1947,6 +2459,9 @@ welcome.will_preset_one:
   it: Imposta 1 impostazione come funziona %{program}
   pl: Dostosuje 1 ustawienie do programu %{program}
   uk: Змінити 1 налаштування за звичками %{program}
+  sk: Nastaví 1 nastavenie podľa fungovania programu %{program}
+  cs: Upraví 1 nastavení podle programu %{program}
+
 welcome.will_preset_other:
   en: "Set %{count} settings the way %{program} works"
   zh-TW: "把 %{count} 項設定改成 %{program} 的習慣"
@@ -1963,6 +2478,9 @@ welcome.will_preset_other:
   it: Imposta %{count} impostazioni come funziona %{program}
   pl: "Dostosuje ustawienia do programu %{program}: %{count}"
   uk: "Змінити налаштування за звичками %{program}: %{count}"
+  sk: "Nastaví nastavenia podľa fungovania programu %{program}: %{count}"
+  cs: "Upraví nastavení podle programu %{program}: %{count}"
+
 welcome.will_setting:
   en: "%{name}: %{value}"
   zh-TW: "%{name}：%{value}"
@@ -1979,6 +2497,9 @@ welcome.will_setting:
   it: "%{name}: %{value}"
   pl: "%{name}: %{value}"
   uk: "%{name}: %{value}"
+  sk: "%{name}: %{value}"
+  cs: "%{name}: %{value}"
+
 welcome.will_pins_one:
   en: "Add 1 folder to your favorites"
   zh-TW: "把 %{count} 個資料夾加到最愛"
@@ -1995,6 +2516,9 @@ welcome.will_pins_one:
   it: Aggiungi 1 cartella ai preferiti
   pl: Doda 1 folder do ulubionych
   uk: Додати 1 папку до вибраного
+  sk: Pridá 1 priečinok do obľúbených
+  cs: Přidá 1 složku do oblíbených
+
 welcome.will_pins_other:
   en: "Add %{count} folders to your favorites"
   zh-TW: "把 %{count} 個資料夾加到最愛"
@@ -2011,12 +2535,15 @@ welcome.will_pins_other:
   it: Aggiungi %{count} cartelle ai preferiti
   pl: "Doda foldery do ulubionych: %{count}"
   uk: "Додати папки до вибраного: %{count}"
+  sk: "Pridá priečinky do obľúbených: %{count}"
+  cs: "Přidá složky do oblíbených: %{count}"
+
 welcome.tip:
   en: "You can open the welcome page again in Settings › About and updates."
   zh-TW: "之後可以在 設定 › 關於與更新 重新開啟歡迎頁。"
   zh-CN: "之后可以在 设置 › 关于与更新 重新打开欢迎页。"
   de: "Sie können die Willkommensseite unter Einstellungen › Info und Updates erneut öffnen."
-  es: "Puede volver a abrir la página de bienvenida en Configuración › Acerca de y actualizaciones."
+  es: "Puede volver a abrir la página de bienvenida en Configuración › Acerca de Limen y actualizaciones."
   pt-BR: "Você pode abrir a página de boas-vindas de novo em Configurações › Sobre e atualizações."
   ja: "ようこそページは [設定] › [バージョン情報と更新] からもう一度開けます。"
   ru: "Страницу приветствия можно открыть снова: Параметры › О программе и обновления."
@@ -2027,3 +2554,1278 @@ welcome.tip:
   it: Puoi riaprire la pagina di benvenuto in Impostazioni › Informazioni e aggiornamenti.
   pl: Stronę powitalną możesz ponownie otworzyć w obszarze Ustawienia › Informacje i aktualizacje.
   uk: Вітальну сторінку можна відкрити знову в розділі Налаштування › Про програму й оновлення.
+  sk: Uvítaciu stránku môžete znova otvoriť v časti Nastavenia › Informácie a aktualizácie.
+  cs: Uvítací stránku můžete znovu otevřít v části Nastavení › O aplikaci a aktualizace.
+
+limen.copy_profile:
+  en: "Copy settings, favorites, workspaces and history from the shared Arke profile? Originals are kept. Reconnect accounts and confirm desktop integration separately."
+  zh-TW: "要從共用的 Arke 目錄複製設定、收藏、工作區和歷史記錄嗎？會保留原始檔案。請另行重新連線帳戶並確認桌面整合。"
+  zh-CN: "是否从共用的 Arke 目录复制设置、收藏、工作区和历史记录？会保留原文件。账户需要重新连接，桌面接管和登录启动需另行确认。"
+  de: "Einstellungen, Favoriten, Arbeitsbereiche und Verlauf aus dem gemeinsamen Arke-Profil kopieren? Originale bleiben erhalten. Konten und Desktopintegration separat bestätigen."
+  es: "¿Copiar ajustes, favoritos, espacios e historial del perfil compartido de Arke? Se conservan los originales. Confirma las cuentas y la integración del escritorio por separado."
+  pt-BR: "Copiar configurações, favoritos, espaços de trabalho e histórico do perfil compartilhado do Arke? Os originais serão mantidos. Confirme contas e integração separadamente."
+  ja: "共有の Arke 設定、お気に入り、ワークスペース、履歴をコピーしますか？元のファイルは残ります。アカウントとデスクトップ連携は別途確認してください。"
+  ru: "Скопировать настройки, избранное, рабочие области и историю из общего профиля Arke? Оригиналы сохранятся. Подключите учётные записи и рабочий стол отдельно."
+  fr: "Copier les paramètres, favoris, espaces de travail et historique du profil partagé Arke ? Les originaux sont conservés. Reconnectez les comptes et vérifiez l’intégration au bureau."
+  ko: "공유 Arke 프로필의 설정, 즐겨찾기, 작업 공간 및 기록을 복사할까요? 원본은 유지됩니다. 계정과 바탕 화면 통합은 별도로 확인하세요."
+  th: "คัดลอกการตั้งค่า รายการโปรด พื้นที่ทำงาน และประวัติจากโปรไฟล์ Arke ที่ใช้ร่วมกันหรือไม่ ต้นฉบับจะยังอยู่ โปรดยืนยันบัญชีและการผสานรวมเดสก์ท็อปแยกต่างหาก"
+  vi: "Sao chép cài đặt, mục yêu thích, không gian làm việc và lịch sử từ hồ sơ Arke dùng chung? Bản gốc được giữ lại. Xác nhận tài khoản và tích hợp riêng."
+  it: "Copiare impostazioni, preferiti, aree di lavoro e cronologia dal profilo condiviso Arke? Gli originali restano intatti. Ricollega gli account e verifica l’integrazione con il desktop."
+  pl: "Skopiować ustawienia, ulubione, obszary robocze i historię ze wspólnego profilu Arke? Oryginały pozostaną. Potwierdź konta i integrację z pulpitem osobno."
+  uk: "Скопіювати налаштування, обране, робочі області й історію зі спільного профілю Arke? Оригінали збережуться. Підключіть облікові записи й робочий стіл окремо."
+  sk: "Kopírovať nastavenia, obľúbené položky, pracovné priestory a históriu zo spoločného profilu Arke? Originály sa zachovajú. Účty a integráciu s plochou potvrďte samostatne."
+  cs: "Kopírovat nastavení, oblíbené položky, pracovní prostory a historii ze sdíleného profilu Arke? Originály zůstanou zachovány. Účty a integraci s plochou potvrďte zvlášť."
+
+limen.copy_failed:
+  en: "Nothing was imported. Check the old files and available disk space, then reopen Limen."
+  zh-TW: "未匯入資料。請檢查舊檔案和磁碟空間後重新開啟 Limen。"
+  zh-CN: "未导入数据。请检查旧文件和可用磁盘空间，重新打开 Limen 后可重试。"
+  de: "Nichts importiert. Alte Dateien und Speicherplatz prüfen und Limen neu öffnen."
+  es: "No se importó nada. Revisa los archivos y el espacio y vuelve a abrir Limen."
+  pt-BR: "Nada importado. Verifique os arquivos e o espaço e reabra o Limen."
+  ja: "インポートされませんでした。ファイルと空き容量を確認して Limen を開き直してください。"
+  ru: "Ничего не импортировано. Проверьте файлы и место на диске, затем откройте Limen снова."
+  fr: "Aucun import. Vérifiez les fichiers et l’espace disque, puis rouvrez Limen."
+  ko: "가져온 항목이 없습니다. 파일과 디스크 공간을 확인한 후 Limen을 다시 여세요."
+  th: "ไม่ได้นำเข้า โปรดตรวจสอบไฟล์และพื้นที่ดิสก์แล้วเปิด Limen ใหม่"
+  vi: "Không nhập được. Kiểm tra tệp và dung lượng đĩa rồi mở lại Limen."
+  it: "Nessun dato importato. Verifica file e spazio su disco, poi riapri Limen."
+  pl: "Nie zaimportowano danych. Sprawdź pliki i wolne miejsce, po czym otwórz Limen ponownie."
+  uk: "Нічого не імпортовано. Перевірте файли й місце на диску та знову відкрийте Limen."
+  sk: "Nič sa neimportovalo. Skontrolujte súbory a miesto a znova otvorte Limen."
+  cs: "Nic nebylo importováno. Zkontrolujte soubory a volné místo a znovu otevřete Limen."
+
+limen.habits:
+  en: "Familiar controls"
+  zh-TW: "操作習慣"
+  zh-CN: "操作习惯"
+  de: "Gewohnte Bedienung"
+  es: "Controles habituales"
+  pt-BR: "Controles familiares"
+  ja: "操作スタイル"
+  ru: "Привычное управление"
+  fr: "Habitudes de navigation"
+  ko: "익숙한 조작"
+  th: "รูปแบบการใช้งาน"
+  vi: "Thói quen thao tác"
+  it: "Comandi familiari"
+  pl: "Znane sterowanie"
+  uk: "Звичне керування"
+  sk: "Zaužívané ovládanie"
+  cs: "Známé ovládání"
+
+limen.desktop:
+  en: "Desktop integration"
+  zh-TW: "桌面整合"
+  zh-CN: "桌面体验"
+  de: "Desktop-Integration"
+  es: "Integración con el escritorio"
+  pt-BR: "Integração com a área de trabalho"
+  ja: "デスクトップ連携"
+  ru: "Интеграция с рабочим столом"
+  fr: "Intégration au bureau"
+  ko: "데스크톱 통합"
+  th: "การผสานกับเดสก์ท็อป"
+  vi: "Tích hợp màn hình nền"
+  it: "Integrazione desktop"
+  pl: "Integracja z pulpitem"
+  uk: "Інтеграція з робочим столом"
+  sk: "Integrácia pracovnej plochy"
+  cs: "Integrace plochy"
+
+limen.access:
+  en: "Permissions and services"
+  zh-TW: "權限與服務"
+  zh-CN: "权限与服务"
+  de: "Berechtigungen und Dienste"
+  es: "Permisos y servicios"
+  pt-BR: "Permissões e serviços"
+  ja: "権限とサービス"
+  ru: "Права и службы"
+  fr: "Autorisations et services"
+  ko: "권한 및 서비스"
+  th: "สิทธิ์และบริการ"
+  vi: "Quyền và dịch vụ"
+  it: "Autorizzazioni e servizi"
+  pl: "Uprawnienia i usługi"
+  uk: "Дозволи та служби"
+  sk: "Povolenia a služby"
+  cs: "Oprávnění a služby"
+
+limen.search:
+  en: "Search and updates"
+  zh-TW: "搜尋與更新"
+  zh-CN: "搜索与更新"
+  de: "Suche und Updates"
+  es: "Búsqueda y actualizaciones"
+  pt-BR: "Pesquisa e atualizações"
+  ja: "検索と更新"
+  ru: "Поиск и обновления"
+  fr: "Recherche et mises à jour"
+  ko: "검색 및 업데이트"
+  th: "การค้นหาและการอัปเดต"
+  vi: "Tìm kiếm và cập nhật"
+  it: "Ricerca e aggiornamenti"
+  pl: "Wyszukiwanie i aktualizacje"
+  uk: "Пошук і оновлення"
+  sk: "Vyhľadávanie a aktualizácie"
+  cs: "Vyhledávání a aktualizace"
+
+limen.review:
+  en: "Review your choices"
+  zh-TW: "確認設定"
+  zh-CN: "确认设置"
+  de: "Einstellungen überprüfen"
+  es: "Revisar opciones"
+  pt-BR: "Revisar escolhas"
+  ja: "設定を確認"
+  ru: "Проверка настроек"
+  fr: "Vérifier les choix"
+  ko: "설정 확인"
+  th: "ตรวจสอบการตั้งค่า"
+  vi: "Kiểm tra lựa chọn"
+  it: "Rivedi le scelte"
+  pl: "Sprawdź ustawienia"
+  uk: "Перевірте налаштування"
+  sk: "Kontrola nastavení"
+  cs: "Kontrola nastavení"
+
+limen.next:
+  en: "Next"
+  zh-TW: "下一步"
+  zh-CN: "下一步"
+  de: "Weiter"
+  es: "Siguiente"
+  pt-BR: "Avançar"
+  ja: "次へ"
+  ru: "Далее"
+  fr: "Suivant"
+  ko: "다음"
+  th: "ถัดไป"
+  vi: "Tiếp theo"
+  it: "Avanti"
+  pl: "Dalej"
+  uk: "Далі"
+  sk: "Ďalej"
+  cs: "Další"
+
+limen.back:
+  en: "Back"
+  zh-TW: "上一步"
+  zh-CN: "上一步"
+  de: "Zurück"
+  es: "Atrás"
+  pt-BR: "Voltar"
+  ja: "戻る"
+  ru: "Назад"
+  fr: "Précédent"
+  ko: "이전"
+  th: "ย้อนกลับ"
+  vi: "Quay lại"
+  it: "Indietro"
+  pl: "Wstecz"
+  uk: "Назад"
+  sk: "Späť"
+  cs: "Zpět"
+
+limen.skip:
+  en: "Set up later"
+  zh-TW: "稍後設定"
+  zh-CN: "稍后设置"
+  de: "Später einrichten"
+  es: "Configurar luego"
+  pt-BR: "Configurar depois"
+  ja: "後で設定"
+  ru: "Настроить позже"
+  fr: "Configurer plus tard"
+  ko: "나중에 설정"
+  th: "ตั้งค่าภายหลัง"
+  vi: "Thiết lập sau"
+  it: "Configura dopo"
+  pl: "Skonfiguruj później"
+  uk: "Налаштувати пізніше"
+  sk: "Nastaviť neskôr"
+  cs: "Nastavit později"
+
+limen.previous:
+  en: "Previous choices"
+  zh-TW: "之前的選擇"
+  zh-CN: "旧版选择"
+  de: "Bisherige Auswahl"
+  es: "Opciones anteriores"
+  pt-BR: "Escolhas anteriores"
+  ja: "以前の選択"
+  ru: "Прежние настройки"
+  fr: "Choix précédents"
+  ko: "이전 선택"
+  th: "ตัวเลือกเดิม"
+  vi: "Lựa chọn trước đây"
+  it: "Scelte precedenti"
+  pl: "Poprzednie wybory"
+  uk: "Попередні налаштування"
+  sk: "Predošlé voľby"
+  cs: "Předchozí volby"
+
+limen.preview_previous:
+  en: "Preview previous choices"
+  zh-TW: "預覽之前的選擇"
+  zh-CN: "预览旧版选择"
+  de: "Bisherige Auswahl ansehen"
+  es: "Vista previa de opciones anteriores"
+  pt-BR: "Prévia das escolhas anteriores"
+  ja: "以前の選択をプレビュー"
+  ru: "Просмотреть прежние настройки"
+  fr: "Aperçu des anciens choix"
+  ko: "이전 선택 미리 보기"
+  th: "ดูตัวเลือกเดิม"
+  vi: "Xem trước lựa chọn cũ"
+  it: "Anteprima scelte precedenti"
+  pl: "Podgląd poprzednich wyborów"
+  uk: "Переглянути попередні налаштування"
+  sk: "Ukázať predošlé voľby"
+  cs: "Zobrazit předchozí volby"
+
+limen.elevated:
+  en: "Elevated"
+  zh-TW: "已提升權限"
+  zh-CN: "管理员权限"
+  de: "Erhöht"
+  es: "Con privilegios"
+  pt-BR: "Elevado"
+  ja: "昇格済み"
+  ru: "Повышенные права"
+  fr: "Droits élevés"
+  ko: "승격됨"
+  th: "ยกระดับแล้ว"
+  vi: "Đã nâng quyền"
+  it: "Privilegi elevati"
+  pl: "Podwyższone"
+  uk: "Підвищені права"
+  sk: "Zvýšené práva"
+  cs: "Zvýšená oprávnění"
+
+limen.standard:
+  en: "Standard"
+  zh-TW: "一般權限"
+  zh-CN: "普通权限"
+  de: "Standard"
+  es: "Estándar"
+  pt-BR: "Padrão"
+  ja: "標準"
+  ru: "Обычные права"
+  fr: "Standard"
+  ko: "표준"
+  th: "มาตรฐาน"
+  vi: "Tiêu chuẩn"
+  it: "Standard"
+  pl: "Standardowe"
+  uk: "Звичайні права"
+  sk: "Štandardné"
+  cs: "Standardní"
+
+limen.admin:
+  en: "Administrator"
+  zh-TW: "管理員"
+  zh-CN: "管理员"
+  de: "Administrator"
+  es: "Administrador"
+  pt-BR: "Administrador"
+  ja: "管理者"
+  ru: "Администратор"
+  fr: "Administrateur"
+  ko: "관리자"
+  th: "ผู้ดูแลระบบ"
+  vi: "Quản trị viên"
+  it: "Amministratore"
+  pl: "Administrator"
+  uk: "Адміністратор"
+  sk: "Správca"
+  cs: "Správce"
+
+limen.account:
+  en: "Account"
+  zh-TW: "帳戶類型"
+  zh-CN: "账户类型"
+  de: "Konto"
+  es: "Cuenta"
+  pt-BR: "Conta"
+  ja: "アカウント"
+  ru: "Учётная запись"
+  fr: "Compte"
+  ko: "계정"
+  th: "บัญชี"
+  vi: "Tài khoản"
+  it: "Account"
+  pl: "Konto"
+  uk: "Обліковий запис"
+  sk: "Účet"
+  cs: "Účet"
+
+limen.shell:
+  en: "Windows desktop"
+  zh-TW: "Windows 桌面"
+  zh-CN: "Windows 桌面"
+  de: "Windows-Desktop"
+  es: "Escritorio de Windows"
+  pt-BR: "Área de trabalho do Windows"
+  ja: "Windows デスクトップ"
+  ru: "Рабочий стол Windows"
+  fr: "Bureau Windows"
+  ko: "Windows 데스크톱"
+  th: "เดสก์ท็อป Windows"
+  vi: "Màn hình nền Windows"
+  it: "Desktop Windows"
+  pl: "Pulpit Windows"
+  uk: "Робочий стіл Windows"
+  sk: "Plocha Windows"
+  cs: "Plocha Windows"
+
+limen.registration:
+  en: "Folder registration"
+  zh-TW: "資料夾登錄狀態"
+  zh-CN: "文件夹实际登记"
+  de: "Ordnerregistrierung"
+  es: "Registro de carpetas"
+  pt-BR: "Registro de pastas"
+  ja: "フォルダー登録"
+  ru: "Регистрация папок"
+  fr: "Enregistrement des dossiers"
+  ko: "폴더 등록 상태"
+  th: "การลงทะเบียนโฟลเดอร์"
+  vi: "Đăng ký thư mục"
+  it: "Registrazione cartelle"
+  pl: "Rejestracja folderów"
+  uk: "Реєстрація тек"
+  sk: "Registrácia priečinkov"
+  cs: "Registrace složek"
+
+limen.foreign:
+  en: "Unverified or owned by another program"
+  zh-TW: "無法確認歸屬，保留現狀"
+  zh-CN: "无法确认归属，保留现状"
+  de: "Unbekannter oder anderer Besitzer"
+  es: "Sin verificar o de otro programa"
+  pt-BR: "Não verificado ou de outro aplicativo"
+  ja: "所有元を確認できません"
+  ru: "Принадлежность не подтверждена"
+  fr: "Propriétaire non confirmé"
+  ko: "소유자 확인 불가"
+  th: "ไม่สามารถยืนยันเจ้าของได้"
+  vi: "Chưa xác minh chủ sở hữu"
+  it: "Proprietario non verificato"
+  pl: "Nie potwierdzono właściciela"
+  uk: "Власника не підтверджено"
+  sk: "Nepotvrdený vlastník"
+  cs: "Nepotvrzený vlastník"
+
+limen.owned:
+  en: "Registered to this copy"
+  zh-TW: "已登錄到此副本"
+  zh-CN: "已登记到此副本"
+  de: "Für diese Kopie registriert"
+  es: "Registrado en esta copia"
+  pt-BR: "Registrado nesta cópia"
+  ja: "このコピーに登録済み"
+  ru: "Зарегистрировано для этой копии"
+  fr: "Enregistré pour cette copie"
+  ko: "이 복사본에 등록됨"
+  th: "ลงทะเบียนกับสำเนานี้"
+  vi: "Đã đăng ký cho bản này"
+  it: "Registrato per questa copia"
+  pl: "Zarejestrowano dla tej kopii"
+  uk: "Зареєстровано для цієї копії"
+  sk: "Registrované pre túto kópiu"
+  cs: "Registrováno pro tuto kopii"
+
+limen.none:
+  en: "Not registered"
+  zh-TW: "未登錄"
+  zh-CN: "未登记"
+  de: "Nicht registriert"
+  es: "Sin registrar"
+  pt-BR: "Não registrado"
+  ja: "未登録"
+  ru: "Не зарегистрировано"
+  fr: "Non enregistré"
+  ko: "등록되지 않음"
+  th: "ไม่ได้ลงทะเบียน"
+  vi: "Chưa đăng ký"
+  it: "Non registrato"
+  pl: "Niezarejestrowane"
+  uk: "Не зареєстровано"
+  sk: "Neregistrované"
+  cs: "Neregistrováno"
+
+limen.missing:
+  en: "Not installed"
+  zh-TW: "未安裝"
+  zh-CN: "未安装"
+  de: "Nicht installiert"
+  es: "Sin instalar"
+  pt-BR: "Não instalado"
+  ja: "未インストール"
+  ru: "Не установлена"
+  fr: "Non installé"
+  ko: "설치되지 않음"
+  th: "ไม่ได้ติดตั้ง"
+  vi: "Chưa cài đặt"
+  it: "Non installato"
+  pl: "Nie zainstalowano"
+  uk: "Не встановлено"
+  sk: "Nenainštalované"
+  cs: "Nenainstalováno"
+
+limen.stopped:
+  en: "Stopped"
+  zh-TW: "已停止"
+  zh-CN: "已停止"
+  de: "Beendet"
+  es: "Detenido"
+  pt-BR: "Parado"
+  ja: "停止中"
+  ru: "Остановлена"
+  fr: "Arrêté"
+  ko: "중지됨"
+  th: "หยุดแล้ว"
+  vi: "Đã dừng"
+  it: "Arrestato"
+  pl: "Zatrzymano"
+  uk: "Зупинено"
+  sk: "Zastavené"
+  cs: "Zastaveno"
+
+limen.running:
+  en: "Connected"
+  zh-TW: "已連線"
+  zh-CN: "运行中，通信正常"
+  de: "Verbunden"
+  es: "Conectado"
+  pt-BR: "Conectado"
+  ja: "接続済み"
+  ru: "Подключено"
+  fr: "Connecté"
+  ko: "연결됨"
+  th: "เชื่อมต่อแล้ว"
+  vi: "Đã kết nối"
+  it: "Connesso"
+  pl: "Połączono"
+  uk: "Підключено"
+  sk: "Pripojené"
+  cs: "Připojeno"
+
+limen.incompatible:
+  en: "Running, protocol not confirmed"
+  zh-TW: "執行中，無法確認通訊協定"
+  zh-CN: "运行中，通信或协议未确认"
+  de: "Aktiv, Protokoll unbestätigt"
+  es: "En ejecución, protocolo sin verificar"
+  pt-BR: "Ativo, protocolo não confirmado"
+  ja: "実行中、プロトコル未確認"
+  ru: "Работает, протокол не подтверждён"
+  fr: "Actif, protocole non confirmé"
+  ko: "실행 중, 프로토콜 미확인"
+  th: "ทำงานอยู่ ยังไม่ยืนยันโปรโตคอล"
+  vi: "Đang chạy, chưa xác minh giao thức"
+  it: "Attivo, protocollo non verificato"
+  pl: "Działa, nie potwierdzono protokołu"
+  uk: "Працює, протокол не підтверджено"
+  sk: "Beží, protokol nepotvrdený"
+  cs: "Běží, protokol nepotvrzen"
+
+limen.machine:
+  en: "Installed for all users"
+  zh-TW: "為所有使用者安裝"
+  zh-CN: "为所有用户安装"
+  de: "Für alle Benutzer installiert"
+  es: "Instalado para todos"
+  pt-BR: "Instalado para todos"
+  ja: "全ユーザー用"
+  ru: "Для всех пользователей"
+  fr: "Pour tous les utilisateurs"
+  ko: "모든 사용자용"
+  th: "สำหรับผู้ใช้ทุกคน"
+  vi: "Cho mọi người dùng"
+  it: "Per tutti gli utenti"
+  pl: "Dla wszystkich użytkowników"
+  uk: "Для всіх користувачів"
+  sk: "Pre všetkých používateľov"
+  cs: "Pro všechny uživatele"
+
+limen.standalone:
+  en: "Standalone copy"
+  zh-TW: "獨立副本"
+  zh-CN: "独立副本"
+  de: "Eigenständige Kopie"
+  es: "Copia independiente"
+  pt-BR: "Cópia independente"
+  ja: "単体版"
+  ru: "Отдельная копия"
+  fr: "Copie autonome"
+  ko: "독립 복사본"
+  th: "สำเนาแบบแยก"
+  vi: "Bản độc lập"
+  it: "Copia autonoma"
+  pl: "Osobna kopia"
+  uk: "Окрема копія"
+  sk: "Samostatná kópia"
+  cs: "Samostatná kopie"
+
+limen.start_service:
+  en: "Start"
+  zh-TW: "啟動"
+  zh-CN: "启动"
+  de: "Starten"
+  es: "Iniciar"
+  pt-BR: "Iniciar"
+  ja: "開始"
+  ru: "Запустить"
+  fr: "Démarrer"
+  ko: "시작"
+  th: "เริ่ม"
+  vi: "Khởi động"
+  it: "Avvia"
+  pl: "Uruchom"
+  uk: "Запустити"
+  sk: "Spustiť"
+  cs: "Spustit"
+
+limen.draft:
+  en: "These choices stay in the preview until you confirm them. You can come back from Settings."
+  zh-TW: "先預覽，在最後一步確認才會儲存。之後可從設定重新開啟。"
+  zh-CN: "先预览，最后一步确认后才会保存。以后可以从设置重新打开。"
+  de: "Die Vorschau wird erst nach Bestätigung gespeichert. In den Einstellungen erneut öffnen."
+  es: "Los cambios se guardan al confirmar. Puedes volver desde Ajustes."
+  pt-BR: "Confirme no fim para salvar. Reabra nas configurações."
+  ja: "最後に確認するまでプレビューのみです。設定から再度開けます。"
+  ru: "До подтверждения изменения не сохраняются. Вернуться можно из настроек."
+  fr: "Confirmez à la fin pour enregistrer. Revenez depuis les paramètres."
+  ko: "마지막에 확인해야 저장됩니다. 설정에서 다시 열 수 있습니다."
+  th: "ยืนยันในขั้นสุดท้ายเพื่อบันทึก เปิดอีกครั้งได้จากการตั้งค่า"
+  vi: "Chỉ lưu khi xác nhận ở bước cuối. Có thể mở lại từ Cài đặt."
+  it: "Conferma alla fine per salvare. Puoi riaprire dalle impostazioni."
+  pl: "Potwierdź na końcu, aby zapisać. Wrócisz tu w ustawieniach."
+  uk: "Зміни збережуться після підтвердження. Повернутися можна в налаштуваннях."
+  sk: "Uložte potvrdením na konci. Znova otvoríte v nastaveniach."
+  cs: "Uložte potvrzením na konci. Znovu otevřete v nastavení."
+
+limen.folder_views:
+  en: "Folders with their own view settings keep them."
+  zh-TW: "保留各資料夾已儲存的檢視。"
+  zh-CN: "保留每个文件夹单独保存的视图。"
+  de: "Eigene Ordneransichten bleiben erhalten."
+  es: "Se conservan las vistas de cada carpeta."
+  pt-BR: "As exibições de cada pasta são mantidas."
+  ja: "フォルダーごとの表示設定は保持します。"
+  ru: "Сохраняются настройки вида отдельных папок."
+  fr: "Les vues propres aux dossiers sont conservées."
+  ko: "폴더별 보기 설정은 유지됩니다."
+  th: "เก็บมุมมองเดิมของแต่ละโฟลเดอร์ไว้"
+  vi: "Giữ chế độ xem riêng của từng thư mục."
+  it: "Le viste delle singole cartelle restano invariate."
+  pl: "Widoki poszczególnych folderów pozostaną bez zmian."
+  uk: "Окремі параметри вигляду тек збережуться."
+  sk: "Vlastné zobrazenia priečinkov zostanú."
+  cs: "Vlastní zobrazení složek zůstanou."
+
+limen.desktop_note:
+  en: "Windows keeps the desktop. Choose which actions should open Limen. No login shell changes."
+  zh-TW: "Windows 仍管理桌面。選取需要 Limen 處理的動作，不會更換登入外殼。"
+  zh-CN: "桌面仍由 Windows 管理。按需选择 Limen 要接手的操作，不会更换登录外壳。"
+  de: "Windows verwaltet weiter den Desktop. Wählen Sie Aktionen für Limen aus."
+  es: "Windows conserva el escritorio. Elige qué acciones abrirán Limen."
+  pt-BR: "O Windows mantém a área de trabalho. Escolha o que abrirá o Limen."
+  ja: "デスクトップは Windows が管理します。Limen で開く操作を選択してください。"
+  ru: "Рабочим столом управляет Windows. Выберите действия для Limen."
+  fr: "Windows conserve le bureau. Choisissez les actions à confier à Limen."
+  ko: "데스크톱은 Windows가 관리합니다. Limen에서 처리할 동작을 선택하세요."
+  th: "Windows ยังจัดการเดสก์ท็อป เลือกงานที่จะให้ Limen ทำ"
+  vi: "Windows vẫn quản lý màn hình nền. Chọn thao tác sẽ mở Limen."
+  it: "Windows mantiene il desktop. Scegli le azioni da affidare a Limen."
+  pl: "Windows nadal zarządza pulpitem. Wybierz działania dla Limen."
+  uk: "Стільницею керує Windows. Виберіть дії для Limen."
+  sk: "Plochu spravuje Windows. Vyberte akcie pre Limen."
+  cs: "Plochu spravuje Windows. Vyberte akce pro Limen."
+
+limen.access_note:
+  en: "Service changes take effect immediately and may ask for administrator approval. Skipping the guide won’t undo them. You can stop or remove the service here."
+  zh-TW: "服務操作立即執行，可能需要系統管理員授權。略過引導不會復原操作。可在此停止或解除安裝服務。"
+  zh-CN: "点击服务按钮会立即执行，可能需要管理员授权。跳过引导不会撤销服务操作。可在此停止或卸载服务。"
+  de: "Änderungen am Dienst gelten sofort und erfordern ggf. Administratorrechte. Überspringen macht sie nicht rückgängig. Hier können Sie den Dienst beenden oder entfernen."
+  es: "Los cambios del servicio son inmediatos y pueden requerir permisos de administrador. Omitir la guía no los deshace. Aquí puedes detener o quitar el servicio."
+  pt-BR: "As alterações no serviço são imediatas e podem pedir autorização de administrador. Pular o guia não as desfaz. Pare ou remova o serviço aqui."
+  ja: "サービスの操作はすぐに実行され、管理者の承認が必要な場合があります。ガイドをスキップしても元に戻りません。ここでサービスを停止・削除できます。"
+  ru: "Изменения службы применяются сразу и могут требовать прав администратора. Пропуск мастера их не отменит. Здесь можно остановить или удалить службу."
+  fr: "Les actions sur le service sont immédiates et peuvent nécessiter des droits d’administration. Ignorer le guide ne les annule pas. Vous pouvez arrêter ou retirer le service ici."
+  ko: "서비스 작업은 즉시 실행되며 관리자 승인이 필요할 수 있습니다. 가이드를 건너뛰어도 취소되지 않습니다. 여기서 서비스를 중지하거나 제거할 수 있습니다."
+  th: "การเปลี่ยนแปลงบริการมีผลทันทีและอาจขอสิทธิ์ผู้ดูแลระบบ การข้ามคู่มือจะไม่เลิกทำ คุณหยุดหรือลบบริการได้ที่นี่"
+  vi: "Thao tác dịch vụ có hiệu lực ngay và có thể cần quyền quản trị. Bỏ qua hướng dẫn sẽ không hoàn tác thao tác đó. Bạn có thể dừng hoặc gỡ dịch vụ tại đây."
+  it: "Le operazioni sul servizio sono immediate e possono richiedere i privilegi di amministratore. Saltare la guida non le annulla. Qui puoi arrestare o rimuovere il servizio."
+  pl: "Zmiany usługi są natychmiastowe i mogą wymagać uprawnień administratora. Pominięcie przewodnika ich nie cofa. Tutaj możesz zatrzymać lub usunąć usługę."
+  uk: "Зміни служби діють одразу й можуть вимагати прав адміністратора. Пропуск майстра їх не скасує. Тут можна зупинити або видалити службу."
+  sk: "Zmeny služby platia ihneď a môžu vyžadovať práva správcu. Preskočenie sprievodcu ich nevráti. Službu tu môžete zastaviť alebo odstrániť."
+  cs: "Změny služby platí ihned a mohou vyžadovat oprávnění správce. Přeskočení průvodce je nevrátí. Službu zde můžete zastavit nebo odebrat."
+
+limen.service_unknown:
+  en: "Unable to verify the service status. Refresh to try again."
+  zh-TW: "無法確認服務狀態，請重新整理後重試。"
+  zh-CN: "暂时无法确认索引服务的状态，请刷新后重试。"
+  de: "Dienststatus unbekannt. Bitte aktualisieren."
+  es: "No se pudo verificar el estado del servicio. Actualiza para volver a intentarlo."
+  pt-BR: "Não foi possível verificar o serviço. Atualize para tentar novamente."
+  ja: "サービスの状態を確認できません。更新して再試行してください。"
+  ru: "Не удалось проверить состояние службы. Обновите данные."
+  fr: "Impossible de vérifier l’état du service. Actualisez pour réessayer."
+  ko: "서비스 상태를 확인할 수 없습니다. 새로 고쳐 다시 시도하세요."
+  th: "ตรวจสอบสถานะบริการไม่ได้ โปรดรีเฟรชเพื่อลองอีกครั้ง"
+  vi: "Không xác minh được dịch vụ. Hãy làm mới để thử lại."
+  it: "Impossibile verificare lo stato del servizio. Aggiorna per riprovare."
+  pl: "Nie można sprawdzić stanu usługi. Odśwież i spróbuj ponownie."
+  uk: "Не вдалося перевірити стан служби. Оновіть дані."
+  sk: "Stav služby sa nepodarilo overiť. Obnovte údaje a skúste to znova."
+  cs: "Stav služby nelze ověřit. Obnovte údaje a zkuste to znovu."
+
+limen.secure_update:
+  en: "Only signed releases from LingRan1715. A third-party download route can see your IP address and download requests."
+  zh-TW: "僅接受 LingRan1715 簽署的版本。第三方下載線路可以看到 IP 位址及下載請求。"
+  zh-CN: "仅接收 LingRan1715 签名的版本。第三方下载线路可能看到你的 IP 地址和下载请求。"
+  de: "Nur signierte Versionen von LingRan1715. Drittanbieter sehen eventuell IP-Adresse und Downloads."
+  es: "Solo versiones firmadas por LingRan1715. Un intermediario puede ver tu IP y las descargas."
+  pt-BR: "Somente versões assinadas por LingRan1715. Terceiros podem ver o IP e os downloads."
+  ja: "LingRan1715 署名のリリースのみ。第三者の経路には IP アドレスとダウンロード要求が見える場合があります。"
+  ru: "Только версии с подписью LingRan1715. Посредник может видеть IP и запросы."
+  fr: "Versions signées par LingRan1715 uniquement. Un tiers peut voir votre IP et vos demandes de téléchargement."
+  ko: "LingRan1715의 서명된 버전만 사용합니다. 타사 경로에서 IP와 다운로드 요청이 보일 수 있습니다."
+  th: "เฉพาะรุ่นที่ลงนามโดย LingRan1715 บุคคลที่สามอาจเห็น IP และคำขอดาวน์โหลด"
+  vi: "Chỉ dùng bản do LingRan1715 ký. Bên thứ ba có thể thấy IP và yêu cầu tải xuống."
+  it: "Solo versioni firmate da LingRan1715. Un intermediario può vedere IP e richieste di download."
+  pl: "Tylko wydania podpisane przez LingRan1715. Pośrednik może widzieć adres IP i pobierane pliki."
+  uk: "Лише версії з підписом LingRan1715. Посередник може бачити IP та запити."
+  sk: "Len vydania podpísané LingRan1715. Tretia strana môže vidieť IP a požiadavky na stiahnutie."
+  cs: "Jen vydání podepsaná LingRan1715. Třetí strana může vidět IP a žádosti o stažení."
+
+limen.review_note:
+  en: "Select a card to edit. Startup and desktop integration use your account’s permissions. Disable them in Settings and check their status under Permissions and services."
+  zh-TW: "點選卡片返回修改。啟動與桌面整合只使用目前帳戶的權限，可在設定中關閉。請到「權限與服務」查看實際狀態。"
+  zh-CN: "点卡片可返回修改。启动和桌面集成只使用当前账户的权限，均可在设置中关闭。确认后可到“权限与服务”查看实际状态。"
+  de: "Karte zum Bearbeiten wählen. Start und Desktop-Integration nutzen die Rechte Ihres Kontos und lassen sich in den Einstellungen deaktivieren. Status unter „Berechtigungen und Dienste“."
+  es: "Elige una tarjeta para editar. El inicio y la integración con el escritorio usan los permisos de tu cuenta. Puedes desactivarlos en Ajustes y ver su estado en Permisos y servicios."
+  pt-BR: "Selecione um cartão para editar. A inicialização e a integração com a área de trabalho usam as permissões da sua conta. Desative-as nas configurações e confira o estado em Permissões e serviços."
+  ja: "カードから変更できます。起動とデスクトップ連携には現在のアカウントの権限を使います。設定で無効にでき、「権限とサービス」で状態を確認できます。"
+  ru: "Выберите карточку для изменения. Запуск и интеграция с рабочим столом используют права вашей учётной записи. Отключить их можно в настройках, а проверить состояние в разделе «Разрешения и службы»."
+  fr: "Choisissez une carte à modifier. Le démarrage et l’intégration au bureau utilisent les droits de votre compte. Désactivez-les dans les paramètres et vérifiez leur état dans « Autorisations et services »."
+  ko: "카드를 눌러 수정하세요. 시작 및 데스크톱 통합은 현재 계정의 권한을 사용합니다. 설정에서 끄고 권한 및 서비스에서 상태를 확인할 수 있습니다."
+  th: "เลือกการ์ดเพื่อแก้ไข การเริ่มต้นและการผสานกับเดสก์ท็อปใช้สิทธิ์ของบัญชีนี้ ปิดได้ในการตั้งค่าและตรวจสอบสถานะในสิทธิ์และบริการ"
+  vi: "Chọn thẻ để sửa. Khởi động và tích hợp màn hình nền dùng quyền của tài khoản hiện tại. Tắt trong Cài đặt và xem trạng thái ở Quyền và dịch vụ."
+  it: "Scegli una scheda da modificare. Avvio e integrazione desktop usano i permessi del tuo account. Puoi disattivarli nelle impostazioni e verificarne lo stato in Autorizzazioni e servizi."
+  pl: "Wybierz kartę, aby edytować. Uruchamianie i integracja z pulpitem korzystają z uprawnień Twojego konta. Wyłącz je w ustawieniach, a stan sprawdź w sekcji Uprawnienia i usługi."
+  uk: "Виберіть картку для редагування. Запуск та інтеграція з робочим столом використовують права вашого облікового запису. Вимкніть їх у налаштуваннях, а стан перевірте в розділі «Дозволи та служби»."
+  sk: "Vyberte kartu na úpravu. Spúšťanie a integrácia pracovnej plochy používajú práva vášho účtu. Vypnite ich v nastaveniach a stav overte v časti Povolenia a služby."
+  cs: "Vyberte kartu pro úpravy. Spouštění a integrace plochy používají oprávnění vašeho účtu. Vypnete je v nastavení a stav ověříte v části Oprávnění a služby."
+
+limen.portable:
+  en: "Portable mode keeps Windows registrations and services unchanged."
+  zh-TW: "可攜模式不變更 Windows 登錄或服務。"
+  zh-CN: "便携模式不会更改 Windows 登记或安装服务。"
+  de: "Portabler Modus ändert keine Windows-Registrierungen oder Dienste."
+  es: "El modo portátil no modifica registros ni servicios de Windows."
+  pt-BR: "O modo portátil não altera registros ou serviços do Windows."
+  ja: "ポータブルモードでは Windows の登録やサービスを変更しません。"
+  ru: "Переносной режим не меняет регистрацию и службы Windows."
+  fr: "Le mode portable ne modifie ni les enregistrements ni les services Windows."
+  ko: "포터블 모드는 Windows 등록 및 서비스를 변경하지 않습니다."
+  th: "โหมดพกพาไม่เปลี่ยนการลงทะเบียนหรือบริการ Windows"
+  vi: "Chế độ di động không thay đổi đăng ký hay dịch vụ Windows."
+  it: "La modalità portatile non cambia registrazioni o servizi Windows."
+  pl: "Tryb przenośny nie zmienia rejestracji ani usług Windows."
+  uk: "Портативний режим не змінює реєстрацію та служби Windows."
+  sk: "Prenosný režim nemení registrácie ani služby Windows."
+  cs: "Přenosný režim nemění registrace ani služby Windows."
+
+limen.recovery:
+  en: "Restore folder handling with limen-recovery.exe in the installation folder."
+  zh-TW: "用安裝資料夾中的 limen-recovery.exe 還原資料夾入口。"
+  zh-CN: "如需还原文件夹入口，请退出 Limen，打开安装目录里的 limen-recovery.exe。"
+  de: "Ordnerzuordnung mit limen-recovery.exe im Installationsordner zurücksetzen."
+  es: "Restaura la apertura de carpetas con limen-recovery.exe en la carpeta de instalación."
+  pt-BR: "Restaure as pastas com limen-recovery.exe na pasta de instalação."
+  ja: "インストール先の limen-recovery.exe でフォルダー登録を戻せます。"
+  ru: "Вернуть открытие папок можно через limen-recovery.exe в папке установки."
+  fr: "Restaurez l’ouverture des dossiers avec limen-recovery.exe dans le dossier d’installation."
+  ko: "설치 폴더의 limen-recovery.exe로 폴더 열기를 복원하세요."
+  th: "คืนค่าการเปิดโฟลเดอร์ผ่าน limen-recovery.exe ในโฟลเดอร์ติดตั้ง"
+  vi: "Khôi phục cách mở thư mục bằng limen-recovery.exe trong thư mục cài đặt."
+  it: "Ripristina l’apertura cartelle con limen-recovery.exe nella cartella di installazione."
+  pl: "Przywróć otwieranie folderów za pomocą limen-recovery.exe w katalogu instalacji."
+  uk: "Відновіть відкриття тек через limen-recovery.exe у теці встановлення."
+  sk: "Obnovte otváranie priečinkov cez limen-recovery.exe v priečinku inštalácie."
+  cs: "Obnovte otevírání složek přes limen-recovery.exe v instalační složce."
+
+limen.shared:
+  en: "Other accounts use this service. Stop and removal are unavailable."
+  zh-TW: "其他帳戶也在使用，暫不提供停止和移除。"
+  zh-CN: "其他账户也在使用此服务，暂不提供停止和卸载。"
+  de: "Mehrere Konten nutzen den Dienst. Beenden und Entfernen gesperrt."
+  es: "Otros usuarios utilizan el servicio. No se puede detener ni quitar."
+  pt-BR: "Outras contas usam o serviço. Não é possível parar ou remover."
+  ja: "他のアカウントと共有中のため停止、削除できません。"
+  ru: "Служба общая. Остановка и удаление недоступны."
+  fr: "Service partagé. Arrêt et suppression indisponibles."
+  ko: "다른 계정과 공유 중이라 중지하거나 제거할 수 없습니다."
+  th: "บัญชีอื่นใช้บริการด้วย จึงหยุดหรือลบไม่ได้"
+  vi: "Tài khoản khác cũng dùng dịch vụ. Không thể dừng hay gỡ."
+  it: "Servizio condiviso. Arresto e rimozione non disponibili."
+  pl: "Usługa współdzielona. Zatrzymanie i usuwanie niedostępne."
+  uk: "Спільна служба. Зупинка й видалення недоступні."
+  sk: "Zdieľanú službu nemožno zastaviť ani odobrať."
+  cs: "Sdílenou službu nelze zastavit ani odebrat."
+
+limen.granted:
+  en: "Service action completed. Check the new status above."
+  zh-TW: "上次服務操作已完成，請核對上方狀態。"
+  zh-CN: "上次服务操作已完成，请核对上方状态。"
+  de: "Aktion abgeschlossen. Status oben prüfen."
+  es: "Acción completada. Comprueba el estado."
+  pt-BR: "Ação concluída. Verifique o estado acima."
+  ja: "処理が完了しました。状態を確認してください。"
+  ru: "Действие выполнено. Проверьте статус."
+  fr: "Opération terminée. Vérifiez l’état."
+  ko: "작업 완료. 위 상태를 확인하세요."
+  th: "เสร็จแล้ว โปรดตรวจสอบสถานะ"
+  vi: "Đã hoàn tất. Kiểm tra trạng thái."
+  it: "Operazione completata. Verifica lo stato."
+  pl: "Ukończono. Sprawdź stan."
+  uk: "Дію виконано. Перевірте стан."
+  sk: "Dokončené. Skontrolujte stav."
+  cs: "Dokončeno. Zkontrolujte stav."
+
+limen.denied:
+  en: "Authorization cancelled or action failed. Refresh and retry."
+  zh-TW: "已取消授權或操作失敗，請重新整理後重試。"
+  zh-CN: "授权已取消或操作未成功。请刷新状态后重试。"
+  de: "Abgebrochen oder fehlgeschlagen. Aktualisieren und erneut versuchen."
+  es: "Cancelado o fallido. Actualiza y vuelve a intentarlo."
+  pt-BR: "Cancelado ou falhou. Atualize e tente de novo."
+  ja: "キャンセルまたは失敗。更新して再試行してください。"
+  ru: "Отменено или не удалось. Обновите и повторите."
+  fr: "Annulation ou échec. Actualisez puis réessayez."
+  ko: "취소되었거나 실패했습니다. 새로 고친 후 다시 시도하세요."
+  th: "ยกเลิกหรือล้มเหลว รีเฟรชแล้วลองอีกครั้ง"
+  vi: "Đã hủy hoặc thất bại. Làm mới và thử lại."
+  it: "Annullato o non riuscito. Aggiorna e riprova."
+  pl: "Anulowano lub błąd. Odśwież i spróbuj ponownie."
+  uk: "Скасовано або помилка. Оновіть і повторіть."
+  sk: "Zrušené alebo chyba. Obnovte a skúste znova."
+  cs: "Zrušeno nebo chyba. Obnovte a zkuste znovu."
+
+limen.external_location:
+  en: "Select files requested by other apps"
+  zh-TW: "選取其他應用程式指定的檔案"
+  zh-CN: "选中其他应用指定的文件"
+  de: "Von anderen Apps angeforderte Dateien auswählen"
+  es: "Seleccionar archivos indicados por otras aplicaciones"
+  pt-BR: "Selecionar arquivos solicitados por outros apps"
+  ja: "他のアプリが指定したファイルを選択"
+  ru: "Выбирать файлы по запросу других приложений"
+  fr: "Sélectionner les fichiers demandés par d’autres applications"
+  ko: "다른 앱에서 요청한 파일 선택"
+  th: "เลือกไฟล์ที่แอปอื่นระบุ"
+  vi: "Chọn tệp do ứng dụng khác yêu cầu"
+  it: "Seleziona i file richiesti da altre app"
+  pl: "Zaznacz pliki wskazane przez inne aplikacje"
+  uk: "Вибирати файли на запит інших програм"
+  sk: "Vybrať súbory určené inými aplikáciami"
+  cs: "Vybrat soubory určené jinými aplikacemi"
+
+limen.external_note:
+  en: "When Limen opens folders, supported apps can use Show in folder. Some always open Windows Explorer."
+  zh-TW: "由 Limen 開啟資料夾時，可回應其他應用程式的「開啟檔案位置」。部分程式仍會開啟檔案總管。"
+  zh-CN: "由 Limen 打开文件夹时，可响应其他应用的“打开文件所在位置”。部分应用仍会打开 Windows 资源管理器。"
+  de: "Wenn Limen Ordner öffnet, können Apps Dateien im Ordner anzeigen. Einige öffnen immer den Explorer."
+  es: "Al abrir carpetas con Limen, las aplicaciones compatibles pueden mostrar el archivo. Algunas siempre abren el Explorador."
+  pt-BR: "Ao abrir pastas com Limen, apps compatíveis podem mostrar o arquivo na pasta. Alguns sempre abrem o Explorador."
+  ja: "Limen がフォルダーを開く場合、「ファイルの場所を開く」に対応します。一部のアプリではエクスプローラーが開きます。"
+  ru: "Когда Limen открывает папки, приложения могут показывать в них файлы. Некоторые всегда открывают Проводник."
+  fr: "Quand Limen ouvre les dossiers, les applications compatibles peuvent afficher le fichier. Certaines ouvrent toujours l’Explorateur."
+  ko: "Limen으로 폴더를 열 때 파일 위치 열기를 지원합니다. 일부 앱은 항상 탐색기를 엽니다."
+  th: "เมื่อเปิดโฟลเดอร์ด้วย Limen แอปที่รองรับจะเลือกไฟล์ได้ บางแอปยังเปิด Explorer"
+  vi: "Khi Limen mở thư mục, các ứng dụng có thể hiển thị tệp trong đó. Một số ứng dụng luôn mở Explorer."
+  it: "Quando Limen apre le cartelle, le app compatibili possono mostrare i file nella cartella. Alcune aprono sempre Esplora file."
+  pl: "Gdy Limen otwiera foldery, zgodne aplikacje mogą wskazywać pliki. Niektóre zawsze otwierają Eksplorator."
+  uk: "Коли Limen відкриває папки, програми можуть показувати в них файли. Деякі завжди відкривають Провідник."
+  sk: "Keď Limen otvára priečinky, aplikácie môžu vybrať súbor. Niektoré vždy otvoria Prieskumníka."
+  cs: "Když Limen otevírá složky, aplikace mohou vybrat soubor. Některé vždy otevřou Průzkumníka."
+
+limen.product:
+  en: "Limen"
+  zh-TW: "Limen"
+  zh-CN: "Limen"
+  de: "Limen"
+  es: "Limen"
+  pt-BR: "Limen"
+  ja: "Limen"
+  ru: "Limen"
+  fr: "Limen"
+  ko: "Limen"
+  th: "Limen"
+  vi: "Limen"
+  it: "Limen"
+  pl: "Limen"
+  uk: "Limen"
+  sk: "Limen"
+  cs: "Limen"
+
+update.restore_failed:
+  en: "The new version couldn't start and automatic recovery of %{file} failed. Keep any backups and use the recovery tool or reinstall. (%{error})"
+  zh-TW: "新版本無法啟動，%{file} 自動還原失敗。請保留備份，使用復原工具或重新安裝。（%{error}）"
+  zh-CN: "新版本无法启动，%{file} 自动恢复失败。请保留备份，使用恢复工具或重新安装。（%{error}）"
+  de: "Start und Wiederherstellung von %{file} fehlgeschlagen. Sicherungen behalten und die Wiederherstellung nutzen oder neu installieren. (%{error})"
+  es: "No se pudo iniciar ni restaurar %{file}. Conserve las copias de seguridad y use la herramienta de recuperación o reinstale. (%{error})"
+  pt-BR: "Não foi possível iniciar nem restaurar %{file}. Guarde os backups e use a ferramenta de recuperação ou reinstale. (%{error})"
+  ja: "%{file} の起動と復元に失敗しました。バックアップを保持し、復旧ツールを使うか再インストールしてください。（%{error}）"
+  ru: "Не удалось запустить и восстановить %{file}. Сохраните резервные копии и воспользуйтесь средством восстановления или переустановите приложение. (%{error})"
+  fr: "Échec du lancement et de la restauration de %{file}. Gardez les sauvegardes et utilisez l’outil de récupération ou réinstallez. (%{error})"
+  ko: "%{file} 시작 및 복원에 실패했습니다. 백업을 보관한 후 복구 도구를 사용하거나 다시 설치하세요. (%{error})"
+  th: "เริ่มและคืนค่า %{file} ไม่ได้ โปรดเก็บข้อมูลสำรองแล้วใช้เครื่องมือกู้คืนหรือติดตั้งใหม่ (%{error})"
+  vi: "Không thể chạy hay khôi phục %{file}. Hãy giữ bản sao lưu rồi dùng công cụ khôi phục hoặc cài đặt lại. (%{error})"
+  it: "Avvio e ripristino di %{file} non riusciti. Conserva le copie di sicurezza e usa lo strumento di ripristino o reinstalla. (%{error})"
+  pl: "Nie udało się uruchomić ani przywrócić %{file}. Zachowaj kopie zapasowe i użyj narzędzia odzyskiwania lub zainstaluj ponownie. (%{error})"
+  uk: "Не вдалося запустити й відновити %{file}. Збережіть резервні копії та скористайтеся засобом відновлення або перевстановіть програму. (%{error})"
+  sk: "Spustenie ani obnova %{file} sa nepodarili. Ponechajte si zálohy a použite nástroj obnovy alebo aplikáciu preinštalujte. (%{error})"
+  cs: "Spuštění ani obnova %{file} se nezdařily. Ponechte zálohy a použijte nástroj pro obnovení nebo aplikaci přeinstalujte. (%{error})"
+
+limen.run_once:
+  en: "Only continue if you trust this program or script. Run it once?\n\n%{command}\n\nItems: %{count}. First item:\n%{target}"
+  zh-TW: "僅在信任此程式或指令碼時繼續。要執行一次嗎？\n\n%{command}\n\n共 %{count} 個項目，第一個項目為\n%{target}"
+  zh-CN: "仅在信任此程序或脚本时继续。要运行一次吗？\n\n%{command}\n\n共 %{count} 项，第一项为\n%{target}"
+  de: "Nur bei Vertrauen in dieses Programm oder Skript fortfahren. Einmal ausführen?\n\n%{command}\n\n%{count} Elemente, erstes Element\n%{target}"
+  es: "Continúa solo si confías en este programa o script. ¿Ejecutarlo una vez?\n\n%{command}\n\n%{count} elementos, primero\n%{target}"
+  pt-BR: "Continue só se confiar neste programa ou script. Executar uma vez?\n\n%{command}\n\n%{count} itens, primeiro\n%{target}"
+  ja: "信頼できるプログラムまたはスクリプトの場合のみ続行してください。一度だけ実行しますか？\n\n%{command}\n\n%{count} 件のうち先頭の項目\n%{target}"
+  ru: "Продолжайте, только если доверяете программе или скрипту. Запустить один раз?\n\n%{command}\n\nЭлементов %{count}, первый\n%{target}"
+  fr: "Continuez seulement si vous faites confiance à ce programme ou script. Exécuter une fois ?\n\n%{command}\n\n%{count} éléments, premier élément\n%{target}"
+  ko: "이 프로그램 또는 스크립트를 신뢰할 때만 계속하세요. 한 번 실행할까요?\n\n%{command}\n\n총 %{count}개, 첫 항목\n%{target}"
+  th: "ทำต่อเมื่อเชื่อถือโปรแกรมหรือสคริปต์นี้เท่านั้น เรียกใช้หนึ่งครั้งหรือไม่\n\n%{command}\n\n%{count} รายการ รายการแรก\n%{target}"
+  vi: "Chỉ tiếp tục nếu bạn tin cậy chương trình hoặc tập lệnh này. Chạy một lần?\n\n%{command}\n\n%{count} mục, mục đầu tiên\n%{target}"
+  it: "Continua solo se ritieni attendibile il programma o lo script. Eseguire una volta?\n\n%{command}\n\n%{count} elementi, primo elemento\n%{target}"
+  pl: "Kontynuuj tylko, jeśli ufasz temu programowi lub skryptowi. Uruchomić raz?\n\n%{command}\n\nLiczba elementów %{count}, pierwszy\n%{target}"
+  uk: "Продовжуйте лише якщо довіряєте цій програмі або сценарію. Запустити один раз?\n\n%{command}\n\nКількість елементів %{count}, перший\n%{target}"
+  sk: "Pokračujte, iba ak tomuto programu alebo skriptu dôverujete. Spustiť raz?\n\n%{command}\n\nPočet položiek %{count}, prvá\n%{target}"
+  cs: "Pokračujte jen tehdy, pokud tomuto programu nebo skriptu důvěřujete. Spustit jednou?\n\n%{command}\n\nPočet položek %{count}, první\n%{target}"
+
+limen.other_account:
+  en: "This account has no access to the service"
+  zh-TW: "此服務未授權目前帳戶"
+  zh-CN: "当前账户未获此服务授权"
+  de: "Dieses Konto hat keinen Zugriff auf den Dienst"
+  es: "Esta cuenta no tiene acceso al servicio"
+  pt-BR: "Esta conta não tem acesso ao serviço"
+  ja: "このアカウントにはサービスへのアクセス権がありません"
+  ru: "У этой учётной записи нет доступа к службе"
+  fr: "Ce compte n’a pas accès au service"
+  ko: "현재 계정에는 서비스 이용 권한이 없습니다"
+  th: "บัญชีนี้ไม่มีสิทธิ์ใช้บริการ"
+  vi: "Tài khoản này không có quyền sử dụng dịch vụ"
+  it: "Questo account non ha accesso al servizio"
+  pl: "To konto nie ma dostępu do usługi"
+  uk: "Цей обліковий запис не має доступу до служби"
+  sk: "Toto konto nemá prístup k službe"
+  cs: "Tento účet nemá přístup ke službě"
+
+limen.pause_background:
+  en: "Turn off background operation?"
+  zh-TW: "要關閉背景執行嗎？"
+  zh-CN: "要关闭后台运行吗？"
+  de: "Hintergrundbetrieb ausschalten?"
+  es: "¿Desactivar la ejecución en segundo plano?"
+  pt-BR: "Desativar a execução em segundo plano?"
+  ja: "バックグラウンド実行をオフにしますか？"
+  ru: "Отключить работу в фоне?"
+  fr: "Désactiver l’exécution en arrière-plan ?"
+  ko: "백그라운드 실행을 끌까요?"
+  th: "ปิดการทำงานเบื้องหลังหรือไม่"
+  vi: "Tắt chạy nền?"
+  it: "Disattivare l’esecuzione in background?"
+  pl: "Wyłączyć działanie w tle?"
+  uk: "Вимкнути роботу у фоновому режимі?"
+  sk: "Vypnúť beh na pozadí?"
+  cs: "Vypnout běh na pozadí?"
+
+limen.pause_note:
+  en: "These features will pause. Your choices are kept for when you turn background operation back on."
+  zh-TW: "下列功能會暫停。重新開啟背景執行後會沿用原來的選擇。"
+  zh-CN: "以下功能会暂停。重新开启后台运行后会沿用原来的选择。"
+  de: "Diese Funktionen pausieren. Beim erneuten Einschalten bleiben Ihre Einstellungen erhalten."
+  es: "Estas funciones se pausarán. Se conservarán tus preferencias para cuando vuelvas a activar la ejecución en segundo plano."
+  pt-BR: "Estas funções serão pausadas. Suas escolhas serão mantidas quando você reativar a execução em segundo plano."
+  ja: "次の機能は一時停止します。バックグラウンド実行を再開すると、以前の設定が使われます。"
+  ru: "Эти функции будут приостановлены. При возобновлении фоновой работы настройки сохранятся."
+  fr: "Ces fonctions seront suspendues. Vos choix seront conservés lorsque vous réactiverez l’exécution en arrière-plan."
+  ko: "다음 기능이 일시 중지됩니다. 백그라운드 실행을 다시 켜면 기존 설정을 사용합니다."
+  th: "ฟังก์ชันต่อไปนี้จะหยุดชั่วคราว เมื่อเปิดการทำงานเบื้องหลังอีกครั้งจะใช้การตั้งค่าเดิม"
+  vi: "Các tính năng sau sẽ tạm dừng. Lựa chọn của bạn được giữ lại khi bật chạy nền trở lại."
+  it: "Queste funzioni saranno sospese. Quando riattivi l’esecuzione in background, le tue scelte verranno mantenute."
+  pl: "Te funkcje zostaną wstrzymane. Po wznowieniu działania w tle zostaną użyte zapisane ustawienia."
+  uk: "Ці функції буде призупинено. Після відновлення фонової роботи збережуться ваші налаштування."
+  sk: "Tieto funkcie sa pozastavia. Po opätovnom zapnutí behu na pozadí sa použijú uložené nastavenia."
+  cs: "Tyto funkce se pozastaví. Po opětovném zapnutí běhu na pozadí se použijí uložená nastavení."
+
+limen.pause_action:
+  en: "Turn off"
+  zh-TW: "關閉背景執行"
+  zh-CN: "关闭后台运行"
+  de: "Ausschalten"
+  es: "Desactivar"
+  pt-BR: "Desativar"
+  ja: "オフにする"
+  ru: "Отключить"
+  fr: "Désactiver"
+  ko: "끄기"
+  th: "ปิด"
+  vi: "Tắt"
+  it: "Disattiva"
+  pl: "Wyłącz"
+  uk: "Вимкнути"
+  sk: "Vypnúť"
+  cs: "Vypnout"
+
+limen.incomplete:
+  en: "Incomplete registration"
+  zh-TW: "登錄不完整"
+  zh-CN: "登记不完整"
+  de: "Unvollständige Registrierung"
+  es: "Registro incompleto"
+  pt-BR: "Registro incompleto"
+  ja: "登録が不完全です"
+  ru: "Неполная регистрация"
+  fr: "Inscription incomplète"
+  ko: "등록이 불완전함"
+  th: "ลงทะเบียนไม่สมบูรณ์"
+  vi: "Đăng ký chưa đầy đủ"
+  it: "Registrazione incompleta"
+  pl: "Rejestracja niepełna"
+  uk: "Неповна реєстрація"
+  sk: "Neúplná registrácia"
+  cs: "Neúplná registrace"
+
+limen.win_e_registration:
+  en: "Win+E registration"
+  zh-TW: "Win+E 實際登錄"
+  zh-CN: "Win+E 实际登记"
+  de: "Win+E-Registrierung"
+  es: "Registro de Win+E"
+  pt-BR: "Registro de Win+E"
+  ja: "Win+E の登録"
+  ru: "Регистрация Win+E"
+  fr: "Inscription de Win+E"
+  ko: "Win+E 등록"
+  th: "การลงทะเบียน Win+E"
+  vi: "Đăng ký Win+E"
+  it: "Registrazione Win+E"
+  pl: "Rejestracja Win+E"
+  uk: "Реєстрація Win+E"
+  sk: "Registrácia Win+E"
+  cs: "Registrace Win+E"
+
+limen.receiver:
+  en: "Folder request receiver"
+  zh-TW: "資料夾請求接收端"
+  zh-CN: "文件夹请求接收端"
+  de: "Empfänger für Ordneranfragen"
+  es: "Receptor de solicitudes de carpeta"
+  pt-BR: "Receptor de solicitações de pasta"
+  ja: "フォルダー要求の受信先"
+  ru: "Приём запросов папок"
+  fr: "Réception des demandes de dossier"
+  ko: "폴더 요청 수신기"
+  th: "ตัวรับคำขอโฟลเดอร์"
+  vi: "Bộ nhận yêu cầu thư mục"
+  it: "Ricezione richieste cartelle"
+  pl: "Odbiornik żądań folderów"
+  uk: "Приймач запитів папок"
+  sk: "Prijímač žiadostí o priečinok"
+  cs: "Příjemce požadavků na složku"
+
+limen.removal_account:
+  en: "Run the uninstaller from the administrator's own desktop."
+  zh-TW: "請從系統管理員自己的桌面解除安裝。"
+  zh-CN: "请从管理员自己的桌面运行卸载程序。"
+  de: "Die Deinstallation vom eigenen Desktop des Administrators ausführen."
+  es: "Desinstala desde el escritorio del propio administrador."
+  pt-BR: "Desinstale pela área de trabalho do próprio administrador."
+  ja: "管理者本人のデスクトップからアンインストールしてください。"
+  ru: "Запустите удаление с рабочего стола администратора."
+  fr: "Lancez la désinstallation depuis le bureau de l’administrateur."
+  ko: "관리자 본인의 데스크톱에서 제거하세요."
+  th: "ถอนการติดตั้งจากเดสก์ท็อปของผู้ดูแลระบบเอง"
+  vi: "Gỡ cài đặt từ màn hình nền của chính quản trị viên."
+  it: "Avvia la disinstallazione dal desktop dell’amministratore."
+  pl: "Uruchom dezinstalację z pulpitu administratora."
+  uk: "Запустіть видалення з робочого столу адміністратора."
+  sk: "Spustite odinštalovanie z pracovnej plochy správcu."
+  cs: "Spusťte odinstalaci z plochy správce."
+
+limen.check_failed:
+  en: "The update failed its startup check. The current program was kept."
+  zh-TW: "更新的啟動檢查失敗，已保留目前的程式。"
+  zh-CN: "更新未通过启动检查，已保留当前程序。"
+  de: "Der Starttest des Updates ist fehlgeschlagen. Die bisherige Version bleibt erhalten."
+  es: "Falló la prueba de inicio. Se conserva la versión actual."
+  pt-BR: "A verificação de inicialização falhou. O programa atual foi mantido."
+  ja: "起動確認に失敗したため、現在のバージョンを保持しました。"
+  ru: "Обновление не прошло проверку запуска. Текущая версия сохранена."
+  fr: "Le test de démarrage a échoué. La version actuelle est conservée."
+  ko: "시작 검사에 실패하여 현재 버전을 유지했습니다."
+  th: "ตรวจสอบการเริ่มทำงานไม่ผ่าน จึงเก็บโปรแกรมรุ่นปัจจุบันไว้"
+  vi: "Kiểm tra khởi động không thành công. Phiên bản hiện tại được giữ lại."
+  it: "Verifica di avvio non riuscita. La versione corrente è stata conservata."
+  pl: "Test uruchomienia nie powiódł się. Zachowano bieżącą wersję."
+  uk: "Оновлення не пройшло перевірку запуску. Поточну версію збережено."
+  sk: "Kontrola spustenia zlyhala. Aktuálna verzia zostala zachovaná."
+  cs: "Kontrola spuštění selhala. Stávající verze byla zachována."
+
+limen.current_page:
+  en: "Current page"
+  zh-TW: "目前頁面"
+  zh-CN: "当前页面"
+  de: "Aktuelle Seite"
+  es: "Página actual"
+  pt-BR: "Página atual"
+  ja: "現在のページ"
+  ru: "Текущая страница"
+  fr: "Page actuelle"
+  ko: "현재 페이지"
+  th: "หน้าปัจจุบัน"
+  vi: "Trang hiện tại"
+  it: "Pagina corrente"
+  pl: "Bieżąca strona"
+  uk: "Поточна сторінка"
+  sk: "Aktuálna stránka"
+  cs: "Aktuální stránka"
+
+update.admin_ready:
+  en: "Downloaded. Windows asks for permission once when it installs."
+  zh-TW: "已經下載好，安裝時 Windows 會問一次權限。"
+  zh-CN: "已经下载好，安装时 Windows 会询问一次权限。"
+  de: "Heruntergeladen. Bei der Installation fragt Windows einmal nach."
+  es: "Descargada. Windows pedirá permiso una vez al instalarla."
+  pt-BR: "Baixada. O Windows pede permissão uma vez ao instalar."
+  ja: "ダウンロード済みです。インストール時に Windows が一度だけ確認します。"
+  ru: "Скачана. При установке Windows один раз спросит разрешение."
+  fr: "Téléchargée. Windows demande une autorisation à l'installation."
+  ko: "다운로드했습니다. 설치할 때 Windows가 권한을 한 번 묻습니다."
+  th: "ดาวน์โหลดแล้ว Windows จะขอสิทธิ์หนึ่งครั้งตอนติดตั้ง"
+  vi: "Đã tải xuống. Windows sẽ hỏi quyền một lần khi cài đặt."
+  it: "Scaricata. Windows chiede l'autorizzazione una volta durante l'installazione."
+  pl: "Pobrano. Podczas instalacji Windows raz zapyta o zgodę."
+  uk: "Завантажено. Під час встановлення Windows один раз запитає дозвіл."
+  sk: "Stiahnuté. Pri inštalácii sa Windows raz opýta na povolenie."
+  cs: "Staženo. Při instalaci se Windows jednou zeptá na oprávnění."
+
+update.now:
+  en: Update
+  zh-TW: "重新啟動並更新"
+  zh-CN: "重启并更新"
+  de: Aktualisieren
+  es: Actualizar
+  pt-BR: Atualizar
+  ja: 更新
+  ru: "Обновить"
+  fr: "Mettre à jour"
+  ko: "업데이트"
+  th: "อัปเดต"
+  vi: Cập nhật
+  it: Aggiorna
+  pl: Zaktualizuj
+  uk: Оновити
+  sk: Aktualizovať
+  cs: Aktualizovat
+
+update.admin_how:
+  en: Installation details
+  zh-TW: 安裝說明
+  zh-CN: 安装说明
+  de: Installationsdetails
+  es: Detalles de instalación
+  pt-BR: Detalhes da instalação
+  ja: インストールの詳細
+  ru: Сведения об установке
+  fr: Détails de l’installation
+  ko: 설치 세부 정보
+  th: รายละเอียดการติดตั้ง
+  vi: Chi tiết cài đặt
+  it: Dettagli di installazione
+  pl: Szczegóły instalacji
+  uk: Відомості про встановлення
+  sk: Podrobnosti o inštalácii
+  cs: Podrobnosti o instalaci
+
+update.declined:
+  en: "Windows asked for permission and didn't get a “Yes”."
+  zh-TW: "Windows 詢問權限時沒有按「是」。"
+  zh-CN: "Windows 询问权限时没有点“是”。"
+  de: "Die Windows-Nachfrage wurde nicht mit „Ja“ bestätigt."
+  es: "No se presionó “Sí” cuando Windows pidió permiso."
+  pt-BR: "O pedido de permissão do Windows não recebeu um “Sim”."
+  ja: "Windows の確認画面で [はい] が選ばれませんでした。"
+  ru: "На запрос разрешения Windows не ответили «Да»."
+  fr: "La demande d'autorisation de Windows n'a pas reçu de « Oui »."
+  ko: "Windows 권한 확인 창에서 '예'를 누르지 않았습니다."
+  th: "ไม่ได้กด “ใช่” เมื่อ Windows ขอสิทธิ์"
+  vi: "Bạn chưa chọn “Có” khi Windows hỏi quyền."
+  it: "Alla richiesta di autorizzazione di Windows non è stato risposto “Sì”."
+  pl: "Na pytanie systemu Windows o zgodę nie odpowiedziano „Tak”."
+  uk: "На запит дозволу Windows не відповіли «Так»."
+  sk: "Na otázku systému Windows o povolenie nebola odpoveď „Áno“."
+  cs: "Na dotaz systému Windows na oprávnění nebyla odpověď „Ano“."
+
+update.setup_stopped:
+  en: "The installer stopped before it was done."
+  zh-TW: "安裝程式中途停了。"
+  zh-CN: "安装程序中途停了。"
+  de: "Das Installationsprogramm hat vorzeitig aufgehört."
+  es: "El instalador se detuvo antes de terminar."
+  pt-BR: "O instalador parou antes de terminar."
+  ja: "インストーラーが途中で停止しました。"
+  ru: "Установщик остановился, не закончив работу."
+  fr: "Le programme d'installation s'est arrêté avant la fin."
+  ko: "설치 프로그램이 도중에 중지되었습니다."
+  th: "ตัวติดตั้งหยุดก่อนเสร็จ"
+  vi: "Trình cài đặt đã dừng giữa chừng."
+  it: "Il programma di installazione si è fermato prima della fine."
+  pl: "Instalator zatrzymał się przed końcem."
+  uk: "Інсталятор зупинився, не завершивши роботу."
+  sk: "Inštalátor sa zastavil pred dokončením."
+  cs: "Instalační program se zastavil před dokončením."
+
+update.stays:
+  en: "%{why} You still have %{version}."
+  zh-TW: "%{why}現在仍是 %{version}。"
+  zh-CN: "%{why}现在仍是 %{version}。"
+  de: "%{why} Sie haben weiterhin %{version}."
+  es: "%{why} Sigue teniendo la versión %{version}."
+  pt-BR: "%{why} Você continua com a versão %{version}."
+  ja: "%{why}現在は %{version} のままです。"
+  ru: "%{why} У вас по-прежнему версия %{version}."
+  fr: "%{why} Vous avez toujours la version %{version}."
+  ko: "%{why} 지금은 그대로 %{version}입니다."
+  th: "%{why} ตอนนี้ยังเป็น %{version}"
+  vi: "%{why} Hiện vẫn là %{version}."
+  it: "%{why} Hai ancora la versione %{version}."
+  pl: "%{why} Nadal masz wersję %{version}."
+  uk: "%{why} У вас досі версія %{version}."
+  sk: "%{why} Stále máte verziu %{version}."
+  cs: "%{why} Stále máte verzi %{version}."
+
+whats_new.in_version:
+  en: "What's new in Limen %{version}"
+  zh-TW: "Limen %{version} 的新功能"
+  zh-CN: "Limen %{version} 的新功能"
+  de: "Neu in Limen %{version}"
+  es: "Novedades de Limen %{version}"
+  pt-BR: "Novidades do Limen %{version}"
+  ja: "Limen %{version} の新機能"
+  ru: "Что нового в Limen %{version}"
+  fr: "Nouveautés d’Limen %{version}"
+  ko: "Limen %{version}의 새로운 기능"
+  th: "มีอะไรใหม่ใน Limen %{version}"
+  vi: "Có gì mới trong Limen %{version}"
+  it: "Novità di Limen %{version}"
+  pl: "Co nowego w Limen %{version}"
+  uk: "Що нового в Limen %{version}"
+  sk: "Čo je nové v Limen %{version}"
+  cs: "Co je nového v Limen %{version}"
+
+whats_new.try:
+  en: "Try it"
+  zh-TW: "試試看"
+  zh-CN: "试试看"
+  de: "Ausprobieren"
+  es: "Probar"
+  pt-BR: "Experimentar"
+  ja: "試してみる"
+  ru: "Попробовать"
+  fr: "Essayer"
+  ko: "사용해 보기"
+  th: "ลองใช้"
+  vi: "Dùng thử"
+  it: "Prova"
+  pl: "Wypróbuj"
+  uk: "Спробувати"
+  sk: "Vyskúšať"
+  cs: "Vyzkoušet"
+
+whats_new.rest:
+  en: "Everything else"
+  zh-TW: "其他更新"
+  zh-CN: "其他更新"
+  de: "Alles Weitere"
+  es: "Todo lo demás"
+  pt-BR: "Todo o resto"
+  ja: "その他の変更"
+  ru: "Всё остальное"
+  fr: "Tout le reste"
+  ko: "그 밖의 변경 사항"
+  th: "การเปลี่ยนแปลงอื่น ๆ"
+  vi: "Các thay đổi khác"
+  it: "Tutto il resto"
+  pl: "Pozostałe zmiany"
+  uk: "Усе інше"
+  sk: "Všetko ostatné"
+  cs: "Vše ostatní"
+
+whats_new.next:
+  en: "Next"
+  zh-TW: "下一個"
+  zh-CN: "下一个"
+  de: "Weiter"
+  es: "Siguiente"
+  pt-BR: "Avançar"
+  ja: "次へ"
+  ru: "Далее"
+  fr: "Suivant"
+  ko: "다음"
+  th: "ถัดไป"
+  vi: "Tiếp"
+  it: "Avanti"
+  pl: "Dalej"
+  uk: "Далі"
+  sk: "Ďalej"
+  cs: "Další"
+
+whats_new.highlights:
+  en: Highlights of this version
+  zh-TW: 這版重點
+  zh-CN: 本版重点
+  de: Die Höhepunkte dieser Version
+  es: Lo más destacado de esta versión
+  pt-BR: Destaques desta versão
+  ja: このバージョンの注目点
+  ru: "Главное в этой версии"
+  fr: Les points forts de cette version
+  ko: "이 버전의 주요 기능"
+  th: "ไฮไลต์ของรุ่นนี้"
+  vi: Điểm nổi bật của phiên bản này
+  it: I punti forti di questa versione
+  pl: Najważniejsze w tej wersji
+  uk: Головне в цій версії
+  sk: To hlavné v tejto verzii
+  cs: To hlavní v této verzi
+
+whats_new.watch_again:
+  en: See the introduction again
+  zh-TW: 再看一次介紹
+  zh-CN: 再看一次介绍
+  de: Einführung noch einmal ansehen
+  es: Ver la presentación de nuevo
+  pt-BR: Ver a apresentação de novo
+  ja: 紹介をもう一度見る
+  ru: "Посмотреть обзор ещё раз"
+  fr: Revoir la présentation
+  ko: "소개 다시 보기"
+  th: "ดูการแนะนำอีกครั้ง"
+  vi: Xem lại phần giới thiệu
+  it: Rivedi la presentazione
+  pl: Zobacz wprowadzenie jeszcze raz
+  uk: Переглянути огляд ще раз
+  sk: Pozrieť si predstavenie znova
+  cs: Podívat se na představení znovu

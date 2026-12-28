@@ -1,4 +1,8 @@
-//! Settings > About > Report a problem: collects version, Windows build, how Arke is installed, its
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! Settings > About > Report a problem: collects version, Windows build, how Limen is installed, its
 //! memory, main settings, the security software, the drives and recent log lines into text that
 //! can be copied, saved, or used to open a prefilled GitHub issue.
 //!
@@ -15,14 +19,14 @@
 //! - Log reading, file writes and clipboard access run on background threads.
 
 use gpui::{App, Context, SharedString, div, prelude::*, svg};
-use rust_i18n::t;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use super::Workspace;
-use super::settings_panel::{SettingsEvent, SettingsPanel, expander};
+use super::settings_panel::{SettingsEvent, SettingsPanel, expander, readable, report_summary};
 use super::update_page::{button, open_url};
+use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::build_info;
 use crate::settings::{Settings, SettingsStore};
@@ -105,18 +109,18 @@ fn identity() -> arke_core::scrub::Identity {
 }
 
 /// The window the report is about, as it is known on the UI thread when the report is prepared:
-/// the report's own thread can't ask GPUI. With it, what Arke holds then (for the memory lines).
+/// the report's own thread can't ask GPUI. With it, what Limen holds then (for the memory lines).
 #[derive(Clone, Copy, Debug, Default)]
 struct WindowFacts {
     /// How GPUI draws it.
     shown: Option<diagnostics::ShownWindow>,
     /// The system's handle of it, for what the system says about it.
     native: Option<crate::shell::WindowRef>,
-    /// What Arke holds in all its windows.
+    /// What Limen holds in all its windows.
     held: diagnostics::Held,
 }
 
-/// What Arke holds now in all its windows: the panes and what they list, their subfolder searches,
+/// What Limen holds now in all its windows: the panes and what they list, their subfolder searches,
 /// the decoded and compressed thumbnails. Counts each keeps as it goes, read here: walks no folder
 /// or list. UI thread.
 fn memory_held(cx: &App) -> diagnostics::Held {
@@ -198,7 +202,7 @@ fn environment() -> String {
         "Windows"
     };
     format!(
-        "- Arke: {}\n- {label}: {}\n- Installed from: {}\n- Locale: {}\n",
+        "- Limen: {}\n- {label}: {}\n- Installed from: {}\n- Locale: {}\n",
         build_info::describe(),
         system_version(),
         installed_from(crate::update::package_manager()),
@@ -209,7 +213,9 @@ fn environment() -> String {
 /// Where this copy came from, so a report about a package made elsewhere can be told apart: the
 /// package manager that owns it, or Arke's own download, which updates itself.
 fn installed_from(manager: Option<crate::update::PackageManager>) -> &'static str {
-    manager.map_or("Arke's download (updates itself)", |manager| manager.name())
+    manager.map_or("Limen's download (updates itself)", |manager| {
+        manager.name()
+    })
 }
 
 /// The system's version for the report and the issue form's version field: Windows' build, or on
@@ -227,51 +233,24 @@ fn system_version() -> String {
     }
 }
 
-/// Main settings, excluding paths, recent folders and accounts.
+/// The settings that differ from their defaults and a few that always count (`registry.rs`), without
+/// paths, names or command lines, and what no row of Settings has.
 fn settings_summary(s: &Settings) -> String {
-    format!(
-        "- theme {:?}, material {:?}, density {:?}, tabs {:?}\n\
-         - view {:?}, sort {:?}{}, folders {:?}, groups {}, per-folder views {}\n\
-         - hidden {}, protected {}, extensions {}, thumbnails {} (network {}), folder sizes {}\n\
-         - single click {} (point to select {}), check boxes {}, status chip {}, preview {}, \
-         search this PC {}\n\
-         - keep running {}, start {:?}\n",
-        s.theme,
-        s.material,
-        s.density,
-        s.tab_layout,
-        s.default_view,
-        s.sort_by,
-        if s.sort_descending {
-            " (descending)"
-        } else {
-            ""
-        },
-        s.folders,
-        s.group_rows,
-        s.remember_folder_views,
-        s.show_hidden,
-        s.show_protected,
-        s.show_extensions,
-        s.show_thumbnails,
-        s.network_thumbnails,
-        s.folder_sizes,
-        s.single_click,
-        s.point_to_select,
-        s.show_checkboxes,
-        s.status_chip,
-        s.preview_pane,
-        s.global_search,
-        s.keep_running,
-        s.start_location,
-    )
+    use std::fmt::Write as _;
+    let mut out = report_summary(s);
+    // Tags are made and shown from the list, not in Settings.
+    if !s.tags.is_empty() {
+        let (made, names) = (s.tags.len(), s.tag_names);
+        let _ = writeln!(out, "- tags made {made}, their names shown {names}");
+    }
+    out
 }
 
 /// "Open folders in Arke" and Win+E: the settings, and who the registry says handles folders and
 /// Win+E now (read only). `with_registry` is false on the UI thread (the issue URL).
 fn shell_integration(s: &Settings, with_registry: bool) -> String {
     let mut out = format!(
-        "- open folders in Arke {}, Win+E too {}, single window {}\n",
+        "- open folders in Limen {}, Win+E too {}, single window {}\n",
         s.open_folders_in_arke, s.win_e_opens_arke, s.single_window
     );
     if with_registry {
@@ -539,7 +518,7 @@ const AFTER_ERROR: usize = 6;
 /// Which of the log's `lines` the new-issue address keeps (flags, in the lines' order) when `room`
 /// bytes of it are left. First what helps: the lines around the latest error, then the crashes,
 /// errors and warnings, the newest of each first; a quarter of the room is kept back for the
-/// newest lines, which show what Arke was doing last. A line is kept whole or not at all, so no
+/// newest lines, which show what Limen was doing last. A line is kept whole or not at all, so no
 /// character or escape is cut, and a mark is reserved for every place lines may be missing.
 fn pick_for_url(lines: &[&str], room: usize) -> Vec<bool> {
     // What a line adds to the address: its escaped text and the escaped line break.
@@ -637,12 +616,11 @@ fn start_prepare(
         ..window_facts(cx)
     };
     let settings = SettingsStore::global(cx).read(cx).settings.clone();
-    let (tx, rx) = flume::bounded::<String>(1);
-    crate::explorer::spawn_thread("report-prepare", move || {
-        let _ = tx.send(prepare(&settings, with_log, mask, window));
+    let prepared = crate::ask::on_thread("report-prepare", move || {
+        prepare(&settings, with_log, mask, window)
     });
     cx.spawn(async move |cx| {
-        if let Ok(text) = rx.recv_async().await {
+        if let Some(text) = prepared.await {
             cx.update(|cx| {
                 let mut d = draft(cx);
                 if d.finish(generation, text) {
@@ -718,18 +696,17 @@ impl Workspace {
     /// with `repo`, opens a new issue there filled in with it ([`issue_url`]).
     fn copy_report(&mut self, repo: Option<&'static str>, text: String, cx: &mut Context<Self>) {
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
-        let (tx, rx) = flume::bounded::<(Result<String, ReportError>, Option<String>)>(1);
-        crate::explorer::spawn_thread("report-copy", move || {
+        let copied = crate::ask::on_thread("report-copy", move || {
             let text = to_paste(&text, MAX_PASTE);
             let result = shell
                 .set_clipboard_text(&text)
                 .map(|()| t!("report.copied").into_owned())
                 .map_err(ReportError::from);
             let url = repo.map(|repo| issue_url(repo, &text));
-            let _ = tx.send((result, url));
+            (result, url)
         });
         cx.spawn(async move |_, cx| {
-            if let Ok((result, url)) = rx.recv_async().await {
+            if let Some((result, url)) = copied.await {
                 cx.update(|cx| {
                     let ok = result.is_ok();
                     cx.set_global(ReportNote(Some(result.map_err(|e| e.to_string()))));
@@ -746,16 +723,14 @@ impl Workspace {
     fn copy_support_email(&mut self, cx: &mut Context<Self>) {
         let Some(address) = SUPPORT_EMAIL else { return };
         let shell = Arc::clone(&self.active_view().read(cx).services.shell);
-        let (tx, rx) = flume::bounded::<Result<String, ReportError>>(1);
-        crate::explorer::spawn_thread("report-email", move || {
-            let result = shell
+        let copied = crate::ask::on_thread("report-email", move || {
+            shell
                 .set_clipboard_text(address)
                 .map(|()| t!("report.email_copied").into_owned())
-                .map_err(ReportError::from);
-            let _ = tx.send(result);
+                .map_err(ReportError::from)
         });
         cx.spawn(async move |_, cx| {
-            if let Ok(result) = rx.recv_async().await {
+            if let Some(result) = copied.await {
                 cx.update(|cx| {
                     cx.set_global(ReportNote(Some(result.map_err(|e| e.to_string()))));
                 });
@@ -779,9 +754,8 @@ impl Workspace {
                 )
             })
             .map(|p| p.path.clone());
-        let (tx, rx) = flume::bounded::<Result<PathBuf, ReportError>>(1);
-        crate::explorer::spawn_thread("report-save", move || {
-            let result = (|| {
+        let saved =
+            crate::ask::on_thread("report-save", move || -> Result<PathBuf, ReportError> {
                 let folder = folder.ok_or(ReportError::NoFolder)?;
                 let stamp = shell
                     .local_parts(std::time::SystemTime::now())
@@ -791,11 +765,9 @@ impl Workspace {
                 let path = folder.join(format!("{}{stamp}.txt", t!("report.file_stem")));
                 std::fs::write(&path, text).map_err(ReportError::Write)?;
                 Ok(path)
-            })();
-            let _ = tx.send(result);
-        });
+            });
         cx.spawn(async move |this, cx| {
-            if let Ok(result) = rx.recv_async().await {
+            if let Some(result) = saved.await {
                 cx.update(|cx| {
                     // The saved report is waiting, selected, in the active tab once Settings
                     // closes; the note says where it went meanwhile.
@@ -894,9 +866,9 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(
+                .child(readable(
                     t!("report.email", address = SUPPORT_EMAIL.unwrap_or_default()).into_owned(),
-                ),
+                )),
         )
         .child(button(
             "report-email-copy",
@@ -964,19 +936,22 @@ pub(super) fn report_card(
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(what.into_owned()),
+                .child(readable(what.into_owned())),
         )
         .children((!repo.is_empty()).then(|| {
             div()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
-                .child(t!("report.paste_hint").into_owned())
+                .child(readable(t!("report.paste_hint").into_owned()))
         }))
         .child(options)
         .child(crate::scrollbar::nested(
             div()
                 .id("report-preview")
                 .debug_selector(|| "report-preview".to_owned())
+                // On the box, not on the text in it, which reaches over what is around the box
+                // once it scrolls.
+                .a11y_text_only(|| preview.clone())
                 .max_h(crate::theme::scaled_px(280.))
                 .overflow_y_scroll()
                 .track_scroll(scroll)
@@ -994,11 +969,14 @@ pub(super) fn report_card(
         .child(actions)
         .when(SUPPORT_EMAIL.is_some(), |el| el.child(email))
         .children(note.map(|note| {
-            let (icon, color, text) = match note {
-                Ok(text) => (Icon::Check, theme::signal(), text),
-                Err(e) => (Icon::Close, theme::danger(), e),
+            // As the backup's result: a failure interrupts the screen reader.
+            let (icon, color, text, role) = match note {
+                Ok(text) => (Icon::Check, theme::signal(), text, gpui::Role::Status),
+                Err(e) => (Icon::Close, theme::danger(), e, gpui::Role::Alert),
             };
             div()
+                .id("report-note")
+                .a11y_live(role, text.clone())
                 .flex()
                 .items_center()
                 .gap(theme::s_8())
@@ -1056,7 +1034,6 @@ mod tests {
         MAX_PASTE, MAX_URL, compose, encode, installed_from, issue_url, log_tail, to_paste,
     };
     use crate::update::PackageManager;
-    use rust_i18n::t;
 
     #[test]
     fn report_includes_a_line_queued_after_preview() {
@@ -1109,6 +1086,50 @@ mod tests {
         assert!(!preview.contains("feedback-after-preview"));
         assert!(report(true).contains("feedback-after-preview"));
         assert!(!report(false).contains("feedback-after-preview"));
+        check_remote_export();
+    }
+
+    // The child above owns a fresh log directory. Also exercise an older,
+    // unsanitised log and the exports when file names are explicitly included.
+    fn check_remote_export() {
+        use std::io::Write as _;
+        let log = crate::crashlog::log_path().unwrap();
+        let mut previous =
+            std::fs::File::create_new(crate::crashlog::previous_log_path().unwrap()).unwrap();
+        writeln!(
+            previous,
+            "[old WARN session] old-remote sftp://testaccount:priorSecret@files.invalid/sub"
+        )
+        .unwrap();
+        drop(previous);
+        log::warn!("new-remote ftp://testaccount:sampleSecret%40demo@127.0.0.1:21/folder");
+        let check = |text: &str| {
+            assert!(text.contains("new-remote"));
+            for field in [
+                "testaccount",
+                "priorSecret",
+                "sampleSecret",
+                "files.invalid",
+            ] {
+                assert!(!text.contains(field), "remote connection details in output");
+            }
+        };
+        for mask in [false, true] {
+            let source = compose(
+                &crate::settings::Settings::default(),
+                true,
+                false,
+                mask,
+                super::WindowFacts::default(),
+            );
+            assert!(source.contains("old-remote"));
+            check(&std::fs::read_to_string(log).unwrap());
+            let report = arke_core::scrub::scrub(&source, &super::identity(), mask);
+            assert!(report.contains("old-remote"));
+            check(&report);
+            check(&to_paste(&report, MAX_PASTE));
+            check(&issue_url("example/local-test", &report));
+        }
     }
 
     #[test]
@@ -1138,7 +1159,7 @@ mod tests {
     fn a_report_names_where_arke_was_installed_from() {
         assert_eq!(installed_from(Some(PackageManager::Aur)), "AUR");
         assert_eq!(installed_from(Some(PackageManager::Apt)), "APT");
-        assert_eq!(installed_from(None), "Arke's download (updates itself)");
+        assert_eq!(installed_from(None), "Limen's download (updates itself)");
     }
 
     #[test]
@@ -1153,16 +1174,18 @@ mod tests {
             super::WindowFacts::default(),
         );
         assert!(
-            report.contains(", start Home\n"),
+            report.contains(", start HomePage, "),
             "the start location (#116)"
         );
         assert!(
-            report.contains(", per-folder views true\n"),
+            report
+                .lines()
+                .any(|line| line.split(", ").any(|field| field == "folder-views true")),
             "whether folders remember their views (#124)"
         );
         assert!(
             report.contains("\n- Installed from: "),
-            "where Arke came from"
+            "where Limen came from"
         );
         let url = issue_url("me/arke-releases", &report);
         assert!(
@@ -1185,6 +1208,64 @@ mod tests {
         assert!(!url.contains(' '));
     }
 
+    /// No path, name, address or command line of the user's comes out of the settings, even before
+    /// the report is scrubbed: only that they were changed.
+    #[test]
+    fn the_settings_say_nothing_private() {
+        use crate::settings::{NewTabAction, Settings, StartLocation};
+        let folder = std::path::PathBuf::from(r"C:\Users\Mallory\Secret plan");
+        let command = r#""C:\Users\Mallory\Secret plan\tool.exe" --as Mallory "%1""#;
+        let s = Settings {
+            pinned: vec![folder.clone()],
+            favorites: Some(vec![folder.clone()]),
+            background_image: Some(folder.join("Mallory.jpg")),
+            font: "Mallory's hand".to_owned(),
+            start_location: StartLocation::Folder,
+            start_folder: Some(folder.clone()),
+            start_workspace: Some("Secret plan".to_owned()),
+            new_tab: NewTabAction::Folder,
+            new_tab_folder: Some(folder.clone()),
+            external_preview: command.to_owned(),
+            external_preview_switch: command.to_owned(),
+            external_copy: command.to_owned(),
+            search_network: vec![folder.clone()],
+            search_excluded: vec![folder],
+            column_order: vec!["Mallory".to_owned()],
+            commands: vec![crate::custom_commands::CustomCommand {
+                name: "Secret plan".to_owned(),
+                run: command.to_owned(),
+                ..Default::default()
+            }],
+            tags: vec![arke_core::tags::Tag {
+                id: arke_core::tags::TagId(1),
+                name: "Mallory".to_owned(),
+                color: arke_core::tags::TagColor::default(),
+            }],
+            ..Settings::default()
+        };
+        let said = super::settings_summary(&s);
+        for private in ["Mallory", "Secret", "Users", "tool.exe", "--as", "\\"] {
+            assert!(!said.contains(private), "{private}: {said}");
+        }
+        for key in [
+            "background",
+            "font",
+            "external-preview",
+            "external-preview-switch",
+            "external-copy",
+            "search-drives",
+            "search-net-places",
+            "own-commands",
+        ] {
+            assert!(
+                said.contains(&format!("{key} (value left out)")),
+                "{key}: {said}"
+            );
+        }
+        assert!(said.contains(", new-tab Folder"), "{said}");
+        assert!(said.contains("\n- tags made 1, "), "{said}");
+    }
+
     /// A log that just restarted still has its earlier lines in the report: the previous log's
     /// newest lines come before the current log's, and only whole lines are kept.
     #[test]
@@ -1205,7 +1286,7 @@ mod tests {
             .map(|i| format!("[2026-11-16T00:00:00Z INFO  arke] line number {i} with some words"))
             .collect();
         let report = format!(
-            "## Environment\n\n- Arke: x\n\n## {}\n\n```\n{}\n```\n",
+            "## Environment\n\n- Limen: x\n\n## {}\n\n```\n{}\n```\n",
             t!("report.log"),
             lines.join("\n")
         );
@@ -1216,7 +1297,7 @@ mod tests {
 
     fn report_of(log: &[String]) -> String {
         format!(
-            "## Environment\n\n- Arke: x\n\n## {}\n\n```\n{}\n```\n",
+            "## Environment\n\n- Limen: x\n\n## {}\n\n```\n{}\n```\n",
             t!("report.log"),
             log.join("\n")
         )
@@ -1242,7 +1323,7 @@ mod tests {
         );
         let log = format!("```\n…\n{}\n{}\n…\n[2026", lines[40], lines[41]);
         assert!(copied.contains(&log), "{}", &copied[..400]);
-        assert!(copied.starts_with("## Environment\n\n- Arke: x\n\n"));
+        assert!(copied.starts_with("## Environment\n\n- Limen: x\n\n"));
         assert!(copied.ends_with(&format!("{}\n```\n", lines[2999])));
         let whole = copied.lines().filter(|l| l.starts_with("[2026"));
         assert!(
@@ -1363,7 +1444,7 @@ mod tests {
             .map(|i| format!("[2026-11-16T00:00:00Z INFO  arke] line number {i} with some words"))
             .collect();
         let report = format!(
-            "## Environment\n\n- Arke: x\n\n## {}\n\n```\n{}\n```\n",
+            "## Environment\n\n- Limen: x\n\n## {}\n\n```\n{}\n```\n",
             t!("report.log"),
             lines.join("\n")
         );

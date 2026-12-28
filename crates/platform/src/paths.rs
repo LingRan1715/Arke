@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Where Arke keeps its files: the one place that reads the variables naming the user's folders
 //! for programs, and adds Arke's own folder to them.
 //!
@@ -29,7 +33,7 @@ use std::sync::OnceLock;
 
 /// The folder name under each root.
 #[cfg(windows)]
-pub const APP_DIR: &str = "Arke";
+pub const APP_DIR: &str = "Limen";
 /// The folder name under each root.
 #[cfg(not(windows))]
 pub const APP_DIR: &str = "arke";
@@ -224,9 +228,9 @@ pub fn known_hosts_file() -> Option<PathBuf> {
     roaming_file("known_hosts")
 }
 
-/// `arke.log` in the local folder.
+/// `limen.log` in the local folder.
 pub fn log_file() -> Option<PathBuf> {
-    local_file("arke.log")
+    local_file("limen.log")
 }
 
 /// `index.bin` in the cache folder: the search index kept between runs.
@@ -298,7 +302,7 @@ mod tests {
             assert_eq!(settings_file(), None);
         }
         if let Some(dir) = local_dir() {
-            assert_eq!(log_file(), Some(dir.join("arke.log")));
+            assert_eq!(log_file(), Some(dir.join("limen.log")));
             assert_eq!(bin_usage_dir(), Some(dir.join("bin-usage")));
         } else {
             assert_eq!(log_file(), None);

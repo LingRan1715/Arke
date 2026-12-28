@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke doesn't run as administrator alone (#451).
 //!
 //! A program running as administrator that opens a folder while the folder verbs run the command
@@ -219,6 +223,74 @@ fn process_elevated(process: HANDLE) -> Option<bool> {
     // SAFETY: OpenProcessToken returned a new handle that only this function holds.
     let token = unsafe { Owned::new(token) };
     token_elevated(*token)
+}
+
+/// Read-only diagnostics. A failed query is deliberately distinct from a standard token.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AccessLevels {
+    /// Membership, including the filtered token of an administrator using UAC.
+    pub administrator: Option<bool>,
+    /// The actual token of this process.
+    pub process: Option<bool>,
+    /// The shell in this session, only if its owner can be matched to the current user.
+    pub desktop: Option<bool>,
+}
+
+/// Inspect the process and desktop independently. Do not request elevation or a relaunch.
+#[must_use]
+pub fn access_levels() -> AccessLevels {
+    // SAFETY: GetCurrentProcess always supplies a valid pseudo-handle.
+    let process = unsafe { GetCurrentProcess() };
+    let desktop = shell_process().ok().and_then(|shell| {
+        let owner = process_user(*shell)?;
+        (owner == process_user(process)?)
+            .then(|| process_elevated(*shell))
+            .flatten()
+    });
+    AccessLevels {
+        administrator: administrator(process),
+        process: process_elevated(process),
+        desktop,
+    }
+}
+
+fn administrator(process: HANDLE) -> Option<bool> {
+    use windows::Win32::Security::{
+        CheckTokenMembership, CreateWellKnownSid, PSID, TOKEN_ELEVATION_TYPE, TokenElevationType,
+        TokenElevationTypeFull, TokenElevationTypeLimited, WinBuiltinAdministratorsSid,
+    };
+    let mut token = HANDLE::default();
+    // SAFETY: the handle is borrowed and the output is writable.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
+    // SAFETY: a successful call transferred ownership.
+    let token = unsafe { Owned::new(token) };
+    let mut kind = TOKEN_ELEVATION_TYPE::default();
+    let mut len = 0;
+    // SAFETY: the buffer is exactly one TOKEN_ELEVATION_TYPE.
+    unsafe {
+        GetTokenInformation(
+            *token,
+            TokenElevationType,
+            Some((&raw mut kind).cast()),
+            size_of::<TOKEN_ELEVATION_TYPE>() as u32,
+            &raw mut len,
+        )
+    }
+    .ok()?;
+    if kind == TokenElevationTypeLimited || kind == TokenElevationTypeFull {
+        return Some(true);
+    }
+    // A default token need not belong to a standard account (e.g. a built-in administrator).
+    let mut storage = [0_u32; 17];
+    let sid = PSID(storage.as_mut_ptr().cast());
+    len = size_of_val(&storage) as u32;
+    let mut enabled = windows::core::BOOL::default();
+    // SAFETY: the aligned SID storage is live until both calls have returned.
+    unsafe { CreateWellKnownSid(WinBuiltinAdministratorsSid, None, Some(sid), &raw mut len) }
+        .ok()?;
+    // SAFETY: the successfully initialized SID and the output BOOL both remain valid.
+    unsafe { CheckTokenMembership(None, sid, &raw mut enabled) }.ok()?;
+    Some(enabled.as_bool())
 }
 
 /// Elevation of an open process or impersonation token. Unknown is not authorization.

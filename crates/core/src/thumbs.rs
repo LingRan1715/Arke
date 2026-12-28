@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Image thumbnails, decoded with the `image` crate on a background thread. Windows
 //! thumbnail providers are not used since they are third-party shell extensions.
 //! Local disks only; the caller decides.
@@ -80,6 +84,48 @@ impl Thumbnail {
         self.width > 0
             && self.height > 0
             && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+
+    /// The box (x, y, width, height) around the visible pixels, if any.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "inside a picture whose sides are u32"
+    )]
+    pub fn content_box(&self) -> Option<(u32, u32, u32, u32)> {
+        if !self.is_whole() {
+            return None;
+        }
+        let width = self.width as usize;
+        let mut bounds: Option<(usize, usize, usize, usize)> = None;
+        for (i, p) in self.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] == 0 {
+                continue;
+            }
+            let (x, y) = (i % width, i / width);
+            bounds = Some(match bounds {
+                None => (x, y, x, y),
+                Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+            });
+        }
+        let (x0, y0, x1, y1) = bounds?;
+        Some((
+            x0 as u32,
+            y0 as u32,
+            (x1 - x0 + 1) as u32,
+            (y1 - y0 + 1) as u32,
+        ))
+    }
+
+    /// Whether an icon's picture covers most of its bitmap. One that exists only at small sizes
+    /// comes placed in a corner or the middle of a bigger bitmap, and is not to be drawn as if it
+    /// were that big.
+    #[must_use]
+    pub fn fills_canvas(&self) -> bool {
+        const PERCENT: u64 = 60;
+        self.content_box().is_some_and(|(_, _, w, h)| {
+            u64::from(w.max(h)) * 100 >= u64::from(self.width.max(self.height)) * PERCENT
+        })
     }
 
     /// Draws `overlay` (RGBA, straight alpha) over the bottom-left square of this picture, `side`
@@ -170,9 +216,24 @@ pub fn decode_thumbnail(bytes: &[u8], max_side: u32) -> Result<Thumbnail, Decode
 ///
 /// The other crates call this rather than the `image` crate: each crate that decodes a picture
 /// gets its own copy of every decoder in the exe, and the linker can't tell they are the same.
+/// `clippy.toml` holds them to it.
 #[inline(never)]
+#[expect(clippy::disallowed_methods, reason = "the one copy the others share")]
 pub fn load_image(bytes: &[u8], format: ImageFormat) -> image::ImageResult<DynamicImage> {
     image::load_from_memory_with_format(bytes, format)
+}
+
+/// [`load_image`] for a picture whose format is read from its first bytes.
+pub fn load_any_image(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    load_image(bytes, image::guess_format(bytes)?)
+}
+
+/// `image` as the bytes of a PNG file. Not `write_to`, which builds the encoder of every format
+/// into the exe, once more for each crate that calls it.
+pub fn to_png(image: &image::RgbaImage) -> image::ImageResult<Vec<u8>> {
+    let mut png = Vec::new();
+    image.write_with_encoder(image::codecs::png::PngEncoder::new(&mut png))?;
+    Ok(png)
 }
 
 /// A cursor file (`.cur`) has the layout of an icon file (`.ico`); only the type field in the
@@ -203,6 +264,34 @@ pub fn decode_photo(bytes: &[u8], max_side: u32) -> Result<Photo, DecodeError> {
 pub fn decode_photo_with(
     bytes: &[u8],
     max_side: u32,
+    fallback: Option<u16>,
+) -> Result<Photo, DecodeError> {
+    decode_sized(bytes, &|_, _| max_side, fallback)
+}
+
+/// A picture that is to cover `area` (width and height in pixels), cut off where it is longer:
+/// upright, the first frame of an animation, and no larger than that takes. Never enlarged.
+pub fn decode_cover(bytes: &[u8], area: (u32, u32)) -> Result<Thumbnail, DecodeError> {
+    decode_sized(bytes, &|w, h| cover_side((w, h), area), None).map(|photo| photo.image)
+}
+
+/// The longest side of a picture of `size` made just large enough to cover `area`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "at most the picture's own side"
+)]
+fn cover_side(size: (u32, u32), area: (u32, u32)) -> u32 {
+    let share = |of: u32, side: u32| f64::from(of) / f64::from(side.max(1));
+    let scale = share(area.0, size.0).max(share(area.1, size.1)).min(1.);
+    (f64::from(size.0.max(size.1)) * scale).ceil().max(1.) as u32
+}
+
+/// [`decode_photo_with`], its longest side at most what `side` makes of the upright picture's width
+/// and height.
+fn decode_sized(
+    bytes: &[u8],
+    side: &dyn Fn(u32, u32) -> u32,
     fallback: Option<u16>,
 ) -> Result<Photo, DecodeError> {
     let patched = cur_as_ico(bytes);
@@ -237,6 +326,7 @@ pub fn decode_photo_with(
     } else {
         (raw_width, raw_height)
     };
+    let max_side = side(width, height);
     let scaled = (format == Some(ImageFormat::Jpeg)
         && (raw_width > max_side || raw_height > max_side))
         .then(|| jpeg_scaled(bytes, raw_width, raw_height, max_side))
@@ -585,13 +675,13 @@ pub fn design_thumbnail(
 }
 
 /// A camera raw file's own preview (#333) as a photo for the preview pane and Quick Look: the
-/// JPEG it carries ([`crate::raw`]), fitted within `max_side` and turned as the raw file says,
+/// picture it carries ([`crate::raw`]), fitted within `max_side` and turned as the raw file says,
 /// with the raw file's size and capture info where it gives them. Reads only the file's start
 /// and the preview itself. `None` when it carries none this can show. Background thread.
 pub fn raw_photo(fs: &dyn crate::Fs, path: &std::path::Path, max_side: u32) -> Option<Photo> {
     let mut file = fs.open(path).ok()?;
     let preview = crate::raw::embedded_preview(&mut *file)?;
-    let mut photo = decode_photo_with(&preview.jpeg, max_side, preview.orientation).ok()?;
+    let mut photo = decode_photo_with(&preview.picture, max_side, preview.orientation).ok()?;
     let sideways = matches!(preview.orientation, Some(5..=8));
     if let Some((w, h)) = preview.size {
         (photo.width, photo.height) = if sideways { (h, w) } else { (w, h) };
@@ -715,6 +805,26 @@ mod tests {
             height: side,
             rgba: rgba.repeat((side * side) as usize),
         }
+    }
+
+    #[test]
+    fn a_picture_that_covers_an_area_is_no_larger_than_that() {
+        // Wider and taller than the area, the same shape, one side already short, all smaller.
+        for (size, area, longest) in [
+            ((6000, 3000), (1920, 1080), 2160),
+            ((3000, 6000), (1920, 1080), 3840),
+            ((3840, 2160), (1920, 1080), 1920),
+            ((10_000, 900), (1920, 1080), 10_000),
+            ((40, 20), (1920, 1080), 40),
+        ] {
+            assert_eq!(cover_side(size, area), longest, "{size:?} over {area:?}");
+        }
+        let mut png = Cursor::new(Vec::new());
+        RgbaImage::from_pixel(400, 100, Rgba([9, 9, 9, 255]))
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        let picture = decode_cover(&png.into_inner(), (60, 50)).unwrap();
+        assert_eq!((picture.width, picture.height), (200, 50));
     }
 
     #[test]
@@ -1077,6 +1187,23 @@ mod tests {
         assert!(
             raw_thumbnail(fs.as_ref(), std::path::Path::new(r"C:\shots\none.nef"), 96).is_none()
         );
+    }
+
+    /// #2980: a converted DNG whose only preview is a small uncompressed copy shows that one, in
+    /// its colours and upright.
+    #[test]
+    fn a_dng_without_a_jpeg_shows_its_small_uncompressed_copy() {
+        let fs = crate::fake::FakeFs::new();
+        // Red on the left, blue on the right.
+        let row = [[250, 10, 20], [10, 20, 250]].concat();
+        let raw = crate::raw::fixtures::converted_dng(6, (2, 3), &row.repeat(3), 3, None);
+        let path = std::path::Path::new(r"C:\shots\a.dng");
+        fs.set_content(path, raw);
+        let photo = raw_photo(fs.as_ref(), path, 120).unwrap();
+        assert_eq!((photo.image.width, photo.image.height), (3, 2), "upright");
+        let pixels = photo.image.rgba.as_chunks::<4>().0;
+        assert_eq!(pixels[0], [250, 10, 20, 255], "what was left is on top");
+        assert_eq!(pixels[5], [10, 20, 250, 255]);
     }
 
     /// A design file's embedded JPEG decodes like any thumbnail; Photoshop 4's has red and blue

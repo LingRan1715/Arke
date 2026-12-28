@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Global search index ("This PC"): like Everything, but **without admin rights and without
 //! bundling third-party programs**.
 //!
@@ -751,7 +755,7 @@ fn budget_from(free: usize, replaced: usize) -> usize {
 
 /// Memory free now: the smaller of free physical memory and what can still be committed. 0 where
 /// it can't be read.
-fn free_memory() -> usize {
+pub(crate) fn free_memory() -> usize {
     #[cfg(windows)]
     {
         use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};

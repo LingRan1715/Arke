@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Quick Access sync (`quick_access.rs`, #45): the background read, the
 //! favorites it adds to, and the pause between reads.
 
@@ -5,12 +9,9 @@ use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 
+use super::kit::in_w as p;
 use super::*;
 use crate::settings::{Settings, SettingsStore};
-
-fn p(name: &str) -> PathBuf {
-    PathBuf::from(r"C:\w").join(name)
-}
 
 fn current(cx: &mut TestAppContext) -> Settings {
     cx.update(|cx| SettingsStore::global(cx).read(cx).settings.clone())

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tests of rebuilds: first builds, incremental rewalks, what is skipped, and why each started.
 
 use std::time::SystemTime;
@@ -274,6 +278,45 @@ fn exclusions_change_while_the_index_answers() {
     assert_eq!(svc.rebuilds(), built);
 }
 
+/// Who asks for the status only when told of a change, as the app does, has the right one in the
+/// end: not "building" from while the index was brought in line with other exclusions.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_last_change_told_of_finds_it_ready() {
+    let fs = FakeFs::new();
+    let dir = |name: &str| Entry::new(name, EntryKind::Dir, 0, None, 0);
+    let file = |name: &str| Entry::new(name, EntryKind::File, 1, None, 0);
+    fs.insert_dir(r"C:\", vec![dir("Games"), dir("Work")]);
+    fs.insert_dir(r"C:\Games", vec![file("level-report.dat")]);
+    fs.insert_dir(r"C:\Work", vec![file("q3-report.docx")]);
+    let service = Arc::new(Mutex::new(std::sync::Weak::<IndexService>::new()));
+    let was_ready = Arc::new(AtomicBool::new(false));
+    let on_change = {
+        let (service, was_ready) = (Arc::clone(&service), Arc::clone(&was_ready));
+        move || {
+            let svc = service.lock().upgrade();
+            if let Some(svc) = svc {
+                was_ready.store(ready(&svc), Ordering::Release);
+            }
+        }
+    };
+    let options = IndexOptions {
+        refresh_after: Duration::from_hours(1),
+        ..opts(None)
+    };
+    let svc = Arc::new(IndexService::start(fs, options, on_change));
+    wait("index built", || ready(&svc));
+    *service.lock() = Arc::downgrade(&svc);
+
+    svc.set_excluded(vec![PathBuf::from(r"C:\Games")]);
+    wait("left out", || {
+        found(&svc, "report") == [r"C:\Work\q3-report.docx"]
+    });
+    wait("told once it is ready", || {
+        was_ready.load(Ordering::Acquire)
+    });
+}
+
 #[test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn exclusion_rules_compare_paths_loosely() {
@@ -418,6 +461,48 @@ fn a_rebuild_past_its_memory_budget_keeps_the_index() {
     assert_eq!(found(&svc, "f49999.txt"), [r"C:\Users\me\f49999.txt"]);
 }
 
+/// The status never waits for what holds the index or its changes: the UI thread asks for it
+/// while a thread at low I/O priority records changes, which can take seconds on a busy disk.
+#[test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_status_does_not_wait_for_changes_being_recorded() {
+    let me = Path::new(r"C:\Users\me");
+    let fs = FakeFs::new();
+    fs.insert_dir(
+        me,
+        vec![Entry::new("report.docx", EntryKind::File, 1, None, 0)],
+    );
+    let svc = IndexService::start(Arc::clone(&fs) as Arc<dyn Fs>, opts(None), || {});
+    wait("index built", || ready(&svc));
+    let before = svc.status().count.unwrap();
+    fs.add_file(me, "new.txt", 1);
+    fs.emit(
+        Path::new(r"C:\"),
+        &WatchEvent::Changed(vec![me.join("new.txt")]),
+    );
+    wait("the new file counted", || {
+        svc.status().count == Some(before + 1)
+    });
+
+    let recording = svc.shared.delta.write();
+    let installing = svc.shared.index.write();
+    let status = std::thread::scope(|scope| {
+        let (tx, rx) = flume::bounded(1);
+        let svc = &svc;
+        scope.spawn(move || tx.send(svc.status()));
+        let status = rx.recv_timeout(Duration::from_secs(5));
+        // So that one that waits ends too.
+        drop(installing);
+        drop(recording);
+        status
+    });
+    assert_eq!(
+        status.map(|s| s.count),
+        Ok(Some(before + 1)),
+        "answered while both locks were held"
+    );
+}
+
 /// Every rebuild carries its reason (it goes into the log line): first build, too many
 /// changes at once, asked for, settings changed. Too many changes since the build no longer
 /// rebuild: they are folded into the index without walking.
@@ -460,7 +545,8 @@ fn rebuilds_say_why() {
         assert_eq!(svc.shared.delta.read().as_ref().map(|d| d.len()), Some(0));
         assert_eq!(found(&svc, "note-20.txt"), [r"C:\Users\me\note-20.txt"]);
 
-        // More than BURST_MAX at once: rebuilt.
+        // More than BURST_MAX at once, long after the last build: rebuilt.
+        *svc.shared.last_build.lock() = None;
         let burst: Vec<PathBuf> = (0..=BURST_MAX)
             .map(|i| {
                 let name = format!("burst-{i}.txt");

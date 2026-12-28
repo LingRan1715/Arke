@@ -159,7 +159,8 @@ jobs:
   bench:
     name: startup · 100k folder · memory
     needs: build
-    if: github.event_name != 'push'
+    # Limen compares complete installations inside its offline test VM.
+    if: github.event_name != 'push' && github.repository != 'LingRan1715/Arke'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:

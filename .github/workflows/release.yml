@@ -51,6 +51,7 @@ jobs:
   # architecture builds in its own job, at the same time (fat LTO makes each one long); ARM64 is
   # cross-compiled (the runner image has the MSVC ARM64 build tools). Tests run on x64 only.
   build:
+    if: github.repository != 'LingRan1715/Arke'
     runs-on: windows-latest
     strategy:
       matrix:
@@ -129,7 +130,7 @@ jobs:
   # runs on all of them. Each architecture on its own kind of runner: bundle.sh runs the program
   # it packages (for its menu entry).
   build-linux:
-    if: contains(github.ref_name, '-rc.') || vars.LINUX_STABLE == 'true'
+    if: github.repository != 'LingRan1715/Arke' && (contains(github.ref_name, '-rc.') || vars.LINUX_STABLE == 'true')
     strategy:
       matrix:
         include:
@@ -240,7 +241,7 @@ jobs:
   publish:
     needs: [test, build, build-linux, smoke-linux]
     # The Linux jobs skipped (a stable tag during the preview) don't stop it; any job failing does.
-    if: ${{ !cancelled() && !failure() }}
+    if: ${{ github.repository != 'LingRan1715/Arke' && !cancelled() && !failure() }}
     runs-on: windows-latest
     permissions:
       contents: write

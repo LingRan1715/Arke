@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Machine installs must not run files that an ordinary user can replace.
 //! Inspect the whole path from the drive down, before entering each directory.
 use std::os::windows::fs::MetadataExt as _;
@@ -22,6 +26,9 @@ use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows::core::{Owned, PCWSTR, w};
 
 use super::elevation::sid_text;
+
+pub mod program;
+pub mod users;
 
 fn trusted(sid: PSID) -> bool {
     // Local System, built-in Administrators and the Windows Modules Installer.
@@ -163,9 +170,101 @@ fn normal(path: &Path, dir: bool) -> bool {
     })
 }
 
+/// Upgrade identity shared only with the previous LingRan edition.
+pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{B19CB57D-B67F-427C-A48C-134CD1D8031F}_is1";
+
+/// The location recorded for the all-users edition by this publisher.
+#[must_use]
+pub fn registered() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    let read = |value| super::read_reg_string(HKEY_LOCAL_MACHINE, UNINSTALL_KEY, value);
+    if read("Publisher")? != "LingRan1715" {
+        return None;
+    }
+    let dir = std::path::PathBuf::from(read("InstallLocation")?);
+    dir.is_absolute().then_some(dir)
+}
+
+/// Match the install record, including when a shortcut used a different case.
+/// Callers must still check the directory's permissions and program files.
+#[must_use]
+pub fn is_registered(dir: &Path) -> bool {
+    registered().is_some_and(|expected| same_directory(&expected, dir))
+}
+
+/// The executable in a per-user backup may use the installer's casing rather
+/// than the recovery shortcut's. Check the directory even if the file is lost.
+#[must_use]
+pub fn same_program(recorded: &Path, expected: &Path) -> bool {
+    if local_path(recorded).is_none() || local_path(expected).is_none() {
+        return false;
+    }
+    let (Some(a), Some(b)) = (recorded.parent(), expected.parent()) else {
+        return false;
+    };
+    let (Some(old), Some(name)) = (recorded.file_name(), expected.file_name()) else {
+        return false;
+    };
+    if !old.eq_ignore_ascii_case(name) || !same_directory(a, b) {
+        return false;
+    }
+    old == name
+        || (normal(recorded, false)
+            && normal(expected, false)
+            && matches!(
+                (recorded.canonicalize(), expected.canonicalize()),
+                (Ok(x), Ok(y)) if x == y
+            ))
+}
+
+fn same_directory(expected: &Path, actual: &Path) -> bool {
+    let (Some(a), Some(b)) = (expected.to_str(), actual.to_str()) else {
+        return false;
+    };
+    let (a, b) = (a.trim_end_matches('\\'), b.trim_end_matches('\\'));
+    let (left, right) = (Path::new(a), Path::new(b));
+    if local_path(left).is_none() || local_path(right).is_none() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    // A case-sensitive directory can contain two siblings with the same folded name.
+    // Never accept arbitrary aliases or two failed lookups as an identity match.
+    (a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase())
+        && left.ancestors().all(|p| normal(p, true))
+        && right.ancestors().all(|p| normal(p, true))
+        && matches!((left.canonicalize(), right.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
 /// A fresh install may create only its final directory. Existing installs must
 /// already be registered by the caller and contain only protected program files.
 pub fn check(dir: &Path, upgrade: bool, create: bool) -> bool {
+    trusted_files(dir, upgrade, create)
+        && (!upgrade
+            || (dir.join("unins000.exe").is_file()
+                && ["limen.exe", "arke.exe", "limen-recovery.exe"]
+                    .iter()
+                    .any(|name| dir.join(name).is_file())))
+}
+
+/// During a first install Inno may not have committed its uninstall record yet.
+/// Only its own protected copy of the recovery tool can accept a staged executable.
+#[must_use]
+pub fn setup_allowed(dir: &Path) -> bool {
+    trusted_files(dir, true, false) && dir.join("limen-recovery.exe").is_file()
+}
+
+/// Offline recovery still needs to check a protected directory after the main file is lost.
+#[must_use]
+pub fn recovery_allowed(dir: &Path) -> bool {
+    setup_allowed(dir)
+        && dir.join("unins000.exe").is_file()
+        && dir.join("limen.exe.kept").is_file()
+        && dir.join("limen.exe.kept.sha256").is_file()
+}
+
+fn trusted_files(dir: &Path, upgrade: bool, create: bool) -> bool {
     let Some(root) = local_path(dir) else {
         return false;
     };
@@ -200,13 +299,46 @@ pub fn check(dir: &Path, upgrade: bool, create: bool) -> bool {
     }
     files.all(|entry| {
         entry.is_ok_and(|file| normal(&file.path(), false) && protected(&file.path(), false))
-    }) && dir.join("arke.exe").is_file()
-        && dir.join("unins000.exe").is_file()
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_recognizes_the_same_directory_in_shortcut_spelling_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("Limen Trial 测试");
+        std::fs::create_dir(&dir).unwrap();
+        let lower = format!("{}\\", dir.display()).to_lowercase();
+        assert!(same_directory(Path::new(&lower), &dir));
+        assert!(same_directory(&dir, Path::new(&lower.to_uppercase())));
+        assert!(!same_directory(&dir, temp.path()));
+        assert!(!same_directory(&dir, &dir.join(r"..\Limen Trial 测试")));
+        assert!(!same_directory(&dir.join("Missing"), &dir.join("missing")));
+        assert!(!same_directory(
+            Path::new(r"\\share\path"),
+            Path::new(r"\\SHARE\PATH")
+        ));
+    }
+
+    #[test]
+    fn program_backup_matches_real_casing_but_never_a_different_file_or_alias() {
+        let temp = tempfile::tempdir().unwrap();
+        let exe = temp.path().join("limen.exe");
+        let upper = temp.path().join("LIMEN.EXE");
+        assert!(!same_program(&upper, &exe));
+        std::fs::write(&exe, b"app").unwrap();
+        std::fs::write(temp.path().join("other.exe"), b"app").unwrap();
+        assert!(same_program(&upper, &exe));
+        assert!(!same_program(&temp.path().join("other.exe"), &exe));
+        assert!(!same_program(
+            &temp.path().join(r"nested\..\limen.exe"),
+            &exe
+        ));
+        assert!(!same_program(Path::new(r"\\host\share\limen.exe"), &exe));
+    }
 
     #[test]
     fn custom_locations_are_local_and_unambiguous() {

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Hashes whose values are kept on disk, so they must not change between runs, Rust versions or
 //! Arke versions (std's hashers promise none of that).
 
@@ -21,9 +25,34 @@ pub fn fnv1a_more(hash: u64, bytes: &[u8]) -> u64 {
     })
 }
 
+/// Computes the same SHA-256 for a staged update and the protected copies used by Recovery.
+/// The caller may keep its file handle open to exclude writers through the startup test.
+pub fn sha256_reader(mut input: impl std::io::Read) -> std::io::Result<[u8; 32]> {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        match input.read(&mut buffer) {
+            Ok(0) => return Ok(hash.finalize().into()),
+            Ok(n) => hash.update(&buffer[..n]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_file_hash_covers_the_last_partial_buffer() {
+        use sha2::{Digest as _, Sha256};
+        let data = vec![65_u8; 65_537];
+        let expected: [u8; 32] = Sha256::digest(&data).into();
+        assert_eq!(sha256_reader(data.as_slice()).ok(), Some(expected));
+        assert_ne!(sha256_reader(&data[..65_536]).ok(), Some(expected));
+    }
 
     /// The published FNV-1a 64 test vectors: the cache names written before depend on them.
     #[test]

@@ -1,4 +1,8 @@
-//! `arke [folder] --bench list [--bench-out file]`: list and sort a folder of 100,000 items,
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! `limen [folder] --bench list [--bench-out file]`: list and sort a folder of 100,000 items,
 //! headless, and report the timings and the peak memory. It is the CI performance gate's
 //! benchmark (`.github/workflows/perf.yml`); no window or GPU is needed.
 //!
@@ -117,18 +121,17 @@ impl Report {
 }
 
 fn measure(folder: Option<&Path>) -> io::Result<Report> {
-    let temp = folder
-        .is_none()
-        .then(|| std::env::temp_dir().join(format!("arke-bench-list-{}", std::process::id())));
-    let dir = folder
-        .map(Path::to_path_buf)
-        .or_else(|| temp.clone())
-        .unwrap_or_default();
-    let result = fill(&dir, ITEMS).and_then(|()| time_listing(&dir));
-    if let Some(temp) = temp {
-        let _ = std::fs::remove_dir_all(temp);
-    }
-    result
+    let temp;
+    let dir = if let Some(path) = folder {
+        path
+    } else {
+        temp = tempfile::Builder::new()
+            .prefix("limen-bench-list-")
+            .tempdir()?;
+        temp.path()
+    };
+    fill(dir, ITEMS)?;
+    time_listing(dir)
 }
 
 /// Lists and sorts `dir` once.
@@ -235,7 +238,7 @@ fn fill(dir: &Path, want: usize) -> io::Result<()> {
                         if i % FOLDER_EVERY == 0 {
                             std::fs::create_dir(&path)?;
                         } else {
-                            std::fs::File::create(&path)?;
+                            std::fs::File::create_new(&path)?;
                         }
                     }
                     Ok(())
@@ -251,6 +254,15 @@ fn fill(dir: &Path, want: usize) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "manual headless comparison in a new 100k-item temporary folder"]
+    fn limen_listing_sample() {
+        use std::io::Write as _;
+        let report = super::measure(None).expect("isolated listing");
+        assert_eq!(report.items, super::ITEMS);
+        writeln!(std::io::stderr().lock(), "{}", report.body()).unwrap();
+    }
+
     use super::*;
 
     #[test]
@@ -268,8 +280,8 @@ mod tests {
 
     #[test]
     fn fill_tops_up_and_a_second_call_adds_nothing() {
-        let dir = std::env::temp_dir().join(format!("arke-bench-list-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let sample = tempfile::tempdir().unwrap();
+        let dir = sample.path().to_path_buf();
         fill(&dir, 25).expect("fill");
         assert_eq!(std::fs::read_dir(&dir).expect("read").count(), 25);
         fill(&dir, 25).expect("fill again");
@@ -278,6 +290,17 @@ mod tests {
         assert_eq!(report.items, 25);
         assert!(report.body().contains("items: 25\n"));
         assert!(report.body().contains("service_total_ms: "));
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fill_leaves_colliding_input_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join(format!("{}.1-1", item_name(1)));
+        std::fs::write(&existing, b"original").unwrap();
+        assert_eq!(
+            fill(dir.path(), 3).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(existing).unwrap(), b"original");
     }
 }

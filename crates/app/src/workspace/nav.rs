@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Back and forward across tabs (`core::timeline`). Each pane keeps its own folder history; the
 //! timeline records the order of navigations (in any pane) and switches between tabs,
 //! so back first undoes what happened in the current tab and, past its first folder, returns to
@@ -21,8 +25,9 @@ use crate::settings::{NavScope, SettingsStore};
 #[derive(Default)]
 pub(super) struct NavState {
     timeline: Timeline<EntityId>,
-    /// The active pane when last checked, to notice switches.
-    last_active: Option<EntityId>,
+    /// What the window showed when last checked, to notice switches: the active pane, or with two
+    /// sides what each of them showed.
+    last_shown: [Option<EntityId>; 2],
     /// Back or forward is switching panes itself: not a new step.
     replaying: bool,
     swipe: Swipe,
@@ -82,13 +87,20 @@ impl Workspace {
         })
     }
 
-    /// Records a change of the active pane as a step. Called wherever the active pane may change.
+    /// Records a change of the tab shown as a step. Called wherever the active pane may change.
     pub(super) fn note_active(&mut self, cx: &mut Context<Self>) {
+        self.note_shown();
         let now = self.active_view().entity_id();
-        let before = self.nav.last_active.replace(now);
-        // Only a change of tab is a step: moving between the sides of a split view is not.
+        let mut last = self.nav.last_shown;
+        // Only a change of tab is a step: moving between the two folders shown is not.
+        let was_shown = last.contains(&Some(now));
+        if self.sides.is_none() {
+            last[1] = None;
+        }
+        let before = last[usize::from(self.right_in_use())].replace(now);
+        self.nav.last_shown = last;
         if let Some(before) = before
-            && before != now
+            && !was_shown
             && !self.nav.replaying
             && self
                 .pane_of(before)
@@ -105,6 +117,30 @@ impl Workspace {
         self.sync_nav_buttons(cx);
     }
 
+    /// The tabs `ids` came with histories of their own (reopened, or from another window): their
+    /// steps go on the timeline, or back and forward across tabs would not reach them. The side
+    /// in use of the tab in front is stepped first.
+    pub(super) fn note_kept_histories(&mut self, ids: &[u64], cx: &mut Context<Self>) {
+        let front = self.tabs.get(self.active).map(|t| t.id);
+        let mut tabs: Vec<_> = self.tabs.iter().filter(|t| ids.contains(&t.id)).collect();
+        tabs.sort_by_key(|t| Some(t.id) == front);
+        let mut panes = Vec::new();
+        for tab in tabs {
+            let mut sides: Vec<_> = tab.panes.iter().enumerate().collect();
+            sides.sort_by_key(|&(side, _)| side == tab.active_pane);
+            for (_, pane) in sides {
+                let history = &pane.view.read(cx).history;
+                panes.push((
+                    pane.view.entity_id(),
+                    history.depth(),
+                    history.forward_depth(),
+                ));
+            }
+        }
+        self.nav.timeline.restore(&panes);
+        self.sync_nav_buttons(cx);
+    }
+
     /// `view` went back by itself (a page over it closed onto the folder it was opened from): the
     /// timeline's step for opening the page is undone with it, so Forward can redo both.
     pub(super) fn undo_nav_step(&mut self, view: EntityId, cx: &mut Context<Self>) {
@@ -112,6 +148,15 @@ impl Workspace {
             self.nav.timeline.back();
             self.sync_nav_buttons(cx);
         }
+    }
+
+    /// Closing a temporary tab can already have taken us to its opener. Skip that
+    /// switch in both the history menu and the actual navigation.
+    fn switch_target(&self, pane: EntityId) -> Option<(usize, usize)> {
+        if pane == self.active_view().entity_id() {
+            return None;
+        }
+        self.pane_of(pane)
     }
 
     /// Back (or forward) one step on the timeline. Steps of closed panes, and navigations the
@@ -151,7 +196,7 @@ impl Workspace {
                     break;
                 }
                 Step::Switch { from, to } => {
-                    let Some((t, p)) = self.pane_of(if back { from } else { to }) else {
+                    let Some((t, p)) = self.switch_target(if back { from } else { to }) else {
                         continue;
                     };
                     self.replay_activate(t, p, window, cx);
@@ -164,13 +209,17 @@ impl Workspace {
 
     /// A sideways scroll anywhere in the window: a two-finger swipe on a precision touchpad goes
     /// back (fingers moving right) or forward, like a browser, once the list can't scroll that
-    /// way itself. A mouse wheel tilted sideways sends whole notches and is left alone.
+    /// way itself. A mouse wheel tilted sideways sends whole notches and is left alone, and so is a
+    /// finger on a touch screen, which selects or scrolls that way (#2409).
     pub(super) fn on_swipe(
         &mut self,
         event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if window.is_touch_scroll() {
+            return;
+        }
         match event.delta {
             ScrollDelta::Lines(d) if d.x != 0. => self.note_sideways(d.x, d.y, "lines", event),
             ScrollDelta::Pixels(d) if f32::from(d.x) != 0. => {
@@ -285,6 +334,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.settings_open() {
+            self.step_settings(back, cx);
+            return;
+        }
         if Self::across_tabs(cx) {
             self.step_timeline(back, window, cx);
             return;
@@ -352,7 +405,6 @@ impl Workspace {
     /// ("Back to src (Alt+←)"). A button that is off, or whose folder isn't known, keeps the
     /// plain one.
     pub(super) fn nav_tip(&self, back: bool, cx: &mut App) -> String {
-        use rust_i18n::t;
         let id = if back { "go_back" } else { "go_forward" };
         let plain = crate::commands::with_key(
             if back {
@@ -428,7 +480,7 @@ impl Workspace {
             Step::Nav(id) => self
                 .pane_of(id)
                 .is_some_and(|(t, p)| Self::pane_can(&self.tabs[t].panes[p].view, back, cx)),
-            Step::Switch { from, to } => self.pane_of(if back { from } else { to }).is_some(),
+            Step::Switch { from, to } => self.switch_target(if back { from } else { to }).is_some(),
         };
         if back {
             self.nav.timeline.behind().find(usable).copied()

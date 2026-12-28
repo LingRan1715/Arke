@@ -4,6 +4,10 @@
 # can be compared with the border DWM draws on the other three. Used by window-shots.yml.
 param([ValidateSet('light', 'dark')] [string] $Theme = 'light')
 $ErrorActionPreference = 'Stop'
+# This hosted Arke probe launches target/debug directly. Limen uses the installed VM probes.
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'build-lingran.ps1')) {
+    throw 'Use the installed Limen on the offline test desktop. See docs/installation.md.'
+}
 $out = Join-Path $PWD 'shots'
 New-Item -ItemType Directory -Force $out | Out-Null
 function Log($m) { Write-Host $m; Add-Content "$out\log.txt" $m }

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! System queries the rest of Arke makes, one implementation per operating system with the same
 //! signatures (no trait object: tests don't replace these). Grouped as in the port plan. Where
 //! Arke isn't ported, the stand-ins of `unported/sys.rs` take these names (on Linux through
@@ -55,6 +59,12 @@ pub(crate) use super::windows::text::{
     resolve_indirect as resolve_indirect_string,
 };
 
+// The encoding of the system's language, for bytes that say none (`None`: UTF-8, or not known)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::ansi_encoding;
+#[cfg(windows)]
+pub(crate) use super::windows::text::ansi_encoding;
+
 // Locale
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
@@ -70,16 +80,50 @@ pub(crate) use super::port::sys::keyboard_cues_always;
 pub(crate) use super::port::sys::{
     double_click_time, mouse_hover_time, move_cursor_to, pointer_is_touch_or_pen,
     refresh_ui_settings, set_dark_frame, snap_to_default_button, supports_mica, sync_ui_settings,
-    system_accent,
+    system_accent, wheel_lines_per_notch,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::menu::keyboard_cues_always;
 #[cfg(windows)]
+pub(crate) use super::windows::set_window_transitions;
+#[cfg(windows)]
 pub(crate) use super::windows::{
     double_click_time, mouse_hover_time, move_cursor_to, pointer_is_touch_or_pen,
     refresh_ui_settings, set_dark_frame, snap_to_default_button, supports_mica, sync_ui_settings,
-    system_accent,
+    system_accent, wheel_lines_per_notch,
 };
+
+/// Native materials can collapse to the same flat color on a software desktop.
+#[cfg(windows)]
+pub(crate) fn material_fallback() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+
+    if !gpui_windows::needs_material_fallback() {
+        return false;
+    }
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: u32::try_from(size_of::<HIGHCONTRASTW>()).unwrap_or_default(),
+        ..Default::default()
+    };
+    // SAFETY: SPI_GETHIGHCONTRAST receives a writable structure of the indicated size.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            Some((&raw mut contrast).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+        )
+    };
+    read.is_ok() && !contrast.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+#[cfg(not(windows))]
+pub(crate) const fn material_fallback() -> bool {
+    false
+}
 
 // Arke's own windows
 // Requests other programs send to one of Arke's windows (Windows: `WM_COPYDATA`), answered with
@@ -127,6 +171,25 @@ pub(crate) use super::windows::process::owns_foreground;
 pub(crate) use super::port::sys::{label_app_window, take_taskbar_identity};
 #[cfg(windows)]
 pub(crate) use super::windows::{label_app_window, take_taskbar_identity};
+// Whether Shift is held as Arke starts: Shift+click on its taskbar button starts another copy,
+// which is to open a new window, as File Explorer's does (#1833)
+#[cfg(not(windows))]
+pub(crate) use super::unported::sys::shift_down;
+#[cfg(windows)]
+pub(crate) use arke_platform::windows::takeover::shift_down;
+
+#[cfg(windows)]
+pub(crate) use arke_platform::windows::pointer_color;
+
+#[cfg(windows)]
+pub(crate) fn failed_setup_marker() -> Option<String> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    super::windows::read_reg_string(
+        HKEY_LOCAL_MACHINE,
+        arke_platform::windows::install_dir::UNINSTALL_KEY,
+        "FailedSetupVersion",
+    )
+}
 
 // Process and system
 // Whether the system is shutting down, and whether the network connection is metered
@@ -151,6 +214,9 @@ pub(crate) use super::windows::{connection_metered, shutting_down};
 pub(crate) use super::port::sys::{dos_device, fixed_drive_roots, network_drive_roots};
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{drive_seek_penalty, drive_seeks, tree_watch_is_free};
+// Disks mounted where the sidebar lists no drive (a `/home` on a partition of its own)
+#[cfg(target_os = "linux")]
+pub(crate) use super::port::sys::unlisted_fixed_roots;
 #[cfg(windows)]
 pub(crate) use super::windows::disk_seeks::seek_penalty_at as drive_seek_penalty;
 #[cfg(windows)]
@@ -172,7 +238,7 @@ pub(crate) use super::windows::is_network_path;
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::SystemNetProbe;
 #[cfg(windows)]
-pub(crate) use super::windows::net::WinNetProbe as SystemNetProbe;
+pub(crate) use super::windows::net::{WinNetProbe as SystemNetProbe, is_windows_share};
 
 // File operations: the settings for the fast paths, and drops that stand for virtual files
 #[cfg(not(windows))]
@@ -232,6 +298,13 @@ pub(crate) use super::windows::{
 pub(crate) use super::port::sys::{drop_allows, show_drop_effect};
 #[cfg(windows)]
 pub(crate) use super::windows::{drop_allows, show_drop_effect};
+// Drags from other programs: whether a drop where the cursor is can start before the files are
+// there (while a drag move is handled), and asking for them in the background as it is dropped
+// (`None`: they are there, or this drop can't wait)
+#[cfg(not(windows))]
+pub(crate) use super::port::sys::{files_after_drop, let_drop_wait};
+#[cfg(windows)]
+pub(crate) use super::windows::late_drop::{files_after_drop, let_drop_wait};
 // Drags from other programs: whether the one under way is made with the right button, whose drop
 // asks what to do (false with no such drag)
 #[cfg(not(windows))]
@@ -319,6 +392,10 @@ pub(crate) use super::windows::{long_tempdir, profile_label};
 pub(crate) use super::port::sys::{before_background, before_quit};
 #[cfg(windows)]
 pub(crate) use super::windows::{before_background, before_quit};
+// Whether this Windows can't open Arke's windows (Windows only: elsewhere the package says what
+// it needs)
+#[cfg(windows)]
+pub(crate) use super::windows::too_old_for_windows;
 // The GPU devices while no window is needed: let go once the last window is torn down, and made
 // again as soon as a window is asked for (any thread)
 #[cfg(not(windows))]
@@ -365,6 +442,17 @@ pub(crate) use super::windows::elevation::{
 
 #[cfg(windows)]
 pub(crate) use super::windows::admin_session::{machine_install, migration_command};
+#[cfg(windows)]
+pub(crate) use super::windows::elevation::{AccessLevels, access_levels};
+#[cfg(windows)]
+pub(crate) use super::windows::folder_handler::{
+    FolderRegistrationChecked, FolderStatus, handled_by_this_exe, read_folder_status,
+};
+#[cfg(windows)]
+pub(crate) use arke_indexd::client::{
+    ServiceState, installation_control as index_installation_control, observe as index_observation,
+    pause_reconnect as pause_index_reconnect,
+};
 
 #[cfg(windows)]
 pub(crate) use super::windows::redirection_guard::{
@@ -383,17 +471,17 @@ pub(crate) const fn replaced_program() -> Option<std::path::PathBuf> {
 }
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    Crash, attach_parent_console, end_with_arke, memory_use, on_crash, process_running,
-    resource_counts, set_background_priority, set_thread_background_priority, wait_for_process,
-    without_any_console, without_console,
+    Crash, attach_parent_console, end_with_arke, memory_use, on_crash, resource_counts,
+    set_background_priority, set_thread_background_priority, wait_for_process, without_any_console,
+    without_console,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::process::{
-    Crash, allow_foreground, as_background_helper, attach_parent_console, cap_working_set,
-    end_with_arke, gpu_memory, has_visible_window, keep_stdio_private, lift_working_set_cap,
-    memory_use, on_crash, private_working_set, process_running, resource_counts,
-    set_background_priority, set_memory_priority_low, set_thread_background_priority,
-    trim_working_set, wait_for_process, without_any_console, without_console,
+    Crash, allow_foreground, attach_parent_console, cap_working_set, end_with_arke, gpu_memory,
+    has_visible_window, keep_stdio_private, lift_working_set_cap, memory_use, on_crash,
+    private_working_set, resource_counts, set_background_priority, set_memory_priority_low,
+    set_thread_background_priority, start_background_helper, trim_working_set, wait_for_process,
+    without_any_console, without_console,
 };
 /// The private working set and the video memory this process uses, for the problem report's
 /// memory line: not read where the system has no such counters.
@@ -476,9 +564,9 @@ pub(crate) use super::windows::update_jump_list;
 // What the system calls a file type, and the icon it registered for it
 #[cfg(not(windows))]
 pub(crate) use super::port::sys::{
-    has_thumbnail_handler, registered_default_icon, registered_type_name,
+    has_thumbnail_handler, registered_default_icon, registered_type_name, runs_with_dropped_files,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::dragimage::{
-    has_thumbnail_handler, registered_default_icon, registered_type_name,
+    has_thumbnail_handler, registered_default_icon, registered_type_name, runs_with_dropped_files,
 };

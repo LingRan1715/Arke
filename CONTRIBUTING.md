@@ -16,10 +16,9 @@
 
 ## 本地开发
 
-完整工具链和个人版打包方法见[构建与更新](docs/lingran-release.md)。在运行开发程序前，先考虑是否需要隔离配置；普通运行可能复用当前用户的 Arke 数据或把请求交给已打开的窗口。桌面菜单的隔离方法见[构建与测试](docs/desktop-menu.md#构建与测试)。
+完整工具链和个人版打包方法见[构建与更新](docs/lingran-release.md)。Limen 仅提供 Windows 安装版。实际运行和界面测试须在指定断网测试机上安装同一份安装包，按[安装版测试流程](docs/installation.md#项目安装版测试)核对备份、开始菜单目标和数据隔离。桌面菜单的隔离方法见[构建与测试](docs/desktop-menu.md#构建与测试)。
 
 ```powershell
-cargo arke                      # 启动开发版
 cargo nextest run --workspace   # 运行工作区测试，界面测试使用无窗口环境
 cargo lint                      # 用 Clippy 检查并把警告视为错误
 cargo fmt --all -- --check      # 检查格式，不写入文件

@@ -1,4 +1,4 @@
-use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
+use std::{cell::Cell, ops::Range, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
 use gpui_util::ResultExt;
@@ -257,7 +257,7 @@ impl WindowsWindowInner {
     }
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
-        let min_size = self.state.min_size?;
+        let min_size = self.state.min_size.get()?;
         let scale_factor = self.state.scale_factor.get();
         let boarder_offset = &self.state.border_offset;
 
@@ -292,6 +292,7 @@ impl WindowsWindowInner {
 
         // zed#63821: maximizing or restoring changes whether there is a border at all.
         self.update_frame_margins(handle);
+        self.update_corners(handle);
         self.update_top_border();
 
         let width = lparam.loword().max(1) as i32;
@@ -358,6 +359,7 @@ impl WindowsWindowInner {
     }
 
     fn handle_size_move_loop_exit(&self, handle: HWND) -> Option<isize> {
+        self.update_corners(handle);
         unsafe {
             KillTimer(Some(handle), SIZE_MOVE_LOOP_TIMER_ID).log_err();
         }
@@ -558,7 +560,15 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    /// Arke: a key was let go. When it is Alt, a character that comes next is the one its keys on
+    /// the number pad stand for (`TranslateMessage` posts it as Alt goes up).
+    fn note_key_up(&self, wparam: WPARAM) {
+        let alt = VIRTUAL_KEY(wparam.loword()) == VK_MENU;
+        self.state.text_is_alt_code.set(alt);
+    }
+
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        self.note_key_up(wparam);
         let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         })?;
@@ -580,6 +590,7 @@ impl WindowsWindowInner {
         self.state.last_key_down_repeated.set(
             VIRTUAL_KEY(wparam.loword()) != VK_PACKET && lparam.0 & (0x1 << 30) != 0,
         );
+        self.state.text_is_alt_code.set(false);
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -607,6 +618,7 @@ impl WindowsWindowInner {
     }
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        self.note_key_up(wparam);
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {
@@ -780,6 +792,18 @@ impl WindowsWindowInner {
             return None;
         }
         let touches = &self.state.touches;
+        crate::follow(pointer, info.pointerFlags);
+        // Arke: Windows' drag loop of a drag out to other programs is running (#1621). It follows
+        // the finger by the mouse pointer, which is set here to where the finger is, and has
+        // nothing to do with GPUI's touch: the contact is kept apart from the next ones, and
+        // reported as cancelled with them, as one that ends while GPUI can't take input.
+        if in_modal_drag_loop() {
+            if crate::touch_contact().is_none() {
+                crate::hold_button(false);
+            }
+            crate::wake_drag_loop((info.ptPixelLocation.x, info.ptPixelLocation.y));
+            return touches.missed(pointer, info.pointerFlags).then_some(0);
+        }
         let Some(mut func) = self.state.callbacks.input.take() else {
             return touches.missed(pointer, info.pointerFlags).then_some(0);
         };
@@ -1104,6 +1128,9 @@ impl WindowsWindowInner {
         // says what was set, and a field typed in with no context takes Latin letters only
         // (D#2075). Asked only when the field changes, so frames cost nothing more.
         let field_changed = self.state.ime_field.replace(field) != field;
+        if field_changed && ime_enabled && self.state.ime_enabled.get() {
+            cancel_composition(handle);
+        }
         if ime_enabled == self.state.ime_enabled.get() {
             if ime_enabled && field_changed && ImeContext::get(handle).is_none() {
                 unsafe {
@@ -1148,15 +1175,19 @@ impl WindowsWindowInner {
             // Japanese IME may send this message with lparam = 0, which indicates that
             // there is no composition string.
             self.with_input_handler(|input_handler| {
-                input_handler.replace_text_in_range(None, "");
+                if changes_field("", input_handler.marked_text_range()) {
+                    input_handler.replace_text_in_range(None, "");
+                }
             })?;
             Some(0)
         } else {
             if lparam & GCS_RESULTSTR.0 > 0 {
                 let comp_result = parse_ime_composition_string(ctx, GCS_RESULTSTR)?;
+                let text = String::from_utf16_lossy(&comp_result);
                 self.with_input_handler(|input_handler| {
-                    input_handler
-                        .replace_text_in_range(None, &String::from_utf16_lossy(&comp_result));
+                    if changes_field(&text, input_handler.marked_text_range()) {
+                        input_handler.replace_text_in_range(None, &text);
+                    }
                 })?;
             }
             if lparam & GCS_COMPSTR.0 > 0 {
@@ -1171,12 +1202,11 @@ impl WindowsWindowInner {
                         };
                         pos..pos
                     });
+                let text = String::from_utf16_lossy(&comp_string);
                 self.with_input_handler(|input_handler| {
-                    input_handler.replace_and_mark_text_in_range(
-                        None,
-                        &String::from_utf16_lossy(&comp_string),
-                        caret_pos,
-                    );
+                    if changes_field(&text, input_handler.marked_text_range()) {
+                        input_handler.replace_and_mark_text_in_range(None, &text, caret_pos);
+                    }
                 })?;
             }
             if lparam & (GCS_RESULTSTR.0 | GCS_COMPSTR.0) > 0 {
@@ -1196,6 +1226,13 @@ impl WindowsWindowInner {
     ) -> Option<isize> {
         if !self.hide_title_bar || self.state.is_fullscreen() || wparam.0 == 0 {
             return None;
+        }
+
+        // A window region includes the normally invisible frame. Draw to its
+        // edges so resizing cannot reveal square client corners inside the arc.
+        // resize_border_at already handles a zero inset on all four sides.
+        if self.corners.uses_region() && !self.state.is_maximized() {
+            return Some(0);
         }
 
         unsafe {
@@ -1468,6 +1505,7 @@ impl WindowsWindowInner {
             }
         }
 
+        self.update_corners(handle);
         Some(0)
     }
 
@@ -1512,12 +1550,36 @@ impl WindowsWindowInner {
                         y: lparam.signed_hiword().into(),
                     };
                     let mut at = screen;
-                    unsafe { ScreenToClient(handle, &mut at) }.as_bool()
+                    let outside = unsafe { ScreenToClient(handle, &mut at) }.as_bool()
                         && !(area.left <= at.x
                             && at.x < area.right
                             && area.top <= at.y
                             && at.y < area.bottom)
-                        && thread_window_under(handle, screen)
+                        && thread_window_under(handle, screen);
+                    // A press passed on to the window below closes the menu: logged (only for a
+                    // press, not every move) so a click on a row that lands outside the panel
+                    // shows where the panel was taken to be (#2266).
+                    if outside && is_virtual_key_pressed(VK_LBUTTON) {
+                        let mut window = RECT::default();
+                        let _ = unsafe { GetWindowRect(handle, &mut window) };
+                        log::info!(
+                            "popup lets a left press through: screen ({}, {}), client ({}, {}), \
+                             hit area ({}, {})-({}, {}), window ({}, {})-({}, {})",
+                            screen.x,
+                            screen.y,
+                            at.x,
+                            at.y,
+                            area.left,
+                            area.top,
+                            area.right,
+                            area.bottom,
+                            window.left,
+                            window.top,
+                            window.right,
+                            window.bottom,
+                        );
+                    }
+                    outside
                 });
             return Some(if through {
                 HTTRANSPARENT as isize
@@ -2659,6 +2721,31 @@ fn process_key(vkey: VIRTUAL_KEY, scan_code: u16) -> (Option<String>, bool) {
     )
 }
 
+/// Arke: whether an input method's `text` changes a field whose composition is `marked`. With
+/// nothing being composed, empty text (a composition given up that this field never had) would
+/// replace what is selected.
+fn changes_field(text: &str, marked: Option<Range<usize>>) -> bool {
+    !text.is_empty() || marked.is_some()
+}
+
+/// Arke: gives up what the input method is composing in `handle`, if anything: the text belongs
+/// to the field that had the keyboard before. Left alone, the input method would still take the
+/// new field's keys, and put the text there.
+fn cancel_composition(handle: HWND) {
+    // The input context is the thread's: another window's composition stays.
+    if unsafe { GetFocus() } != handle {
+        return;
+    }
+    let Some(ctx) = ImeContext::get(handle) else {
+        return;
+    };
+    if unsafe { ImmGetCompositionStringW(*ctx, GCS_COMPSTR, None, 0) } > 0 {
+        unsafe { ImmNotifyIME(*ctx, NI_COMPOSITIONSTR, CPS_CANCEL, 0) }
+            .ok()
+            .log_err();
+    }
+}
+
 fn parse_ime_composition_string(ctx: HIMC, comp_type: IME_COMPOSITION_STRING) -> Option<Vec<u16>> {
     unsafe {
         let string_len = ImmGetCompositionStringW(ctx, comp_type, None, 0);
@@ -3056,7 +3143,7 @@ const fn button_bit(button: MouseButton) -> u8 {
     }
 }
 
-fn notify_frame_changed(handle: HWND) {
+pub(crate) fn notify_frame_changed(handle: HWND) {
     unsafe {
         SetWindowPos(
             handle,
@@ -3082,15 +3169,57 @@ fn notify_frame_changed(handle: HWND) {
 #[cfg(test)]
 mod tests {
     use super::{
-        FrameInsets, button_vk, frame_answer, frame_resizes_side, ime_caret_point, ime_physical_rect, in_client_area,
-        is_resize_border, lost_release, mouse_activate_answer, paste_keystroke, resize_band_width,
-        resize_border_at, screen_lparam, taken_release,
+        FrameInsets, button_vk, changes_field, frame_answer, frame_resizes_side, ime_caret_point,
+        ime_physical_rect, in_client_area, is_resize_border, lost_release, mouse_activate_answer,
+        paste_keystroke, resize_band_width, resize_border_at, screen_lparam, taken_release,
     };
     use crate::HiLoWord;
     use gpui::{MouseButton, NavigationDirection, PlatformInput};
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::*;
+
+    /// #1754: a press on the title bar whose release the system's move loop kept ends with a
+    /// release the app can tell from a real one (no click, outside the window), so the second
+    /// press of a double click isn't taken for a press whose release went elsewhere. One whose
+    /// button is still down (the double click itself, which maximizes at once) waits for its
+    /// own release.
+    #[test]
+    fn a_release_the_system_kept_is_told_as_a_lost_one() {
+        let Some(PlatformInput::MouseUp(up)) = taken_release(MouseButton::Left, false) else {
+            panic!("the release the move loop kept must be told");
+        };
+        assert_eq!(up.button, MouseButton::Left);
+        assert_eq!(up.click_count, 0, "not a click");
+        assert!(
+            up.position.x.as_f32() < -10_000. && up.position.y.as_f32() < -10_000.,
+            "outside the window, so nothing takes it as a click or a drop"
+        );
+        assert!(taken_release(MouseButton::Left, true).is_none());
+        assert!(taken_release(MouseButton::Right, true).is_none());
+        // The same release as for a press another window took.
+        let Some(PlatformInput::MouseUp(taken)) = taken_release(MouseButton::Middle, false) else {
+            panic!("a release");
+        };
+        let PlatformInput::MouseUp(lost) = lost_release(MouseButton::Middle) else {
+            panic!("a release");
+        };
+        assert_eq!(
+            (taken.button, taken.position, taken.click_count),
+            (lost.button, lost.position, lost.click_count)
+        );
+    }
+
+    #[test]
+    fn each_button_is_read_from_its_own_key() {
+        assert_eq!(button_vk(MouseButton::Left), VK_LBUTTON);
+        assert_eq!(button_vk(MouseButton::Right), VK_RBUTTON);
+        assert_eq!(button_vk(MouseButton::Middle), VK_MBUTTON);
+        assert_ne!(
+            button_vk(MouseButton::Navigate(NavigationDirection::Back)),
+            button_vk(MouseButton::Navigate(NavigationDirection::Forward))
+        );
+    }
 
     /// #1868: Windows 10 1809 (LTSC 2019) at 150%, as reported: a 12 px frame left, right and
     /// below (the client area starts at the window's top), a 12 px band, and the system answering
@@ -3184,48 +3313,6 @@ mod tests {
             assert_eq!(i32::from(lparam.signed_loword()), x);
             assert_eq!(i32::from(lparam.signed_hiword()), y);
         }
-    }
-
-    /// #1754: a press on the title bar whose release the system's move loop kept ends with a
-    /// release the app can tell from a real one (no click, outside the window), so the second
-    /// press of a double click isn't taken for a press whose release went elsewhere. One whose
-    /// button is still down (the double click itself, which maximizes at once) waits for its
-    /// own release.
-    #[test]
-    fn a_release_the_system_kept_is_told_as_a_lost_one() {
-        let Some(PlatformInput::MouseUp(up)) = taken_release(MouseButton::Left, false) else {
-            panic!("the release the move loop kept must be told");
-        };
-        assert_eq!(up.button, MouseButton::Left);
-        assert_eq!(up.click_count, 0, "not a click");
-        assert!(
-            up.position.x.as_f32() < -10_000. && up.position.y.as_f32() < -10_000.,
-            "outside the window, so nothing takes it as a click or a drop"
-        );
-        assert!(taken_release(MouseButton::Left, true).is_none());
-        assert!(taken_release(MouseButton::Right, true).is_none());
-        // The same release as for a press another window took.
-        let Some(PlatformInput::MouseUp(taken)) = taken_release(MouseButton::Middle, false) else {
-            panic!("a release");
-        };
-        let PlatformInput::MouseUp(lost) = lost_release(MouseButton::Middle) else {
-            panic!("a release");
-        };
-        assert_eq!(
-            (taken.button, taken.position, taken.click_count),
-            (lost.button, lost.position, lost.click_count)
-        );
-    }
-
-    #[test]
-    fn each_button_is_read_from_its_own_key() {
-        assert_eq!(button_vk(MouseButton::Left), VK_LBUTTON);
-        assert_eq!(button_vk(MouseButton::Right), VK_RBUTTON);
-        assert_eq!(button_vk(MouseButton::Middle), VK_MBUTTON);
-        assert_ne!(
-            button_vk(MouseButton::Navigate(NavigationDirection::Back)),
-            button_vk(MouseButton::Navigate(NavigationDirection::Forward))
-        );
     }
 
     /// #1868: the band is the system's sizing frame plus its padded border, and never thinner
@@ -3451,6 +3538,14 @@ mod tests {
 
     /// The input method is given physical pixels of the client area: the caret's left edge half
     /// way down for its windows, the character's whole box when it asks where one is (#2140).
+    #[test]
+    fn empty_text_changes_only_a_composition() {
+        assert!(!changes_field("", None));
+        assert!(changes_field("", Some(0..1)));
+        assert!(changes_field("a", None));
+        assert!(changes_field("a", Some(0..1)));
+    }
+
     #[test]
     fn ime_positions_are_physical_pixels() {
         let caret = gpui::Bounds::new(

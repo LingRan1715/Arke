@@ -13,6 +13,10 @@ param(
   [switch] $Enforce
 )
 $ErrorActionPreference = 'Stop'
+# This hosted Arke probe launches target/debug directly. Limen uses the installed VM probes.
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'build-lingran.ps1')) {
+    throw 'Use the installed Limen on the offline test desktop. See docs/installation.md.'
+}
 $out = Join-Path $PWD "uia-scan\$Page"
 if ($CheckDesktop) { $out = Join-Path $PWD 'uia-scan\desktop' }
 New-Item -ItemType Directory -Force $out | Out-Null

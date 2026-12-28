@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Installs and removes the service. Needs admin; Arke launches it through a UAC prompt.
 //!
 //! Safeguards:
@@ -33,10 +37,10 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitFo
 use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
 use windows::core::{Owned, PCWSTR, PWSTR};
 
-const DISPLAY_NAME: &str = "Arke Index";
-const DESCRIPTION: &str = "Lets Arke see file changes on NTFS drives instantly, including \
-    changes made while Arke was closed (reads the change journal; never reads file contents). \
-    Installed only when you choose it in Arke; remove it there.";
+const DISPLAY_NAME: &str = "Limen Index";
+const DESCRIPTION: &str = "Lets Limen see file changes on NTFS drives instantly, including \
+    changes made while Limen was closed (reads the change journal; never reads file contents). \
+    Installed only when you choose it in Limen; remove it there.";
 
 /// A service or service control manager handle, closed when dropped.
 struct Handle(Owned<SC_HANDLE>);
@@ -64,6 +68,15 @@ pub(crate) enum InstallError {
     /// The Program Files folder could not be located.
     #[error("cannot find Program Files")]
     NoProgramFiles,
+    #[error("cannot confirm ownership of the existing service")]
+    OtherService,
+    #[error("the index service is shared with another account")]
+    SharedService,
+    #[error("cannot start the index service: {source}")]
+    Start {
+        #[source]
+        source: windows::core::Error,
+    },
     /// The service control manager could not be opened.
     #[error("{source}")]
     Manager {
@@ -190,7 +203,7 @@ pub(crate) fn install_path() -> Option<PathBuf> {
     let dir = unsafe { raw.to_string() }.ok();
     // SAFETY: raw was allocated by SHGetKnownFolderPath.
     unsafe { CoTaskMemFree(Some(raw.0.cast())) };
-    Some(PathBuf::from(dir?).join("Arke").join("arke-indexd.exe"))
+    Some(PathBuf::from(dir?).join("Limen").join("limen-indexd.exe"))
 }
 
 fn manager(access: u32) -> Result<Handle, InstallError> {
@@ -300,28 +313,70 @@ fn retry_in_use(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<
     }
 }
 
-/// Users already allowed, read from the registered command line.
-fn allowed_users(service: &Handle) -> Vec<String> {
+/// A name alone does not establish ownership. Check the complete service command.
+pub(crate) fn owned_users(service: SC_HANDLE) -> Option<Vec<String>> {
     let mut needed = 0u32;
     // Ignored: without a buffer this call fails by design; it only reports the size needed, and
     // `needed` is checked below.
     // SAFETY: the first call only asks for the required size.
-    let _ = unsafe { QueryServiceConfigW(*service.0, None, 0, &raw mut needed) };
+    let _ = unsafe { QueryServiceConfigW(service, None, 0, &raw mut needed) };
     if needed == 0 || needed > 64 * 1024 {
-        return Vec::new();
+        return None;
     }
     let mut buf = vec![0u64; (needed as usize).div_ceil(8)];
     let config = buf.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
     // SAFETY: buf holds at least `needed` bytes, is suitably aligned and valid for the call.
-    if unsafe { QueryServiceConfigW(*service.0, Some(config), needed, &raw mut needed) }.is_err() {
-        return Vec::new();
+    if unsafe { QueryServiceConfigW(service, Some(config), needed, &raw mut needed) }.is_err() {
+        return None;
     }
     // SAFETY: the call succeeded, so config points to a QUERY_SERVICE_CONFIGW in buf.
     let binary_path = unsafe { (*config).lpBinaryPathName };
     // SAFETY: the config's string pointers point into buf, which is still alive, and the
     // strings are NUL-terminated.
     let command = unsafe { binary_path.to_string() }.unwrap_or_default();
-    parse_allowed(&command)
+    confirmed_users(&command, &install_path()?)
+}
+
+fn confirmed_users(command: &str, target: &Path) -> Option<Vec<String>> {
+    let users = parse_allowed(command);
+    if users.is_empty() {
+        return None;
+    }
+    let mut args = String::new();
+    for sid in &users {
+        args.push_str(" --allow ");
+        args.push_str(sid);
+    }
+    [" run", " --indexd run"]
+        .into_iter()
+        .any(|mode| command.eq_ignore_ascii_case(&format!("\"{}\"{mode}{args}", target.display())))
+        .then_some(users)
+}
+
+fn exclusive_owner(users: &[String], user: Option<&str>) -> bool {
+    matches!(users, [owner] if Some(owner.as_str()) == user)
+}
+
+pub(crate) fn set_running(running: bool) -> Result<(), InstallError> {
+    use windows::Win32::Foundation::ERROR_SERVICE_ALREADY_RUNNING;
+    use windows::Win32::System::Services::StartServiceW;
+
+    let manager = manager(SC_MANAGER_CONNECT)?;
+    let service = open(&manager)?.ok_or(InstallError::OtherService)?;
+    let users = owned_users(*service.0).ok_or(InstallError::OtherService)?;
+    if running {
+        // SAFETY: we own the verified handle and supply no extra command-line arguments.
+        if let Err(source) = unsafe { StartServiceW(*service.0, None) }
+            && source.code() != ERROR_SERVICE_ALREADY_RUNNING.to_hresult()
+        {
+            return Err(InstallError::Start { source });
+        }
+        Ok(())
+    } else if !exclusive_owner(&users, crate::sec::current_user_sid().as_deref()) {
+        Err(InstallError::SharedService)
+    } else {
+        stop(&service)
+    }
 }
 
 /// The `--allow <SID>` values in a command line.
@@ -375,7 +430,10 @@ pub(crate) fn install(user: &str) -> Result<(), InstallError> {
     let target = install_path().ok_or(InstallError::NoProgramFiles)?;
     let manager = manager(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
     let existing = open(&manager)?;
-    let mut allowed = existing.as_ref().map_or_default(allowed_users);
+    let mut allowed = match existing.as_ref() {
+        Some(s) => owned_users(*s.0).ok_or(InstallError::OtherService)?,
+        None => Vec::new(),
+    };
     if !allowed.iter().any(|s| s == user) {
         allowed.push(user.to_string());
     }
@@ -503,9 +561,16 @@ fn harden(service: &Handle, allowed: &[String]) -> Result<(), InstallError> {
 pub(crate) fn uninstall() -> Result<(), InstallError> {
     let manager = manager(SC_MANAGER_CONNECT)?;
     if let Some(service) = open(&manager)? {
+        let users = owned_users(*service.0).ok_or(InstallError::OtherService)?;
+        if !exclusive_owner(&users, crate::sec::current_user_sid().as_deref()) {
+            return Err(InstallError::SharedService);
+        }
         stop(&service)?;
         // SAFETY: service has DELETE access (SERVICE_ALL_ACCESS).
         unsafe { DeleteService(*service.0) }.map_err(|source| InstallError::Delete { source })?;
+    } else {
+        // A name on disk is not evidence of ownership when the service is already absent.
+        return Ok(());
     }
     if let Some(target) = install_path() {
         let me = std::env::current_exe()
@@ -572,6 +637,32 @@ mod tests {
     const YOU: &str = "S-1-5-21-1-2-3-1002";
 
     #[test]
+    fn service_ownership_needs_the_exact_binary_subcommand_and_accounts() {
+        let target = Path::new(r"C:\Program Files\Limen\limen-indexd.exe");
+        let valid = r#""C:\Program Files\Limen\limen-indexd.exe" --indexd run --allow S-1-5-21-42"#;
+        assert_eq!(confirmed_users(valid, target).unwrap(), vec!["S-1-5-21-42"]);
+        for other in [
+            valid.replace("Limen", "Other"),
+            valid.replace("run", "console"),
+            format!("{valid} --uninstall"),
+            valid.replace("S-1-5-21-42", "invalid"),
+        ] {
+            assert!(confirmed_users(&other, target).is_none());
+        }
+    }
+
+    #[test]
+    fn another_account_or_ambiguous_ownership_blocks_stop_and_removal() {
+        let owner = "S-1-5-21-1001";
+        let other = "S-1-5-21-1002";
+        assert!(exclusive_owner(&[owner.into()], Some(owner)));
+        assert!(!exclusive_owner(&[owner.into()], None));
+        assert!(!exclusive_owner(&[owner.into()], Some(other)));
+        assert!(!exclusive_owner(&[owner.into(), other.into()], Some(owner)));
+        assert!(!exclusive_owner(&[], Some(owner)));
+    }
+
+    #[test]
     fn command_line_round_trips_the_allowed_users() {
         let exe = Path::new(r"C:\Program Files\Arke\arke-indexd.exe");
         let cmd = command_line(exe, &[ME.into(), YOU.into()]);
@@ -599,7 +690,7 @@ mod tests {
     #[test]
     fn installs_under_program_files() {
         let p = install_path().unwrap();
-        assert!(p.ends_with(r"Arke\arke-indexd.exe"));
+        assert!(p.ends_with(r"Limen\limen-indexd.exe"));
         assert!(p.starts_with(std::env::var("ProgramFiles").unwrap()));
     }
 }

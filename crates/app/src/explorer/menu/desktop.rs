@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The desktop uses Explorer's menu state, popup renderer, keyboard navigation and icons.
 //! Actions that target a real desktop use the desktop selection instead of Arke's active tab.
 mod dispatch;
@@ -15,7 +19,6 @@ use crate::{
     shell::{MenuHandler, ShellMenuEntry},
 };
 use gpui::{Context, SharedString, Window, point, px};
-use rust_i18n::t;
 use std::{borrow::Cow, path::PathBuf, sync::Arc};
 
 fn row(title: impl Into<SharedString>, cmd: A) -> E {
@@ -31,8 +34,7 @@ fn row(title: impl Into<SharedString>, cmd: A) -> E {
         _ => return item(title, None, C::Desktop(cmd)),
     };
     let shortcut = match cmd {
-        A::Refresh | A::CopyPath => super::KEYED,
-        A::Properties => Some("Alt+Enter"),
+        A::Refresh | A::CopyPath | A::Properties => super::KEYED,
         _ => None,
     };
     item(lab(name, title), shortcut, C::Desktop(cmd))
@@ -102,6 +104,17 @@ fn background_entries(sel: &Selection, can_paste: bool) -> Vec<E> {
 }
 
 /// Only the background and shell namespace items lack a tab's file targets.
+pub(super) fn sample_background() -> Vec<E> {
+    special_entries(
+        &Selection {
+            targets: Vec::new(),
+            virtual_items: false,
+            size: 48,
+        },
+        false,
+    )
+}
+
 fn special_entries(sel: &Selection, can_paste: bool) -> Vec<E> {
     let mut items = if !sel.virtual_items {
         debug_assert!(sel.targets.is_empty());
@@ -384,7 +397,7 @@ impl Explorer {
             self.target_menu(position, sel.targets, false, cx)
         } else {
             let entries = special_entries(&sel, self.services.shell.clipboard_has_files());
-            let entries = super::build::as_set(entries, false, cx);
+            let entries = super::build::as_set(entries, false, None, cx);
             let mut menu = ContextMenu::new(
                 position,
                 entries,

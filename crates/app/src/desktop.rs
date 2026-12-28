@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Desktop integration belongs to the resident Arke. Toggling the setting drops the
 //! listener, including its mouse hook. No extra application, tray icon or settings store.
 use crate::{
@@ -8,12 +12,13 @@ use crate::{
     settings::{CopyPathStyle, SettingsStore},
     shell::{ClipboardFiles, Shell},
 };
+use arke_core::shell_routes::Entry;
 use arke_core::takeover::Target;
 use gpui::{App, AppContext, Entity, Task, WindowOptions};
-use rust_i18n::t;
 use std::path::PathBuf;
 
 pub(crate) fn follow(store: &Entity<SettingsStore>, services: &Services, cx: &mut App) {
+    let installation = crate::entry_points::installation();
     let mut listener = None;
     let services = services.clone();
     let mut apply = move |store: &Entity<SettingsStore>, cx: &mut App| {
@@ -21,7 +26,8 @@ pub(crate) fn follow(store: &Entity<SettingsStore>, services: &Services, cx: &mu
         if !state.loaded {
             return;
         }
-        let enabled = state.settings.keep_running && state.settings.desktop_menu;
+        let enabled =
+            crate::entry_points::route(&state.settings, installation).handles(Entry::DesktopMenu);
         if enabled && listener.is_none() {
             listener = Some(listen(services.clone(), cx));
         } else if !enabled {
@@ -44,39 +50,51 @@ fn listen(services: Services, cx: &mut App) -> Task<()> {
             spawn_thread("desktop-error", || win::info(&t!("desktop.unavailable")));
             return;
         };
-        while let Ok(click) = rx.recv_async().await {
-            if click.expired() {
-                log::info!("desktop menu: expired while queued");
+        let mut previous: Option<gpui::WindowHandle<Explorer>> = None;
+        while let Ok(ticket) = rx.recv_async().await {
+            let click = ticket.click;
+            if !ticket.current() {
+                log::info!("desktop menu: superseded or expired while queued");
                 continue;
+            }
+            // The hook consumes the outside click, so focus loss alone cannot
+            // dismiss the last popup while the next selection is being read.
+            if let Some(host) = previous.take() {
+                let _ = host.update(cx, Explorer::close_menu);
             }
             // Shell selection and redirected folders can be slow. Neither the UI nor
             // the hook thread should wait for COM.
             let (send, receive) = flume::bounded(1);
-            let pending = rx.clone();
+            let pending = ticket.clone();
             spawn_thread("desktop-selection", move || {
-                let request = win::on_sta(|| win::select_at(click, || pending.is_empty()))
+                let request = win::on_sta(|| win::select_at(click, || pending.current()))
                     .unwrap_or_else(|err| {
-                        log::info!("desktop menu: selection failed ({:?})", err.code());
+                        if pending.current() {
+                            log::info!("desktop menu: selection failed ({:?})", err.code());
+                        }
                         None
                     });
                 let _ = send.send(request.zip(win::desktop_path()));
             });
             let result = receive.recv_async().await;
-            if !rx.is_empty() || click.expired() {
+            if !ticket.current() {
                 log::info!("desktop menu: selection superseded or expired");
                 continue;
             }
             let shown = if let Ok(Some((selection, root))) = result {
                 cx.update(|cx| {
-                    with_desktop_owner(cx, |cx| show(&services, root, click.at, selection, cx))
+                    with_desktop_owner(cx, |cx| {
+                        previous = show(&services, root, ticket.clone(), selection, cx);
+                        previous.is_some()
+                    })
                 })
             } else {
                 false
             };
-            if !shown && click.drag_from.is_none() && rx.is_empty() && !click.expired() {
+            if !shown && click.drag_from.is_none() && ticket.current() {
                 // Only a failure before showing Arke's first menu falls back to Windows.
                 log::info!("desktop menu: initial menu unavailable, requesting Windows menu");
-                win::native(click);
+                win::native(&ticket);
             }
         }
     })
@@ -96,50 +114,60 @@ pub(crate) fn with_desktop_owner(cx: &mut App, open: impl FnOnce(&mut App) -> bo
 fn show(
     services: &Services,
     root: PathBuf,
-    at: (i32, i32),
+    ticket: win::Ticket,
     request: win::Request,
     cx: &mut App,
-) -> bool {
+) -> Option<gpui::WindowHandle<Explorer>> {
     let services = services.clone();
-    let Ok(host) = cx.open_window(
-        WindowOptions {
-            show: false,
-            focus: false,
-            titlebar: None,
-            is_movable: false,
-            is_resizable: false,
-            is_minimizable: false,
-            ..Default::default()
-        },
-        move |window, cx| {
-            crate::workspace::apply_theme(window, cx);
-            cx.new(|cx| Explorer::new_desktop(services, root, window, cx))
-        },
-    ) else {
-        return false;
-    };
-    let Ok(Some(owner)) = host.update(cx, |_, window, _| {
-        let owner = crate::shell::window_ref(window);
-        if owner.is_none() {
-            window.remove_window();
-        }
-        owner
-    }) else {
-        return false;
-    };
+    let host = cx
+        .open_window(
+            WindowOptions {
+                show: false,
+                focus: false,
+                titlebar: None,
+                is_movable: false,
+                is_resizable: false,
+                is_minimizable: false,
+                ..Default::default()
+            },
+            move |window, cx| {
+                crate::workspace::apply_theme(window, cx);
+                cx.new(|cx| Explorer::new_desktop(services, root, window, cx))
+            },
+        )
+        .ok()?;
+    let owner = host
+        .update(cx, |_, window, _| {
+            let owner = crate::shell::window_ref(window);
+            if owner.is_none() {
+                window.remove_window();
+            }
+            owner
+        })
+        .ok()??;
     // Positioning sends synchronous move/resize messages. Let GPUI process them
     // without a live App borrow before the menu starts watching its owner's bounds.
     cx.spawn(async move |cx| {
+        let pending = ticket.clone();
         let ready = cx
             .background_executor()
-            .spawn(async move { win::show_owner(owner) })
+            .spawn(async move { win::show_owner(owner, &pending) })
             .await;
         let _ = host.update(cx, |this, window, cx| {
             let settings = &SettingsStore::global(cx).read(cx).settings;
-            if !ready || !settings.desktop_menu || !settings.keep_running {
+            if !ready
+                || !ticket.current()
+                || !crate::entry_points::route(settings, crate::entry_points::installation())
+                    .handles(Entry::DesktopMenu)
+            {
+                log::info!(
+                    "desktop menu: owner cancelled (ready={ready}, current={})",
+                    ticket.current()
+                );
                 window.remove_window();
                 return;
             }
+            let at = ticket.click.at;
             match request {
                 win::Request::Menu(sel) => this.desktop_menu(at, sel, window, cx),
                 win::Request::Drop { sources, dest } => {
@@ -149,7 +177,7 @@ fn show(
         });
     })
     .detach();
-    true
+    Some(host)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

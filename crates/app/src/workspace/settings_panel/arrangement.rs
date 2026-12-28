@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Appearance › Layout: the way back to the layout editor and to the built-in
 //! arrangement from a place that can't be hidden. "Edit layout" leaves the page and opens the
 //! editor, "Reset layout" puts the whole arrangement back at once with an "Undo" line under the
@@ -5,11 +9,11 @@
 //! with a "Show" button (nothing is listed while nothing is hidden).
 
 use gpui::{AnyElement, ClickEvent, Context, SharedString, Window, div, prelude::*};
-use rust_i18n::t;
 
-use super::rows::{icon_col, set, sub_row, sub_row_with, two_controls};
+use super::rows::{card, set, sub_row, two_controls, under_title};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::a11y::A11yExt as _;
+use crate::assets::Icon;
 use crate::components::Button;
 use crate::layout::{self, Area, Item};
 use crate::theme;
@@ -44,7 +48,7 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
         .collect();
     let heading = (!hidden.is_empty()).then(|| {
         div()
-            .pl(indent())
+            .pl(under_title())
             .pr(theme::s_16())
             .pb(theme::s_8())
             .text_size(theme::fs_12())
@@ -68,16 +72,16 @@ pub(super) fn layout_row(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyEl
     div()
         .flex()
         .flex_col()
-        .child(sub_row_with(t!("settings.layout"), None, buttons))
+        .child(card(
+            Icon::ViewColumns,
+            t!("settings.layout"),
+            None,
+            buttons,
+        ))
         .children(undo)
         .children(heading)
         .children(shown)
         .into_any_element()
-}
-
-/// Where a line under the row's title starts: lined up with the title.
-fn indent() -> gpui::Pixels {
-    theme::s_16() + icon_col() + theme::s_16()
 }
 
 /// "Layout reset" with its "Undo".
@@ -87,7 +91,7 @@ fn undo_line(panel: &SettingsPanel, cx: &mut Context<SettingsPanel>) -> AnyEleme
         .id("settings-layout-undo-note")
         // Read out as it appears.
         .a11y_live(gpui::Role::Status, text.clone())
-        .pl(indent())
+        .pl(under_title())
         .pr(theme::s_16())
         .pb(theme::s_12())
         .flex()

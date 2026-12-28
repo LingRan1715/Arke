@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: listing a folder: loading, sorting, watching, selection and keyboard moves.
 
 use super::*;
@@ -154,7 +158,7 @@ fn a_typed_letter_counts_once(cx: &mut TestAppContext) {
 /// typed it does what the Space key does (Quick Look); inside one it is a letter of the name.
 #[gpui::test]
 fn a_space_typed_as_a_character_opens_quick_look(cx: &mut TestAppContext) {
-    use gpui::EntityInputHandler as _;
+    use crate::explorer::TypedList as _;
     let fs = FakeFs::new();
     fs.insert_dir(
         r"C:\remote",
@@ -163,18 +167,24 @@ fn a_space_typed_as_a_character_opens_quick_look(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\remote");
     wait_until(cx, &view, "load", loaded(r"C:\remote"));
     cx.simulate_keystrokes("down");
-    let space = |cx: &mut VisualTestContext| {
+    let typed = |cx: &mut VisualTestContext, text: &str| {
         cx.update(|window, cx| {
-            view.update(cx, |v, cx| v.replace_text_in_range(None, " ", window, cx));
+            view.update(cx, |v, cx| v.commit(text, window, cx));
         });
         cx.run_until_parked();
     };
+    let space = |cx: &mut VisualTestContext| typed(cx, " ");
     // A remote desktop sends Space as the character: it is the Space key, Quick Look.
     space(cx);
     assert!(
         view.update(cx, |v, _| v.quick_look.open),
         "Quick Look opens"
     );
+    cx.simulate_keystrokes("escape");
+    assert!(!view.update(cx, |v, _| v.quick_look.open));
+    // So is the wide one that an input method makes in full-width typing (#2790).
+    typed(cx, "\u{3000}");
+    assert!(view.update(cx, |v, _| v.quick_look.open), "the wide space");
     cx.simulate_keystrokes("escape");
     assert!(!view.update(cx, |v, _| v.quick_look.open));
     // Inside a name being typed it is a letter of the name.
@@ -192,7 +202,7 @@ fn a_space_typed_as_a_character_opens_quick_look(cx: &mut TestAppContext) {
 /// composes shows in a box under the cursor item; the text it commits selects as typed letters do.
 #[gpui::test]
 fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
-    use gpui::EntityInputHandler as _;
+    use crate::explorer::TypedList as _;
     let fs = FakeFs::new();
     fs.insert_dir(
         r"C:\ime",
@@ -215,11 +225,7 @@ fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
 
     // Composing "wendang": the cursor stays, the box shows under its row.
     for typed in ["w", "wen", "wendang"] {
-        cx.update(|window, cx| {
-            view.update(cx, |v, cx| {
-                v.replace_and_mark_text_in_range(None, typed, None, window, cx);
-            });
-        });
+        view.update(cx, |v, cx| v.compose(typed, cx));
         cx.run_until_parked();
     }
     assert_eq!(
@@ -239,9 +245,7 @@ fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
 
     // Committed: the type-ahead takes the text, and the box goes.
     cx.update(|window, cx| {
-        view.update(cx, |v, cx| {
-            v.replace_text_in_range(None, "\u{6587}\u{6863}", window, cx);
-        });
+        view.update(cx, |v, cx| v.commit("\u{6587}\u{6863}", window, cx));
     });
     cx.run_until_parked();
     assert_eq!(
@@ -251,11 +255,9 @@ fn an_input_method_selects_on_commit(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("list-ime-composition").is_none());
 
     // Given up (Esc in the input method): nothing selected, nothing left shown.
-    cx.update(|window, cx| {
-        view.update(cx, |v, cx| {
-            v.replace_and_mark_text_in_range(None, "zhao", None, window, cx);
-            v.replace_and_mark_text_in_range(None, "", None, window, cx);
-        });
+    view.update(cx, |v, cx| {
+        v.compose("zhao", cx);
+        v.compose("", cx);
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("list-ime-composition").is_none());
@@ -320,6 +322,11 @@ fn a_key_no_name_matches_beeps(cx: &mut TestAppContext) {
         prefer_character_input: false,
     });
     assert_eq!(beeps(), 2, "one press is one sound");
+    // Alt+Left sent as the number pad's 4: letting go of Alt makes a character (#2719).
+    cx.simulate_alt_code_text("\u{2666}");
+    assert_eq!(beeps(), 2, "nobody typed it");
+    cx.simulate_input_method_text("\u{2666}", false);
+    assert_eq!(beeps(), 3, "typed, it is a name nothing has");
 
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("zz");
@@ -327,7 +334,7 @@ fn a_key_no_name_matches_beeps(cx: &mut TestAppContext) {
     cx.dispatch_action(FocusSearch);
     cx.simulate_input("zz");
     cx.run_until_parked();
-    assert_eq!(beeps(), 2, "the boxes take any text");
+    assert_eq!(beeps(), 3, "the boxes take any text");
 }
 
 #[gpui::test]
@@ -363,11 +370,7 @@ fn watcher_changes_update_list_incrementally(cx: &mut TestAppContext) {
     fs.insert_dir(dir_path, vec![file("a.txt", 1), file("c.txt", 1)]);
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while fs.watcher_count(dir_path) == 0 {
-        assert!(Instant::now() < deadline, "watcher did not start");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_watcher(&fs, dir_path);
     let reads_before = fs.read_dir_calls();
 
     fs.add_file(dir_path, "b.txt", 1);
@@ -393,11 +396,7 @@ fn lost_watch_changes_relist_the_folder(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\x");
     wait_until(cx, &view, "load", loaded(r"C:\x"));
     let watching = |fs: &FakeFs| {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while fs.watcher_count(dir_path) == 0 {
-            assert!(Instant::now() < deadline, "watcher did not start");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_watcher(fs, dir_path);
     };
     watching(&fs);
     for i in 0..5000 {
@@ -422,11 +421,7 @@ fn many_changes_in_a_large_folder_merge_without_relisting(cx: &mut TestAppContex
     fs.insert_many(big, 100_000);
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"C:\big");
     wait_until(cx, &view, "load", loaded(r"C:\big"));
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while fs.watcher_count(big) == 0 {
-        assert!(Instant::now() < deadline, "watcher did not start");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_watcher(&fs, big);
     let reads_before = fs.read_dir_calls();
     let added: Vec<String> = (0..60).map(|i| format!("a-new-{i:02}.txt")).collect();
     for name in &added {
@@ -486,11 +481,7 @@ fn failed_navigation_keeps_current_directory(cx: &mut TestAppContext) {
         );
     });
     // The watcher should restart.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while fs.watcher_count(Path::new(r"C:\home")) == 0 {
-        assert!(Instant::now() < deadline, "watcher did not restart");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_watcher(&fs, Path::new(r"C:\home"));
 }
 
 #[gpui::test]
@@ -504,11 +495,7 @@ fn opening_files_and_loading_places_run_off_ui_thread(cx: &mut TestAppContext) {
     wait_until(cx, &view, "sidebar", |v| !v.places.is_empty());
 
     cx.simulate_keystrokes("down enter");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while shell.opened.lock().is_empty() {
-        assert!(Instant::now() < deadline, "file was not opened");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_shell("file was not opened", || !shell.opened.lock().is_empty());
     assert_eq!(
         shell.opened.lock().as_slice(),
         [PathBuf::from(r"C:\home\readme.md")]
@@ -634,11 +621,7 @@ fn multi_select_survives_sort_and_watcher(cx: &mut TestAppContext) {
     );
 
     // Deleted items leave the selection.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while fs.watcher_count(dir_path) == 0 {
-        assert!(Instant::now() < deadline, "watcher did not start");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_watcher(&fs, dir_path);
     fs.remove(dir_path, "a.txt");
     fs.emit_changed(dir_path, &["a.txt"]);
     wait_until(cx, &view, "update after delete", |v| names(v).len() == 3);
@@ -756,6 +739,36 @@ fn a_locked_drive_page_has_unlock(cx: &mut TestAppContext) {
     cx.update(|window, cx| view.update(cx, |v, cx| v.run_error_action(window, cx)));
     wait_until(cx, &view, "the drive opens", loaded(r"E:\"));
     assert_eq!(*shell.unlocks_asked.lock(), [PathBuf::from(r"E:\")]);
+    view.update(cx, |v, _| {
+        assert!(v.failed.is_none() && v.error_action.is_none());
+    });
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn an_empty_optical_drive_retries_without_offering_format(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let shell = Arc::new(FakeShell::default());
+    let root = PathBuf::from(r"E:\");
+    shell
+        .broken_drives
+        .lock()
+        .push((root.clone(), crate::shell::DriveFault::Optical));
+    let (view, cx) = setup(cx, Arc::clone(&fs), shell, r"E:\");
+    wait_until(cx, &view, "insert a disc", |v| {
+        v.failed
+            .as_ref()
+            .is_some_and(|f| f.reason == t!("error.drive_optical"))
+    });
+    view.update(cx, |v, _| {
+        assert!(matches!(
+            &v.error_action,
+            Some(crate::explorer::ErrorAction::Retry(path)) if path == &root
+        ));
+    });
+    fs.insert_many(r"E:\", 2);
+    cx.update(|window, cx| view.update(cx, |v, cx| v.run_error_action(window, cx)));
+    wait_until(cx, &view, "a readable disc opens", loaded(r"E:\"));
     view.update(cx, |v, _| {
         assert!(v.failed.is_none() && v.error_action.is_none());
     });
@@ -1137,6 +1150,12 @@ fn a_ctrl_marquee_flips_what_it_reaches(cx: &mut TestAppContext) {
         view.update(cx, |v, _| selected_names(v)),
         pick(&[0, 1, 2, 4, 5])
     );
+    // Place the cursor below the range anchor, as with Ctrl+Down. Both should come back.
+    view.update(cx, |v, _| {
+        v.selection
+            .set_cursor_name(Some(Arc::from(all[1].as_str())));
+        v.cursor = Some(3);
+    });
     // Esc cancels a new Ctrl drag. Moving again before release must not restart it.
     cx.simulate_mouse_down(at(6.5), MouseButton::Left, Modifiers::control());
     cx.simulate_mouse_move(at(2.5), Some(MouseButton::Left), Modifiers::control());
@@ -1147,6 +1166,12 @@ fn a_ctrl_marquee_flips_what_it_reaches(cx: &mut TestAppContext) {
     assert_eq!(
         view.update(cx, |v, _| selected_names(v)),
         pick(&[0, 1, 2, 4, 5])
+    );
+    assert_eq!(view.update(cx, |v, _| v.cursor), Some(3));
+    cx.simulate_keystrokes("shift-down");
+    assert_eq!(
+        view.update(cx, |v, _| selected_names(v)),
+        pick(&[1, 2, 3, 4])
     );
 }
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tests of the saved index file.
 
 use super::*;
@@ -35,6 +39,72 @@ fn opens_the_saved_file_without_copying_it() {
     bytes.truncate(bytes.len() - 5);
     std::fs::write(&path, &bytes).unwrap();
     assert!(Index::open(&path).is_err(), "truncated");
+}
+
+#[test]
+fn hundred_thousand_entries_keep_changes_and_the_previous_snapshot_on_interruption() {
+    let sample = tempfile::tempdir().unwrap();
+    let path = sample.path().join("old.index");
+    let count = 100_000;
+    let original = flat(count);
+    original
+        .write_to(&mut std::fs::File::create(&path).unwrap())
+        .unwrap();
+    let old = std::fs::read(&path).unwrap();
+    let renamed = r"C:\renamed_report.txt";
+    let last = r"C:\report_0099999.txt";
+    let deleted = r"C:\report_0000000.txt";
+    let restored = r"C:\report_0050000.txt";
+    let replacement = Seen {
+        is_dir: false,
+        hidden: false,
+        cloud: false,
+        attrs: 0x20,
+        size: 42,
+        modified: 12,
+    };
+    let (index, delta) = with_changes(
+        original,
+        &[
+            (last.into(), None),
+            (renamed.into(), Some(replacement)),
+            (restored.into(), Some(replacement)),
+            (deleted.into(), None),
+        ],
+    );
+    let merged = index
+        .merged(
+            Some(&delta),
+            None,
+            &BuildRules::default(),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert!(merged.unplaced.is_empty());
+    let mut next = Vec::new();
+    merged.index.write_to(&mut next).unwrap();
+    let stage = sample.path().join("staged.index");
+    std::fs::write(&stage, &next[..next.len() / 2]).unwrap();
+    assert!(Index::open(&stage).is_err());
+    let previous = Index::open(&path).unwrap();
+    assert_eq!(previous.len(), count as usize + 1);
+    assert_eq!(paths(&find(&previous, "report_0099999", 5, false)), [last]);
+    assert!(find(&previous, "renamed_report", 5, false).is_empty());
+
+    std::fs::write(&stage, next).unwrap();
+    let current = Index::open(&stage).unwrap();
+    assert_eq!(current.len(), count as usize);
+    assert_eq!(current.heap_bytes(), 0);
+    assert_eq!(
+        paths(&find(&current, "renamed_report", 5, false)),
+        [renamed]
+    );
+    assert!(find(&current, "report_0099999", 5, false).is_empty());
+    assert!(find(&current, "report_0000000", 5, false).is_empty());
+    let result = find(&current, "report_0050000", 5, false);
+    assert_eq!(paths(&result), [restored]);
+    assert_eq!(result[0].size, 42);
+    assert_eq!(std::fs::read(&path).unwrap(), old);
 }
 
 /// The file format version changed (8: cloud placeholders marked): a file of the previous one

@@ -1,4 +1,8 @@
-//! `arke --bench index [--bench-out file]`: build the whole-disk search index once, from scratch,
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! `limen --bench index [--bench-out file]`: build the whole-disk search index once, from scratch,
 //! and report how long it took and how much memory it used.
 //!
 //! - Same volumes, build rules, thread count and I/O priority as the app with default settings
@@ -6,14 +10,14 @@
 //!   Only resource checks are skipped: the app defers a rebuild in battery saver, which would make
 //!   the benchmark wait forever.
 //! - The index is written to a fresh folder under `%TEMP%` that is deleted afterwards. The user's
-//!   real index, settings and logs (`%APPDATA%\Arke`, `%LOCALAPPDATA%\Arke`) are never touched.
-//! - Headless: no window, tray or single-instance pipe, so a running Arke is left alone. Logging
+//!   real index, settings and logs (`%APPDATA%\Limen`, `%LOCALAPPDATA%\Limen`) are never touched.
+//! - Headless: no window, tray or single-instance pipe, so a running Limen is left alone. Logging
 //!   is off unless `RUST_LOG` is set, then it goes to stderr.
 //! - Release builds are GUI programs without a console, so the report goes to the console of the
 //!   terminal that launched it (`AttachConsole`), and to `--bench-out` (appended) when given. cmd
 //!   and PowerShell don't wait for GUI programs: the prompt comes back at once and the report
-//!   prints when the build is done (`start /wait arke --bench index` waits).
-//! - Ctrl+C ends the process; a temp folder left behind that way is removed by the next run.
+//!   prints when the build is done (`start /wait limen --bench index` waits).
+//! - Forced termination may leave a temporary folder. Never infer ownership from a dead PID.
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -28,9 +32,6 @@ use arke_core::journal::{Cursor, Journal, JournalCallback, ListSink};
 use parking_lot::Mutex;
 
 use crate::settings::Settings;
-
-/// Temp folder name prefix; the process id follows so concurrent runs don't collide.
-const TEMP_PREFIX: &str = "arke-bench-index-";
 
 /// Why the benchmark could not run.
 #[derive(Debug, thiserror::Error)]
@@ -96,8 +97,7 @@ fn append(out: Option<&Path>, text: &str) -> Result<(), BenchError> {
 /// Builds the index and collects the numbers.
 fn measure() -> Result<Report, BenchError> {
     let base = std::env::temp_dir();
-    remove_leftovers(&base);
-    let dir = TempDir::create(temp_dir_in(&base, std::process::id()))?;
+    let dir = TempDir::create(&base)?;
 
     // Default settings, not the user's: the point is a number others can reproduce.
     let defaults = Settings::default();
@@ -167,45 +167,19 @@ fn measure() -> Result<Report, BenchError> {
     })
 }
 
-/// `<base>\arke-bench-index-<pid>`.
-fn temp_dir_in(base: &Path, pid: u32) -> PathBuf {
-    base.join(format!("{TEMP_PREFIX}{pid}"))
-}
-
-/// Process id in a benchmark temp folder name, if it is one.
-fn leftover_pid(name: &str) -> Option<u32> {
-    name.strip_prefix(TEMP_PREFIX)?.parse().ok()
-}
-
-/// Deletes temp folders of earlier runs that ended without cleaning up (Ctrl+C, crash). Folders
-/// of runs still going are kept.
-fn remove_leftovers(base: &Path) {
-    let Ok(entries) = std::fs::read_dir(base) else {
-        return;
-    };
-    let own = std::process::id();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(pid) = name.to_str().and_then(leftover_pid) else {
-            continue;
-        };
-        if pid != own && !crate::platform::sys::process_running(pid) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
 /// Benchmark temp folder, deleted on drop (normal exit and errors alike).
 struct TempDir(PathBuf);
 
 impl TempDir {
-    fn create(path: PathBuf) -> Result<Self, BenchError> {
-        // A previous process with the same id may have left one behind.
-        let _ = std::fs::remove_dir_all(&path);
-        match std::fs::create_dir_all(&path) {
-            Ok(()) => Ok(Self(path)),
-            Err(source) => Err(BenchError::TempDir { path, source }),
-        }
+    fn create(base: &Path) -> Result<Self, BenchError> {
+        tempfile::Builder::new()
+            .prefix("limen-bench-index-")
+            .tempdir_in(base)
+            .map(|dir| Self(dir.keep()))
+            .map_err(|source| BenchError::TempDir {
+                path: base.to_path_buf(),
+                source,
+            })
     }
 
     fn path(&self) -> &Path {
@@ -367,7 +341,7 @@ struct Report {
 }
 
 fn header(version: &str) -> String {
-    format!("Arke {version} index benchmark\n")
+    format!("Limen {version} index benchmark\n")
 }
 
 impl Report {
@@ -503,7 +477,7 @@ mod tests {
         };
         assert_eq!(
             format!("{}{}", header("0.1.0"), report.body()),
-            "Arke 0.1.0 index benchmark\n\
+            "Limen 0.1.0 index benchmark\n\
              \x20 C:\\  NTFS master file table (search service)\n\
              \x20 D:\\  directory walk (not NTFS, or the search service didn't answer)\n\
              \x20 items      3,992,215\n\
@@ -543,41 +517,37 @@ mod tests {
     }
 
     #[test]
-    fn temp_folders_are_per_process_and_recognized_later() {
-        let base = Path::new(r"C:\Users\me\AppData\Local\Temp");
-        let dir = temp_dir_in(base, 4242);
-        assert_eq!(dir, base.join("arke-bench-index-4242"));
-        let name = dir.file_name().and_then(|n| n.to_str()).unwrap();
-        assert_eq!(leftover_pid(name), Some(4242));
-        assert_eq!(leftover_pid("arke-bench-index-"), None);
-        assert_eq!(leftover_pid("arke-bench-index-x1"), None);
-        assert_eq!(leftover_pid("Arke"), None);
+    fn never_reap_an_existing_folder_by_name_or_process_id() {
+        let base = tempfile::tempdir().unwrap();
+        let old = base.path().join("arke-bench-index-4294967295");
+        let other = base
+            .path()
+            .join(format!("limen-bench-index-{}", std::process::id()));
+        for path in [&old, &other] {
+            std::fs::create_dir(path).unwrap();
+            std::fs::write(path.join("keep"), b"original").unwrap();
+        }
+        let first = TempDir::create(base.path()).unwrap();
+        let second = TempDir::create(base.path()).unwrap();
+        assert_ne!(first.path(), second.path());
+        drop(first);
+        assert!(second.path().exists());
+        drop(second);
+        for path in [old, other] {
+            assert_eq!(std::fs::read(path.join("keep")).unwrap(), b"original");
+        }
     }
 
     #[test]
     fn temp_folder_is_deleted_on_drop() {
         let tmp_dir = tempfile::tempdir().unwrap();
-        let base = tmp_dir.path().to_path_buf();
-        let path = base.join("run");
+        let path;
         {
-            let dir = TempDir::create(path.clone()).unwrap();
+            let dir = TempDir::create(tmp_dir.path()).unwrap();
+            path = dir.path().to_path_buf();
             std::fs::write(dir.path().join("index.bin"), b"1234").unwrap();
             assert_eq!(index_file_size(dir.path()), Some(4));
         }
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn leftovers_of_finished_runs_are_removed() {
-        let tmp_dir = tempfile::tempdir().unwrap();
-        let base = tmp_dir.path().to_path_buf();
-        // u32::MAX is never a live process id; our own id is always kept.
-        let dead = temp_dir_in(&base, u32::MAX);
-        let own = temp_dir_in(&base, std::process::id());
-        std::fs::create_dir_all(&dead).unwrap();
-        std::fs::create_dir_all(&own).unwrap();
-        remove_leftovers(&base);
-        assert!(!dead.exists());
-        assert!(own.exists());
     }
 }

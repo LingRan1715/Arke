@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: dragging and dropping, inside Arke and out to Windows.
 
 use super::*;
@@ -1584,15 +1588,37 @@ fn the_copy_drag_default_copies_on_the_same_drive(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
+    a_file_is_dropped_on("tool.exe", cx);
+}
+
+/// A script the system runs with the files dropped on it (#1268, #2057), found out in the
+/// background once the drag is under way.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn files_dropped_on_a_script_run_it(cx: &mut TestAppContext) {
+    let (tx, rx) = flume::unbounded::<()>();
+    let facts = &crate::type_facts::TAKES_FILES;
+    facts.start(|ext| ext == "py", move || tx.send(()).unwrap());
+    assert!(!facts.of("py") && !facts.of("ps1"), "not known yet");
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    a_file_is_dropped_on("resize.py", cx);
+    assert!(!facts.of("ps1"));
+}
+
+fn a_file_is_dropped_on(program_name: &str, cx: &mut TestAppContext) {
     use crate::explorer::drop_policy::Label;
     use gpui::{Modifiers, MouseButton, point, px};
     let fs = FakeFs::new();
-    fs.insert_dir(r"C:\d", vec![file("tool.exe", 1), file("x.txt", 1)]);
+    fs.insert_dir(r"C:\d", vec![file(program_name, 1), file("x.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
+    shell.launch_answers.lock().push_back(true);
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
     wait_until(cx, &view, "load", loaded(r"C:\d"));
     cx.run_until_parked();
-    let program = cx.debug_bounds("row-0").expect("tool.exe's row").center();
+    let program = cx
+        .debug_bounds("row-0")
+        .expect("the program's row")
+        .center();
     // On its name: the row's blank space would draw a marquee (#917).
     let x = cx
         .debug_bounds("name:x.txt")
@@ -1613,17 +1639,61 @@ fn files_dropped_on_a_program_open_with_it(cx: &mut TestAppContext) {
         crate::explorer::hovered_at(window.mouse_position(), cx).and_then(|p| p.decision.label)
     });
     assert_eq!(line, Some(Label::OpenWith));
+    assert!(
+        shell.launch_questions.lock().is_empty(),
+        "hover must not ask"
+    );
+    assert!(shell.programs_run.lock().is_empty());
     cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     wait_shell_in(cx, "the program", || !shell.programs_run.lock().is_empty());
     assert_eq!(
         *shell.programs_run.lock(),
         [(
-            PathBuf::from(r"C:\d\tool.exe"),
+            Path::new(r"C:\d").join(program_name),
             vec![PathBuf::from(r"C:\d\x.txt")]
         )]
     );
+    assert_eq!(
+        shell.launch_questions.lock().len(),
+        usize::from(
+            Path::new(program_name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("py")))
+        )
+    );
     assert!(shell.ops().is_empty(), "nothing moved or copied");
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn cancelling_a_drop_on_a_script_does_not_send_the_files(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![file("x.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\d");
+    wait_until(cx, &view, "load", loaded(r"C:\d"));
+    for (n, extension) in ["cmd", "BAT", "py", "ps1", "lnk"].iter().enumerate() {
+        let executable = Path::new(r"C:\d").join(format!("tool.{extension}"));
+        view.update(cx, |view, cx| {
+            view.run_with_dropped(
+                executable.clone(),
+                vec![PathBuf::from(r"C:\d\x.txt")],
+                true,
+                cx,
+            );
+        });
+        wait_shell_in(cx, "refusal", || {
+            shell.launch_questions.lock().len() == n + 1
+                && crate::launch_consent::Request::reserve().is_some()
+        });
+        let question = &shell.launch_questions.lock()[n].clone();
+        assert!(
+            question.contains(&*executable.to_string_lossy()) && question.contains(r"C:\d\x.txt")
+        );
+        assert!(shell.programs_run.lock().is_empty());
+        assert!(shell.ops().is_empty());
+    }
 }
 
 /// The drop menu on a folder also lists what the folder's drag-and-drop handlers add (an

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The frames text boxes sit in: a form's field and a search box.
 //!
 //! These return the styled `div`: the caller puts the [`TextInput`] (and a search box's icon and
@@ -20,7 +24,8 @@ pub fn field_frame(focused: bool) -> Div {
         .rounded(theme::r_8())
         .border_1()
         .when(focused, |d| {
-            d.bg(theme::surface()).border_color(theme::signal_line())
+            d.bg(theme::surface())
+                .border_color(theme::AccentArea::Path.line())
         })
         .when(!focused, |d| {
             d.bg(theme::wash()).border_color(theme::line())
@@ -38,7 +43,7 @@ pub fn field(input: &Entity<TextInput>, window: &Window, cx: &App) -> Div {
 /// same kind of field.
 pub fn search_field(focused: bool, typed: bool) -> (Rgba, Rgba) {
     if focused {
-        (theme::surface(), theme::signal_line())
+        (theme::surface(), theme::AccentArea::Path.line())
     } else if typed {
         (theme::wash(), theme::line_strong())
     } else {

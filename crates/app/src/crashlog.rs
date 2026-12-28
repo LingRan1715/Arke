@@ -1,7 +1,11 @@
-//! Log file and crash records at `%LOCALAPPDATA%\Arke\arke.log`.
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! Log file and crash records at `%LOCALAPPDATA%\Limen\limen.log`.
 //!
 //! Release builds have no console, so logs go to a file written by a background
-//! thread; once it exceeds 512 KB it becomes `arke.old.log` (replacing the one before) and a new
+//! thread; once it exceeds 512 KB it becomes `limen.old.log` (replacing the one before) and a new
 //! file starts, so a report still has what came just before. Panics are logged with the
 //! thread name. Hard crashes (usually an access violation in a third-party DLL)
 //! log the exception code, address and faulting module, then go on to Windows
@@ -130,10 +134,10 @@ pub(crate) fn log_path() -> Option<&'static std::path::Path> {
     LOG_PATH.get().map(PathBuf::as_path)
 }
 
-/// The previous log file next to `log` (`arke.log` -> `arke.old.log`): what the log held before
+/// The previous log file next to `log` (`limen.log` -> `limen.old.log`): what the log held before
 /// it passed its size limit.
 fn previous_of(log: &Path) -> PathBuf {
-    log.with_file_name("arke.old.log")
+    log.with_file_name("limen.old.log")
 }
 
 /// The previous log file, or `None` when logging to the console. A report takes lines from it
@@ -543,7 +547,7 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .status()
             .unwrap();
-        let text = std::fs::read_to_string(dir.join(crate::paths::APP_DIR).join("arke.log"))
+        let text = std::fs::read_to_string(dir.join(crate::paths::APP_DIR).join("limen.log"))
             .unwrap_or_default();
         assert!(!status.success(), "the child should end with the panic");
         assert!(
@@ -561,7 +565,7 @@ mod tests {
     #[test]
     fn a_log_past_its_limit_becomes_the_previous_log() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("arke.log");
+        let path = dir.path().join("limen.log");
         let mut log = Rotating::open(&path, 100).unwrap();
         for i in 0..40 {
             // One write per line, like the writer thread's.
@@ -584,7 +588,7 @@ mod tests {
     #[test]
     fn a_log_past_its_limit_at_launch_is_kept_as_the_previous_log() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("arke.log");
+        let path = dir.path().join("limen.log");
         std::fs::write(&path, "x".repeat(300)).unwrap();
         std::fs::write(previous_of(&path), "older").unwrap();
         let mut log = Rotating::open(&path, 100).unwrap();
@@ -600,7 +604,7 @@ mod tests {
     #[test]
     fn a_log_under_its_limit_is_appended_to() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("arke.log");
+        let path = dir.path().join("limen.log");
         std::fs::write(&path, "kept\n").unwrap();
         let mut log = Rotating::open(&path, 100).unwrap();
         log.write_all(b"new\n").unwrap();

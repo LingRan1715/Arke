@@ -1,8 +1,21 @@
-# 欢迎页的使用习惯预设
+# Limen 首次设置和使用习惯
 
-首次启动时，欢迎页可以按你之前使用的文件管理器调整 Arke。初始选中 Windows 文件资源管理器，点击开始后应用选项。已经用过 Arke 的人可以在“设置 → 关于与更新”重新打开欢迎页。
+打开向导后，先预览，再在最后一页选择 **开始使用**。点击 **稍后设置** 会放弃本轮草稿。第一次打开指定文件夹时，向导在旁边的标签页显示。完成或跳过后，目标文件夹仍在原来的标签页。
 
-这些预设修改的是 Arke 自己的设置。它们不会安装其他软件，也不会替你开启个人版的桌面右键。[实现代码](../crates/app/src/onboarding.rs)列出了每种预设实际写入的值。
+确认复制旧资料后，Limen 会先打开文件窗口。需要复核旧设置时，可从 **设置 → 关于与更新 → 欢迎页** 主动打开向导。跳过向导不会撤销之前确认的资料复制，也不会覆盖现有偏好。
+
+| 步骤 | 主要选择和检查 |
+| --- | --- |
+| 欢迎使用 Limen | 选择界面语言和主题 |
+| 操作习惯 | 选择原来用的文件管理器，或保持当前设置。下表列出每种习惯的影响 |
+| 浏览 | 用示例文件实时预览视图、图标、密度、扩展名和隐藏项，切换标签位置时同步预览布局。已保存的文件夹视图继续优先 |
+| 启动 | 决定登录启动、后台、托盘和启动位置。升级后可先预览旧版的选择 |
+| 桌面体验 | 选择文件夹、Win+E 及桌面右键的范围。按需从 Windows 快速访问添加收藏，不改动原有的固定项 |
+| 权限与服务 | 核对账户、进程、桌面权限和文件夹登记，可刷新状态、管理可选索引服务。服务操作在点击后立即发起，可能需要 Windows 授权，完成后不会随引导草稿撤销 |
+| 搜索与更新 | 选择搜索范围、是否搜索网络位置和更新线路。留空直连 GitHub，第三方线路可见下载请求与 IP |
+| 确认设置 | 检查变化，点卡片返回对应页面。完成后到 **设置 → 权限与服务** 核实外部登记是否成功 |
+
+便携模式不提供系统登记和服务安装。拒绝授权后仍可使用普通文件夹浏览与搜索。遇到授权或接管冲突时参阅[运行权限与旧版迁移](admin-preview.md)。[预设代码](../crates/app/src/onboarding.rs)和[向导代码](../crates/app/src/workspace/welcome/guide.rs)分别定义习惯选项和保存时机。
 
 ## 如何看待对照依据
 
@@ -12,7 +25,7 @@
 
 以 Windows 11 的常见桌面布局为参考。**这个预设特意显示文件扩展名**，便于辨认文件类型。
 
-| Arke 选项 | 设置结果 | 依据或说明 |
+| Limen 选项 | 设置结果 | 依据或说明 |
 | --- | --- | --- |
 | 单击打开 | 关闭 | 单击选中、双击打开 |
 | 文件夹顺序 | 文件夹在前 | 升序在前，降序在后 |
@@ -34,7 +47,7 @@
 
 重点是详细信息列、始终靠前的文件夹和拖放习惯。下表的 TC 和 DC 分别指标题中的两个程序。
 
-| Arke 选项 | 设置结果 | 依据或说明 |
+| Limen 选项 | 设置结果 | 依据或说明 |
 | --- | --- | --- |
 | 单击打开 | 关闭 | [DC 手册](https://doublecmd.github.io/doc/en/configuration.html)及 [TC 选项](https://www.ghisler.ch/wiki/index.php/Options) |
 | 文件夹顺序 | 始终在前 | 参考 [DC 源码](https://raw.githubusercontent.com/doublecmd/doublecmd/master/src/uglobs.pas)的 `gSortFolderMode` 及 TC 目录排序选项 |
@@ -52,11 +65,11 @@
 | 移入回收站前询问 | 开启 | DC 文档与源码中的确认设置，TC 的初装行为 |
 | 无修饰键拖放 | 默认复制，按 Shift 移动 | DC 的 `gDefaultDropEffect`，以及 [TC 变更记录](https://www.ghisler.com/history.txt)和[社区讨论](https://ghisler.ch/board/viewtopic.php?p=178899)。TC 同盘默认复制的结论来自[论坛观察](https://www.ghisler.ch/board/viewtopic.php?p=317449) |
 
-新标签不会自动拆分为双栏。Arke 保留 F5 刷新，不套用其他工具的功能键布局。TC 启动位置可能受退出时保存选项影响。两个工具对 Alt 和 Ctrl 拖放的约定也有差别，因此保留 Arke 的 Ctrl 复制、Alt 询问和 Ctrl+Shift 创建快捷方式。
+新标签不会自动拆分为双栏。Limen 保留 F5 刷新，不套用其他工具的功能键布局。TC 启动位置可能受退出时保存选项影响。两个工具对 Alt 和 Ctrl 拖放的约定也有差别，因此保留 Limen 的 Ctrl 复制、Alt 询问和 Ctrl+Shift 创建快捷方式。
 
 ## Directory Opus 与 XYplorer
 
-| Arke 选项 | 设置结果 | 依据或说明 |
+| Limen 选项 | 设置结果 | 依据或说明 |
 | --- | --- | --- |
 | 单击打开 | 关闭 | 两者提供单击选项，参考 [Opus 文件夹选项](https://www.gpsoft.com.au/help/opus12/Documents/Folder_Options.htm) |
 | 文件夹顺序 | 始终在前 | [Opus 显示选项](https://www.gpsoft.com.au/help/opus12/documents/FolderOptions/Display1.htm)及 [XYplorer 手册的文件夹排序选项](https://www.xyplorer.com/download/XYplorerHelp.pdf#page=185) |
@@ -72,7 +85,7 @@
 
 这里的“访达”指 macOS Finder。预设模仿部分浏览习惯，个人版本身仍运行在 Windows 上。
 
-| Arke 选项 | 设置结果 | 依据或说明 |
+| Limen 选项 | 设置结果 | 依据或说明 |
 | --- | --- | --- |
 | 单击打开 | 关闭 | 双击打开 |
 | 文件夹顺序 | 与文件混排 | [访达偏好设置](https://support.apple.com/guide/mac-help/mchlp2803/mac)和[文件夹置顶选项说明](https://osxdaily.com/2018/02/26/keep-folders-on-top-sorting-name-mac-finder/) |
@@ -85,7 +98,7 @@
 | 文件大小 | 1 KB 为 1000 字节 | [苹果关于存储容量的说明](https://support.apple.com/en-us/102119) |
 | 计算文件夹大小 | 关闭 | 参考列表中计算所有大小的选项 |
 | 标签栏 | 顶部 | 对应访达工具栏附近的横向标签 |
-| Ctrl+T | 在新标签打开主页 | Arke 主页包含最近访问的文件 |
+| Ctrl+T | 在新标签打开主页 | Limen 主页包含最近访问的文件 |
 | 新窗口起始位置 | 主页 | 同上 |
 | 移入回收站前询问 | 关闭 | 参考移入废纸篓的行为 |
 

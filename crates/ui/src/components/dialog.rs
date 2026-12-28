@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A dialog over the window: the veil that keeps the rest from being used, and the panel with its
 //! title, message, content and buttons.
 
@@ -115,6 +119,7 @@ type DismissHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'stat
 #[must_use]
 pub struct Dialog {
     title: SharedString,
+    header: Option<AnyElement>,
     alert: bool,
     message: Option<SharedString>,
     width: DialogWidth,
@@ -134,6 +139,7 @@ impl Dialog {
     pub fn new(id: &str, title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
+            header: None,
             alert: false,
             message: None,
             width: DialogWidth::default(),
@@ -159,6 +165,12 @@ impl Dialog {
     /// screen readers.
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
         self.message = Some(message.into());
+        self
+    }
+
+    /// Custom visual heading. The dialog keeps its supplied title for assistive technology.
+    pub fn header(mut self, header: impl IntoElement) -> Self {
+        self.header = Some(header.into_any_element());
         self
     }
 
@@ -247,10 +259,22 @@ fn snapping(buttons: AnyElement, out: bool, window: &mut Window, cx: &mut App) -
         .into_any_element()
 }
 
+fn cycle_dialog_focus(panel: Stateful<gpui::Div>, scope: FocusHandle) -> Stateful<gpui::Div> {
+    let back = scope.clone();
+    panel
+        .on_action(move |_: &DialogNext, window, cx| {
+            crate::keynav::next_within(&scope, window, cx);
+        })
+        .on_action(move |_: &DialogPrev, window, cx| {
+            crate::keynav::prev_within(&back, window, cx);
+        })
+}
+
 impl RenderOnce for Dialog {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
             title,
+            header,
             alert,
             message,
             width,
@@ -273,15 +297,7 @@ impl RenderOnce for Dialog {
                 title.clone(),
             )
             .when_some(message.clone(), gpui::StatefulInteractiveElement::aria_description)
-            .when_some(scope, |d, scope| {
-                let back = scope.clone();
-                d.on_action(move |_: &DialogNext, window, cx| {
-                    crate::keynav::next_within(&scope, window, cx);
-                })
-                .on_action(move |_: &DialogPrev, window, cx| {
-                    crate::keynav::prev_within(&back, window, cx);
-                })
-            })
+            .when_some(scope, cycle_dialog_focus)
             // A press on the panel isn't one on the veil.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .w(match width {
@@ -299,7 +315,9 @@ impl RenderOnce for Dialog {
             .ui_font()
             .text_size(theme::fs_14())
             .text_color(theme::text())
-            .child(theme::type_dialog_title(div().flex_none()).child(title))
+            .child(header.unwrap_or_else(|| {
+                theme::type_dialog_title(div().flex_none()).child(title).into_any_element()
+            }))
             .children(message.map(|message| {
                 div()
                     .flex_none()

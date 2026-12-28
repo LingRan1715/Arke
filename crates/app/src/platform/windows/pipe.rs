@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The resident Arke's named pipe (`instance.rs` has the protocol): the first Arke holds its first
 //! instance and serves it on a thread; later launches connect, send one message and read the reply.
 
@@ -28,27 +32,34 @@ use windows::Win32::System::Pipes::{
     WaitNamedPipeW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThread, OpenThreadToken};
+use windows::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{Owned, PCWSTR};
 
 use super::elevation;
 use crate::instance::{
-    Asked, CLIENT_TIMEOUT, QUITS_LATER, Quit, Reply, Request, SendOutcome, decode, encode,
+    Asked, CLIENT_TIMEOUT, QUITS_LATER, Quit, Reply, Request, STAYS_FOR_UPDATE, SendOutcome,
     same_file,
 };
 
 /// Max message size: paths up to 32767 UTF-16 units plus the other fields.
-const MAX_MESSAGE_BYTES: usize = 128 * 1024;
+const MAX_MESSAGE_BYTES: usize = 128 * 1024 + frame::HEADER;
 
-fn pipe_name() -> Vec<u16> {
-    let mut session = 0u32;
-    // SAFETY: no arguments; returns this process's ID.
-    let pid = unsafe { GetCurrentProcessId() };
-    // Ignored: on failure session stays 0, which only affects the name.
-    // SAFETY: valid out pointer.
-    let _ = unsafe { ProcessIdToSessionId(pid, &raw mut session) };
-    let user = std::env::var("USERNAME").unwrap_or_default();
+const BUSY_WAIT: Duration = Duration::from_millis(1000);
+
+mod frame;
+
+fn own_session() -> Option<u32> {
+    let mut session = 0;
+    // SAFETY: the session ID is a valid out parameter for this process.
+    unsafe { ProcessIdToSessionId(std::process::id(), &raw mut session) }.ok()?;
+    Some(session)
+}
+
+fn pipe_name() -> Option<Vec<u16>> {
+    let session = own_session()?;
+    let sid = current_user_sid().filter(|sid| is_plain_sid(sid))?;
+    let user = arke_core::hash::fnv1a(sid.as_bytes());
     let profile = if cfg!(debug_assertions) { "-dbg" } else { "" };
     // A portable copy is an Arke of its own (#345): it neither takes nor hands over the folders
     // another copy is asked to open.
@@ -56,8 +67,8 @@ fn pipe_name() -> Vec<u16> {
         let key = dir.to_string_lossy().to_lowercase();
         format!("-p{:016x}", arke_core::hash::fnv1a(key.as_bytes()))
     });
-    let name = format!(r"\\.\pipe\arke{profile}{portable}.{session}.{user}");
-    arke_core::wide(name)
+    let name = format!(r"\\.\pipe\LingRan1715.Limen.v1{profile}{portable}.{session}.{user}");
+    Some(arke_core::wide(name))
 }
 
 /// Owns a pipe HANDLE, closed on drop.
@@ -91,14 +102,14 @@ pub(crate) struct Listener {
 
 #[derive(Clone, Copy)]
 enum Policy {
-    Standard,
+    Standard(u32),
     ElevatedDesktop(u32),
 }
 
 impl Policy {
     fn allows_token(self, session: u32, elevated: Option<bool>) -> bool {
         match self {
-            Self::Standard => true,
+            Self::Standard(own) => session == own,
             Self::ElevatedDesktop(own) => session == own && elevated == Some(true),
         }
     }
@@ -114,10 +125,13 @@ impl Policy {
 
     fn accepts(self, req: &Request) -> bool {
         match self {
-            Self::Standard => true,
+            Self::Standard(_) => true,
             Self::ElevatedDesktop(_) => match req {
                 Request::Open(open) => open.bench.is_none() && open.bench_out.is_none(),
-                Request::Select { .. } | Request::Search(_) | Request::Quit => true,
+                Request::Reveal(_)
+                | Request::Select { .. }
+                | Request::Search(_)
+                | Request::Quit => true,
                 Request::Api(_) | Request::Properties(_) => false,
             },
         }
@@ -176,7 +190,9 @@ fn create_instance(name: &[u16], first: bool, sddl: &str) -> Option<Pipe> {
 
 /// Whether a resident process runs (its pipe exists), without connecting to it or creating it.
 pub(crate) fn resident_exists() -> bool {
-    let name = pipe_name();
+    let Some(name) = pipe_name() else {
+        return false;
+    };
     // SAFETY: name is NUL-terminated and outlives the call; waits 1 ms at most.
     if unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), 1) }.as_bool() {
         return true;
@@ -190,22 +206,18 @@ pub(crate) fn resident_exists() -> bool {
 /// Try to become the resident process. Returns `None` if another one already is.
 pub(crate) fn listen() -> Option<Listener> {
     // Check again at the point of acquiring residency, including simultaneous launches.
+    let session = own_session()?;
     let policy = match elevation::plan() {
-        elevation::Plan::Normal => Policy::Standard,
-        elevation::Plan::ElevatedDesktop => {
-            let mut session = 0;
-            // SAFETY: the session ID is a valid out parameter for this process.
-            unsafe { ProcessIdToSessionId(std::process::id(), &raw mut session) }.ok()?;
-            Policy::ElevatedDesktop(session)
-        }
+        elevation::Plan::Normal => Policy::Standard(session),
+        elevation::Plan::ElevatedDesktop => Policy::ElevatedDesktop(session),
         _ => return None,
     };
-    listen_with(pipe_name(), policy)
+    listen_with(pipe_name()?, policy)
 }
 
 #[cfg(test)]
 fn listen_at(name: Vec<u16>) -> Option<Listener> {
-    listen_with(name, Policy::Standard)
+    listen_with(name, Policy::Standard(own_session()?))
 }
 
 fn listen_with(name: Vec<u16>, policy: Policy) -> Option<Listener> {
@@ -243,7 +255,7 @@ fn client_sid(pipe: &Pipe, policy: Policy) -> Option<String> {
     }
     opened.ok()?;
     let token = OwnedHandle(token);
-    if let Policy::ElevatedDesktop(_) = policy {
+    {
         // Use the token of the message just read, never a PID supplied by the sender.
         let mut client = 0u32;
         let mut len = 0;
@@ -291,6 +303,7 @@ fn serve_for<R: Into<Reply>>(
                 policy,
                 ..
             } = listener;
+            let mut inbox = frame::Inbox::default();
             let mut current = first;
             loop {
                 // SAFETY: current.0 is a valid pipe HANDLE; synchronous mode needs no OVERLAPPED.
@@ -318,7 +331,7 @@ fn serve_for<R: Into<Reply>>(
                     log::error!("cannot create next pipe instance, stopping resident service");
                     return;
                 };
-                handle_connection(&current, &allowed, policy, &handler);
+                handle_connection(&current, &allowed, policy, &mut inbox, &handler);
                 // Logged only: the next connection goes to the next instance either way, and this
                 // one is closed below.
                 // SAFETY: current.0 is a valid, connected pipe HANDLE.
@@ -337,10 +350,67 @@ fn serve_for<R: Into<Reply>>(
     }
 }
 
+// This prefix is distinct from normal frames. A probe must go through
+// authentication and request parsing but *never* open a real directory.
+const PROBE: &[u8] = b"Limen/open-probe/v1\0";
+
+fn sample() -> Request {
+    Request::Open(crate::instance::OpenRequest {
+        // Fixed UTF-16 round trip, independent of the selected UI language.
+        path: Some(PathBuf::from(r"C:\Limen sample").join("\u{76ee}\u{5f55}")),
+        bench: None,
+        bench_out: None,
+        launched_unix_ms: 0,
+        page: None,
+        new_window: false,
+        from_handler: true,
+    })
+}
+
+pub(super) fn accepts_folders(exe: &Path) -> bool {
+    use arke_platform::windows::own_exe;
+    if !matches!(
+        elevation::plan(),
+        elevation::Plan::Normal | elevation::Plan::ElevatedDesktop
+    ) {
+        return false;
+    }
+    own_exe::hold();
+    if !exe.is_absolute()
+        || !exe.is_file()
+        || own_exe::image_now().is_none_or(|open| !same_file(&open, exe))
+    {
+        return false;
+    }
+    pipe_name().is_some_and(|name| probe(name, std::process::id(), Duration::from_secs(2)))
+}
+
+fn probe(name: Vec<u16>, expected: u32, timeout: Duration) -> bool {
+    let Some(body) = frame::wrap(&sample(), timeout) else {
+        return false;
+    };
+    let (tx, rx) = flume::bounded(1);
+    if std::thread::Builder::new()
+        .name("limen-folder-check".into())
+        .spawn(move || {
+            let confirmed = connect(&name, BUSY_WAIT.min(timeout)).is_ok_and(|pipe| {
+                server_pid(&pipe) == Some(expected)
+                    && talk_for_status(&pipe, &[PROBE, &body].concat()) == Some(1)
+            });
+            let _ = tx.send(confirmed);
+        })
+        .is_err()
+    {
+        return false;
+    }
+    rx.recv_timeout(timeout).unwrap_or(false)
+}
+
 fn handle_connection<R: Into<Reply>>(
     pipe: &Pipe,
     allowed: &str,
     policy: Policy,
+    inbox: &mut frame::Inbox,
     handler: &impl Fn(Request) -> R,
 ) {
     let mut buf = vec![0u8; MAX_MESSAGE_BYTES];
@@ -352,8 +422,8 @@ fn handle_connection<R: Into<Reply>>(
     if ok.is_ok() {
         match client_sid(pipe, policy) {
             Some(sid) if client_allowed(allowed, &sid) => {}
-            Some(sid) => {
-                log::warn!("resident pipe: dropped a client running as {sid}");
+            Some(_) => {
+                log::warn!("resident pipe: rejected another account");
                 return;
             }
             None => {
@@ -365,7 +435,13 @@ fn handle_connection<R: Into<Reply>>(
     let reply = if let Err(err) = ok {
         log::warn!("resident pipe read failed: {err}");
         Reply::Status(false)
-    } else if let Some(req) = decode(&buf[..read as usize]) {
+    } else if let Some(body) = buf[..read as usize].strip_prefix(PROBE) {
+        Reply::Status(
+            inbox
+                .read(body)
+                .is_some_and(|req| req == sample() && policy.accepts(&req)),
+        )
+    } else if let Some(req) = inbox.read(&buf[..read as usize]) {
         if policy.accepts(&req) {
             handler(req).into()
         } else {
@@ -392,16 +468,27 @@ fn handle_connection<R: Into<Reply>>(
 /// thread waits at most `timeout`; if the resident process hangs, the helper is abandoned and this
 /// process opens its own window.
 pub(crate) fn send(req: &Request, timeout: Duration) -> SendOutcome {
-    send_to(pipe_name(), req, timeout)
+    pipe_name().map_or(SendOutcome::Failed, |name| send_to(name, req, timeout))
 }
 
 fn send_to(name: Vec<u16>, req: &Request, timeout: Duration) -> SendOutcome {
-    let message = encode(req);
+    let Some(message) = frame::wrap(req, timeout) else {
+        return SendOutcome::Failed;
+    };
+    // The selection and the folder open race for a single pipe at a cold
+    // start. Let either half of the pair wait within the caller's budget.
+    let busy = match req {
+        Request::Select { .. }
+        | Request::Open(crate::instance::OpenRequest {
+            from_handler: true, ..
+        }) => timeout,
+        _ => BUSY_WAIT.min(timeout),
+    };
     let (tx, rx) = flume::bounded(1);
     let spawned = std::thread::Builder::new()
         .name("arke-instance-client".into())
         .spawn(move || {
-            let _ = tx.send(exchange(&name, &message));
+            let _ = tx.send(exchange(&name, &message, busy));
         });
     if spawned.is_err() {
         return SendOutcome::Failed;
@@ -409,15 +496,17 @@ fn send_to(name: Vec<u16>, req: &Request, timeout: Duration) -> SendOutcome {
     rx.recv_timeout(timeout).unwrap_or(SendOutcome::Failed)
 }
 
-fn exchange(name: &[u16], message: &[u8]) -> SendOutcome {
-    match connect(name) {
+fn exchange(name: &[u16], message: &[u8], busy: Duration) -> SendOutcome {
+    match connect(name, busy) {
         Ok(pipe) => talk(&pipe, message),
         Err(outcome) => outcome,
     }
 }
 
-/// Opens a client end of the resident pipe in message mode.
-fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
+/// Opens a client end of the resident pipe in message mode, waiting at most `busy` while every
+/// instance of it is taken.
+fn connect(name: &[u16], busy: Duration) -> Result<Pipe, SendOutcome> {
+    let started = std::time::Instant::now();
     let pipe = loop {
         // SAFETY: name is a NUL-terminated UTF-16 string valid for the call.
         let opened = unsafe {
@@ -440,8 +529,17 @@ fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
                 return Err(SendOutcome::NoServer);
             }
             Err(err) if err.code() == ERROR_PIPE_BUSY.to_hresult() => {
+                // Another client can take the pipe between the wait and the
+                // open. Never renew the budget or pass the special 0/INFINITE.
+                let left = busy.saturating_sub(started.elapsed());
+                if left.is_zero() {
+                    return Err(SendOutcome::Failed);
+                }
+                let ms = u32::try_from(left.as_millis())
+                    .unwrap_or(u32::MAX)
+                    .clamp(1, u32::MAX - 1);
                 // SAFETY: same as above.
-                if unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), 1000) }.as_bool() {
+                if unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), ms) }.as_bool() {
                     continue;
                 }
                 return Err(SendOutcome::Failed);
@@ -452,6 +550,16 @@ fn connect(name: &[u16]) -> Result<Pipe, SendOutcome> {
             }
         }
     };
+    let mut server_session = 0;
+    // SAFETY: the connected pipe is live and server_session is writable.
+    if unsafe {
+        windows::Win32::System::Pipes::GetNamedPipeServerSessionId(*pipe.0, &raw mut server_session)
+    }
+    .is_err()
+        || Some(server_session) != own_session()
+    {
+        return Err(SendOutcome::Failed);
+    }
     let mode = PIPE_READMODE_MESSAGE;
     // Logged, not returned: the exchange is still tried, as before.
     // SAFETY: pipe.0 is a valid pipe HANDLE; mode is valid for the call.
@@ -506,16 +614,18 @@ fn talk_for_status(pipe: &Pipe, message: &[u8]) -> Option<u8> {
 /// Sends an integration API request (`arke.exe --api <json>`) to the resident process and waits
 /// at most `timeout` for its reply, on a helper thread like [`send`].
 pub(crate) fn ask(json: &str, timeout: Duration) -> Asked {
-    ask_at(pipe_name(), json, timeout)
+    pipe_name().map_or(Asked::Failed, |name| ask_at(name, json, timeout))
 }
 
 fn ask_at(name: Vec<u16>, json: &str, timeout: Duration) -> Asked {
-    let message = encode(&Request::Api(json.to_owned()));
+    let Some(message) = frame::wrap(&Request::Api(json.to_owned()), timeout) else {
+        return Asked::Failed;
+    };
     let (tx, rx) = flume::bounded(1);
     let spawned = std::thread::Builder::new()
         .name("arke-instance-api".into())
         .spawn(move || {
-            let asked = match connect(&name) {
+            let asked = match connect(&name, BUSY_WAIT) {
                 Ok(pipe) => talk_for_reply(&pipe, &message),
                 Err(SendOutcome::NoServer) => Asked::NoServer,
                 Err(_) => Asked::Failed,
@@ -583,7 +693,7 @@ fn pipe_exists(name: &[u16]) -> bool {
 /// While file operations run in it, it waits as long as they take: stopping them would leave
 /// broken files (#1078).
 pub(crate) fn quit_resident_of(exe: &Path, timeout: Duration) -> Quit {
-    quit_at(&pipe_name(), exe, timeout)
+    pipe_name().map_or(Quit::StillRunning, |name| quit_at(&name, exe, timeout))
 }
 
 /// What the resident process [`quit_at`] asks is, or answered.
@@ -592,6 +702,8 @@ enum Answer {
     Other(PathBuf),
     /// It quits once its file operations are done; its process id.
     Later(u32),
+    /// It stays: the update it started as administrator, which asks, is running (#2165).
+    Stays,
     /// Anything else.
     Plain,
 }
@@ -605,7 +717,7 @@ fn quit_at(name: &[u16], exe: &Path, timeout: Duration) -> Quit {
     let spawned = std::thread::Builder::new()
         .name("arke-instance-quit".into())
         .spawn(move || {
-            let Ok(pipe) = connect(&pipe_name) else {
+            let Ok(pipe) = connect(&pipe_name, BUSY_WAIT) else {
                 let _ = tx.send(Answer::Plain);
                 return;
             };
@@ -616,8 +728,13 @@ fn quit_at(name: &[u16], exe: &Path, timeout: Duration) -> Quit {
             // Dropping the pipe without a message makes the other copy log one warning.
             let answer = match (other, server) {
                 (Some(other), _) => Answer::Other(other),
-                (None, server) => match (talk_for_status(&pipe, &encode(&Request::Quit)), server) {
+                (None, server) => match (
+                    frame::wrap(&Request::Quit, timeout)
+                        .and_then(|bytes| talk_for_status(&pipe, &bytes)),
+                    server,
+                ) {
                     (Some(QUITS_LATER), Some(pid)) => Answer::Later(pid),
+                    (Some(STAYS_FOR_UPDATE), _) => Answer::Stays,
                     _ => Answer::Plain,
                 },
             };
@@ -629,6 +746,7 @@ fn quit_at(name: &[u16], exe: &Path, timeout: Duration) -> Quit {
     let mut finishing = None;
     match rx.recv_timeout(CLIENT_TIMEOUT) {
         Ok(Answer::Other(other)) => return Quit::OtherCopy(other),
+        Ok(Answer::Stays) => return Quit::StillRunning,
         Ok(Answer::Later(pid)) => finishing = Some(pid),
         Ok(Answer::Plain) | Err(_) => {}
     }
@@ -733,15 +851,18 @@ mod tests {
         let policy = Policy::ElevatedDesktop(7);
         assert!(policy.accepts(&open_req(1)));
         assert!(policy.accepts(&Request::Search("query".into())));
-        assert!(policy.accepts(&Request::Select {
-            folder: PathBuf::from(r"C:\folder"),
-            items: vec![PathBuf::from(r"C:\folder\a")],
-        }));
+        assert!(policy.accepts(&Request::select(
+            PathBuf::from(r"C:\folder"),
+            vec![PathBuf::from(r"C:\folder\a")],
+        )));
         assert!(policy.accepts(&Request::Quit));
         assert!(!policy.accepts(&Request::Properties(vec![])));
         let api = Request::Api("{}".into());
         assert!(!policy.accepts(&api));
-        assert!(Policy::Standard.accepts(&api));
+        assert!(Policy::Standard(7).accepts(&api));
+        assert!(Policy::Standard(7).allows_token(7, Some(false)));
+        assert!(Policy::Standard(7).allows_token(7, Some(true)));
+        assert!(!Policy::Standard(7).allows_token(8, Some(false)));
         let Request::Open(mut open) = open_req(1) else {
             unreachable!()
         };
@@ -783,11 +904,28 @@ mod tests {
     }
 
     #[test]
+    fn registration_probe_needs_our_live_listener_and_opens_no_window() {
+        let name = test_pipe("registration");
+        let timeout = Duration::from_secs(2);
+        let pid = std::process::id();
+        assert!(!probe(name.clone(), pid, timeout));
+        let listener = listen_at(name.clone()).unwrap();
+        let (tx, rx) = flume::unbounded();
+        serve(listener, move |req| tx.send(req).is_ok());
+        assert!(!probe(name.clone(), pid.wrapping_add(1), timeout));
+        assert!(probe(name.clone(), pid, timeout));
+        assert!(rx.is_empty());
+        assert_eq!(send_to(name, &open_req(9), timeout), SendOutcome::Delivered);
+        assert_eq!(rx.try_recv().unwrap(), open_req(9));
+        assert!(rx.is_empty());
+    }
+
+    #[test]
     fn early_disconnect_does_not_block_following_open_and_quit() {
         let name = test_pipe("early-disconnect");
         let listener = listen_at(name.clone()).unwrap();
         // A launcher can disappear between CreateNamedPipe and ConnectNamedPipe.
-        drop(connect(&name).unwrap());
+        drop(connect(&name, BUSY_WAIT).unwrap());
         let (tx, rx) = flume::unbounded();
         serve(listener, move |req| tx.send(req).is_ok());
         assert_eq!(
@@ -838,6 +976,70 @@ mod tests {
             );
         }
         assert!(listen_at(name).is_none());
+    }
+
+    /// A client that connects and is gone before the server gets to it doesn't stop the server from
+    /// answering the ones after it.
+    #[test]
+    fn a_client_gone_before_its_turn_is_passed_over() {
+        let name = test_pipe("gone");
+        let listener = listen_at(name.clone()).unwrap();
+        drop(connect(&name, BUSY_WAIT).ok().unwrap());
+        serve(listener, |_| true);
+        assert_eq!(
+            send_to(name, &open_req(1), Duration::from_secs(10)),
+            SendOutcome::Delivered
+        );
+    }
+
+    /// "Show in folder" starts Arke: the folder takes the pipe before anyone serves it, and the
+    /// selection waits behind it for as long as the start takes (#3060).
+    #[test]
+    fn a_selection_waits_for_an_arke_that_is_starting() {
+        let name = test_pipe("starting");
+        let listener = listen_at(name.clone()).unwrap();
+        let opened = {
+            let name = name.clone();
+            std::thread::spawn(move || send_to(name, &open_req(1), Duration::from_secs(20)))
+        };
+        // Until the folder has the pipe.
+        // SAFETY: name is NUL-terminated and outlives the call.
+        while unsafe { WaitNamedPipeW(PCWSTR(name.as_ptr()), 1) }.as_bool() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (tx, rx) = flume::unbounded();
+        let starts = std::thread::spawn(move || {
+            std::thread::sleep(BUSY_WAIT + Duration::from_millis(500));
+            serve(listener, move |req| {
+                let _ = tx.send(req);
+                true
+            });
+        });
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        let select = Request::select(
+            PathBuf::from(r"C:\測試"),
+            vec![PathBuf::from(r"C:\測試\a.txt")],
+        );
+        assert_eq!(
+            send_to(name, &select, Duration::from_secs(20)),
+            SendOutcome::Delivered
+        );
+        starts.join().unwrap();
+        assert_eq!(opened.join().unwrap(), SendOutcome::Delivered);
+        assert_eq!(rx.recv().unwrap(), open_req(1), "the folder first");
+        let mut received = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let Request::Select { deadline, .. } = &mut received else {
+            panic!("expected the accompanying selection");
+        };
+        let expires = deadline
+            .take()
+            .expect("the original expiry travels with the selection");
+        assert!(expires > std::time::Instant::now() && expires <= end + Duration::from_millis(100));
+        assert_eq!(received, select);
+        assert!(
+            rx.try_recv().is_err(),
+            "each request was delivered only once"
+        );
     }
 
     /// `--quit` from one copy of Arke leaves another copy's resident process running.

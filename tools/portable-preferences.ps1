@@ -3,11 +3,11 @@
 # system integration, updates, remote accounts, history and sessions stay local.
 $preferenceKeys = @(
     'desktop_menu', 'menu_hidden', 'menu_order', 'menu_layout', 'menu_pinned', 'menu_pin_owners',
-    'menu_pin_types', 'menu_pin_seen', 'expand_more_options', 'copy_path_style', 'open_with_extra',
-    'theme', 'dark_shade', 'accent', 'tint', 'material', 'backdrop', 'font', 'language',
+    'menu_pin_types', 'menu_pin_seen', 'menu_pin_verbs', 'expand_more_options', 'copy_path_style',
+    'file_icons', 'text_size', 'font_weight', 'theme', 'dark_shade', 'accent', 'tint', 'material', 'backdrop', 'font', 'language',
     'background_image', 'background_opacity', 'ui_scale', 'density', 'tab_layout', 'tab_strip_place',
     'sidebar_collapsed', 'sidebar_peek', 'sidebar_follow', 'sidebar_width', 'sidebar_split',
-    'collapsed_sections', 'hidden_sections', 'hidden_places', 'sidebar_order',
+    'collapsed_sections', 'hidden_sections', 'hidden_places', 'sidebar_order', 'sidebar_foot', 'place_order',
     'pane_bar_order', 'pane_bar_hidden', 'nav_hidden', 'nav_sidebar_top', 'nav_pane_bar',
     'preview_pane', 'preview_width', 'preview_split', 'preview_info_hidden',
     'show_hidden', 'show_protected', 'hide_dotfiles', 'show_extensions', 'show_thumbnails',
@@ -63,6 +63,10 @@ function Get-ArkePreferencePlan {
         $original = Get-ArkePreferenceHash $file
         $to = Read-ArkePreferences $file '便携版'
         if ($false -eq $to.keep_running) { throw '请先在便携版设置中打开后台运行，否则关窗后测试会结束。' }
+    }
+    if (!$original) {
+        # The project launchers explicitly need a resident, independent of the regular install.
+        $to | Add-Member -NotePropertyName keep_running -NotePropertyValue $true
     }
     $before = ConvertTo-Json -InputObject $to -Depth 100 -Compress
     foreach ($key in $preferenceKeys) {

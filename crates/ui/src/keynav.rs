@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Moving through a page's controls with the keyboard (#322): Tab and Shift+Tab go from control
 //! to control in the order they are drawn, Space and Enter press the one with the focus, and a
 //! ring shows which one it is while the keyboard is in use.
@@ -25,7 +29,7 @@ thread_local! {
     /// The focus moved by key: the control that has it scrolls into view when next drawn.
     static REVEAL: Cell<bool> = const { Cell::new(false) };
     /// The scrolling area of the page being drawn, set by the page each frame.
-    static VIEW: RefCell<Option<ScrollHandle>> = const { RefCell::new(None) };
+    static VIEW: RefCell<Option<(ScrollHandle, Pixels)>> = const { RefCell::new(None) };
 }
 
 /// Room kept between a revealed control and the edge of the view.
@@ -56,7 +60,17 @@ pub use crate::theme::focus_ring as ring;
 
 /// The page whose controls are being drawn scrolls with `scroll`; `None` once it is gone.
 pub fn set_view(scroll: Option<ScrollHandle>) {
-    VIEW.with_borrow_mut(|view| *view = scroll);
+    set_view_with_inset(scroll, px(0.));
+}
+
+/// Keep focused controls clear of floating chrome without shortening the scrollable surface.
+pub fn set_view_with_inset(scroll: Option<ScrollHandle>, bottom: Pixels) {
+    VIEW.with_borrow_mut(|view| *view = scroll.map(|scroll| (scroll, bottom)));
+}
+
+/// The destination of a Tab step is outside the scrolling body.
+pub fn cancel_reveal() {
+    REVEAL.set(false);
 }
 
 /// Moves the focus to the next control (wrapping around), and brings it into view.
@@ -133,6 +147,20 @@ pub fn list_step(key: &gpui::Keystroke, at: usize, count: usize) -> Option<usize
         "end" => last,
         _ => return None,
     })
+}
+
+/// The row after `at` (`forward`) or before it in a list of `count`, round from either end to the
+/// other, as in a menu. With no row yet, the first going forward and the last going back. 0 for an
+/// empty list.
+#[must_use]
+pub fn step_around(at: Option<usize>, count: usize, forward: bool) -> usize {
+    let last = count.saturating_sub(1);
+    match at {
+        Some(at) if forward => (at + 1).checked_rem(count).unwrap_or(0),
+        Some(at) => (at + last).checked_rem(count).unwrap_or(0),
+        None if forward => 0,
+        None => last,
+    }
 }
 
 /// How a row of a [`list_row`] list shows that it has the keyboard.
@@ -221,28 +249,64 @@ fn reveal(bounds: Bounds<Pixels>, window: &mut Window, _: &mut App) {
 /// Scrolls the page being drawn just enough to show `bounds` (also a row a Settings search went
 /// to, #400). Call while the page is drawn (prepaint).
 pub fn show(bounds: Bounds<Pixels>, window: &mut Window) {
-    let Some(scroll) = VIEW.with_borrow(Clone::clone) else {
+    show_with_motion(bounds, window, false);
+}
+
+/// Focus changes are always immediate. Long jumps from searches or bookmarks may ease into view.
+pub fn show_with_motion(bounds: Bounds<Pixels>, window: &mut Window, smooth: bool) {
+    let Some((scroll, bottom)) = VIEW.with_borrow(Clone::clone) else {
         return;
     };
-    let view = scroll.bounds();
+    let mut view = scroll.bounds();
+    view.size.height = (view.size.height - bottom).max(px(0.));
     let offset = scroll.offset();
     let shift = shift_to_show(bounds, view, px(MARGIN));
     if shift != px(0.) {
         // Offsets are negative going down; never past the top or the end.
         let max = scroll.max_offset().y;
         let y = (offset.y + shift).min(px(0.)).max(-max);
-        scroll.set_offset(point(offset.x, y));
+        if smooth && crate::motion::enabled() && !crate::motion::reduced() {
+            glide(scroll, offset.y, y, std::time::Instant::now(), window);
+        } else {
+            scroll.set_offset(point(offset.x, y));
+        }
         // This runs while the window draws, when a refresh is ignored: the next frame shows the
         // page at its new place.
         window.on_next_frame(|window, _| window.refresh());
     }
 }
 
+fn glide(
+    scroll: ScrollHandle,
+    start: Pixels,
+    target: Pixels,
+    since: std::time::Instant,
+    window: &mut Window,
+) {
+    let offset = scroll.offset();
+    let t = (since.elapsed().as_secs_f32() / crate::motion::BASE.as_secs_f32()).clamp(0.04, 1.);
+    let at = if t >= 1. {
+        target
+    } else {
+        start + (target - start) * crate::motion::ease_out_soft(t)
+    };
+    scroll.set_offset(point(offset.x, at));
+    if t < 1. {
+        window.on_next_frame(move |window, _| {
+            // A wheel, key press, page switch or new search always takes precedence.
+            if scroll.offset().y == at && crate::motion::enabled() && !crate::motion::reduced() {
+                glide(scroll, start, target, since, window);
+                window.refresh();
+            }
+        });
+    }
+}
+
 /// How far to move the content (positive: down) so `item` is inside `view`, `margin` from its
-/// edges where there is room; 0 when it already is.
+/// edges where there is room; 0 when it already is. One taller than `view` has its top shown.
 pub fn shift_to_show(item: Bounds<Pixels>, view: Bounds<Pixels>, margin: Pixels) -> Pixels {
     let margin = margin.min((view.size.height - item.size.height).max(px(0.)) / 2.);
-    if item.top() < view.top() + margin {
+    if item.top() < view.top() + margin || item.size.height > view.size.height {
         view.top() + margin - item.top()
     } else if item.bottom() > view.bottom() - margin {
         view.bottom() - margin - item.bottom()
@@ -282,6 +346,24 @@ mod tests {
     }
 
     #[test]
+    fn a_step_goes_round_from_one_end_to_the_other() {
+        assert_eq!(step_around(Some(2), 5, true), 3);
+        assert_eq!(step_around(Some(2), 5, false), 1);
+        assert_eq!(step_around(Some(4), 5, true), 0, "past the last");
+        assert_eq!(step_around(Some(0), 5, false), 4, "before the first");
+        assert_eq!(step_around(Some(0), 1, true), 0);
+        assert_eq!(step_around(Some(0), 1, false), 0);
+    }
+
+    #[test]
+    fn a_step_from_no_row_starts_at_an_end() {
+        assert_eq!(step_around(None, 5, true), 0);
+        assert_eq!(step_around(None, 5, false), 4);
+        assert_eq!(step_around(None, 0, false), 0, "an empty list");
+        assert_eq!(step_around(Some(0), 0, true), 0);
+    }
+
+    #[test]
     fn a_control_in_view_doesnt_move() {
         assert_eq!(shift_to_show(at(100., 40.), at(0., 500.), px(24.)), px(0.));
     }
@@ -304,6 +386,11 @@ mod tests {
         assert_eq!(
             shift_to_show(at(-100., 800.), at(0., 500.), px(24.)),
             px(100.)
+        );
+        assert_eq!(
+            shift_to_show(at(300., 800.), at(0., 500.), px(24.)),
+            px(-300.),
+            "not its end"
         );
     }
 }

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What's new: which release notes to show, and when.
 //!
 //! The notes come from the changelogs built into the exe (`CHANGELOG.md`, `.zh-TW.md`,
@@ -5,23 +9,20 @@
 //! RC or nightly build also carries its pending changesets (`build.rs`), since its changes aren't in
 //! the changelogs yet.
 //!
-//! The first time a stable or RC build runs after an update, Arke says so once
-//! (`Settings::whats_new_seen` remembers the version): an update that brings highlights (the new
-//! version's, or those of a feature release it went past) opens the page, one without (a fix
-//! release) only shows a notice that opens it, and so does a version whose
-//! page was already read before restarting into it (`Settings::whats_new_previewed`). Not on a
-//! first install, not for nightly builds (they come daily) or dev builds, and not when Settings ›
-//! About turns it off. The page is in `workspace/whats_new_page.rs`.
+//! Record each installed version. The first foreground window after an upgrade shows the
+//! summary once if enabled, independently of previews. Full history and interactive highlights
+//! stay available on demand in `workspace/whats_new_page.rs`.
 //!
 //! A version's highlights are cards at the top of the page, each with a picture: a WebP for
 //! the light theme and one for the dark, built into the exe for the last version that has
 //! highlights (`build.rs`, [`media`]).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use arke_notes as notes;
 
-pub(crate) use notes::{Block, Highlight, Release};
+pub(crate) use notes::{Block, ByArea, Group, Highlight, Kind, Release};
 
 use crate::build_info::{self, Channel};
 
@@ -47,8 +48,8 @@ const PENDING: &str = include_str!(concat!(env!("OUT_DIR"), "/pending_changesets
 /// A highlight's picture built into the exe: `(name, light WebP, dark WebP)`.
 type BuiltMedia = (&'static str, Option<&'static [u8]>, Option<&'static [u8]>);
 
-/// The highlights' pictures built into the exe.
-const MEDIA: &[BuiltMedia] = include!(concat!(env!("OUT_DIR"), "/whats_new_media.rs"));
+// Release highlights embedded by build.rs.
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
 
 /// A highlight's picture, a WebP for each theme.
 #[derive(Clone)]
@@ -81,8 +82,12 @@ pub(crate) fn media(name: &str) -> Option<Media> {
             return set;
         }
     }
-    let (_, light, dark) = MEDIA.iter().find(|(n, ..)| *n == name)?;
-    // `cargo xtask version` refuses a picture without both.
+    built_in(MEDIA, name)
+}
+
+fn built_in(table: &[BuiltMedia], name: &str) -> Option<Media> {
+    let (_, light, dark) = table.iter().find(|(n, ..)| *n == name)?;
+    // `cargo xtask version` refuses a highlight's picture without both.
     Some(Media {
         light: Cow::Borrowed((*light)?),
         dark: Cow::Borrowed((*dark)?),
@@ -188,9 +193,11 @@ pub(crate) fn available_in(version: &str, localized: Option<&str>) -> Option<Rel
 }
 
 /// Release asset name of the changelog in `lang` as it was when `version` was released
-/// (`cargo xtask publish` uploads and signs it). `None` for English, whose notes come on their own.
+/// (`cargo xtask sign-windows` uploads and signs it). `None` for English, whose notes come on their own.
 fn localized_changelog_asset(lang: &str, version: &str) -> Option<String> {
-    (lang != "en").then(|| format!("arke-{version}-changelog.{lang}.md"))
+    let number = crate::update::Version::parse(version)?;
+    let product = crate::update::asset_prefix(&number);
+    (lang != "en").then(|| format!("{product}-{version}-changelog.{lang}.md"))
 }
 
 /// Fetches the changelog in `lang` from the release of `version`, once its signature checks out
@@ -233,29 +240,23 @@ pub(crate) fn plain(text: &str) -> String {
     notes::plain(text)
 }
 
-/// Orders versions: by number, and a prerelease before its stable release.
-fn key(version: &str) -> Option<((u64, u64, u64), bool)> {
-    notes::triple(version)
+fn key(version: &str) -> Option<crate::update::Version> {
+    crate::update::Version::parse(version)
 }
 
 /// Released versions after `seen` up to `current`, newest first. Without `seen` (the version
 /// before this one didn't record it), only `current` itself.
 pub(crate) fn since(all: &[Release], seen: Option<&str>, current: &str) -> Vec<Release> {
-    let Some((now, _)) = key(current) else {
+    let Some(now) = key(current) else {
         return Vec::new();
     };
     let after = seen.and_then(key);
     all.iter()
         .filter(|r| {
-            let Some((v, _)) = key(&r.version) else {
+            let Some(v) = key(&r.version) else {
                 return false;
             };
-            let newer = match after {
-                // A prerelease of a version comes before that version's release.
-                Some((seen, seen_stable)) => v > seen || (v == seen && !seen_stable),
-                None => v == now,
-            };
-            newer && v <= now
+            v <= now && after.as_ref().map_or(v == now, |previous| &v > previous)
         })
         .cloned()
         .collect()
@@ -268,33 +269,24 @@ pub(crate) enum Startup {
     Nothing,
     /// Remember this version without showing anything.
     Record,
-    /// Show what changed since the version Arke remembers (if any), then remember this one.
+    /// Present one summary after a successful upgrade, even if it was previewed.
     Show,
-    /// As [`Self::Show`], but only a notice that opens the page: see [`show_as`].
-    Notice,
 }
 
-/// How to show an update [`on_startup`] says to show: the page itself when it brings
-/// highlights ([`highlights_since`]), unless its page was `previewed` (read from the update's
-/// notice before restarting into it); otherwise a notice that opens it.
-pub(crate) const fn show_as(highlights: bool, previewed: bool) -> Startup {
-    if highlights && !previewed {
-        Startup::Show
-    } else {
-        Startup::Notice
-    }
-}
-
-/// Whether a version since `seen` up to `current` (this build's own changes included) has
-/// highlights: the page that update opens shows them, even when the newest version, a fix
-/// release, has none (0.11 to 0.12.1, past 0.12.0). Reads the changelog: only after an update.
-pub(crate) fn highlights_since(seen: Option<&str>, current: &str) -> bool {
-    let all = releases("en");
-    let span: Vec<Release> = this_build("en")
+/// The newest version since `seen` up to `current` that has highlights, its notes in `lang`.
+pub(crate) fn featured_since(seen: Option<&str>, current: &str, lang: &str) -> Option<Release> {
+    this_build(lang)
         .into_iter()
-        .chain(since(&all, seen, current))
-        .collect();
-    first_highlighted(&span).is_some()
+        .chain(since(&releases(lang), seen, current))
+        .find(highlighted)
+}
+
+/// "0.15" for any version of it: a feature release's name.
+pub(crate) fn short_version(version: &str) -> String {
+    notes::triple(version).map_or_else(
+        || version.to_owned(),
+        |((major, minor, _), _)| format!("{major}.{minor}"),
+    )
 }
 
 /// Where in `releases` (newest first) the newest one with highlights is.
@@ -323,29 +315,57 @@ pub(crate) fn others(rest: &[Block], highlights: &[Highlight]) -> Vec<Block> {
     notes::without_highlighted(rest, highlights)
 }
 
-/// A highlight's text as its card says it: without the issue numbers at its end ("(#1, #2) (#3)"),
-/// which the changelog keeps.
-pub(crate) fn card_text(text: &str) -> String {
-    let text = notes::plain(text);
-    let mut kept = text.trim_end();
-    while let Some(inside) = kept.strip_suffix(')')
-        && let Some((before, numbers)) = inside.rsplit_once('(')
-        && numbers.starts_with('#')
-    {
-        kept = before.trim_end();
-    }
-    kept.to_owned()
+/// `blocks` by area; `None` for a version up to 0.14 (see [`notes::by_area`]).
+pub(crate) fn by_area(blocks: &[Block]) -> Option<ByArea> {
+    notes::by_area(blocks)
 }
 
-/// How many items are under each heading of `blocks`, in order, for the folded list's header
-/// ("Features 6 · Fixes 24"); items before any heading aren't counted.
-pub(crate) fn counts(blocks: &[Block]) -> Vec<(String, usize)> {
+/// An item as the page says it: its mark ("New", none in versions up to 0.14) and its text,
+/// without the issue numbers, which the changelog keeps for the release's comments on them.
+pub(crate) fn line(item: &str) -> (Option<(Kind, &'static str)>, String) {
+    let line = notes::parse_line(item);
+    (line.mark, notes::plain(&line.text))
+}
+
+/// A highlight's text as its card says it: without the issue numbers at its end.
+pub(crate) fn card_text(text: &str) -> String {
+    line(text).1
+}
+
+/// An area's lines under what they are, "New" then "Fixed", each a heading; lines without a mark
+/// follow without one.
+pub(crate) fn by_kind(blocks: &[Block]) -> Vec<Block> {
+    let mut kinds: BTreeMap<Kind, Vec<Block>> = BTreeMap::new();
+    let mut plain = Vec::new();
+    for block in blocks {
+        let mark = match block {
+            Block::Item(item) => notes::parse_line(item).mark,
+            Block::Heading(_) | Block::Text(_) => None,
+        };
+        match mark {
+            Some((kind, label)) => kinds
+                .entry(kind)
+                .or_insert_with(|| vec![Block::Heading(label.to_owned())])
+                .push(block.clone()),
+            None => plain.push(block.clone()),
+        }
+    }
+    kinds.into_values().flatten().chain(plain).collect()
+}
+
+/// How many items of each kind `blocks` have, for the header of their fold: by their marks ("New
+/// 6 · Fixed 24"), and those without one by the heading they are under ("Features 6 · Fixes 24").
+/// An item with neither isn't counted.
+pub(crate) fn counts<'a>(blocks: impl IntoIterator<Item = &'a Block>) -> Vec<(String, usize)> {
+    let mut marked: BTreeMap<Kind, (&'static str, usize)> = BTreeMap::new();
     let mut out: Vec<(String, usize)> = Vec::new();
     for block in blocks {
         match block {
             Block::Heading(h) => out.push((notes::plain(h), 0)),
-            Block::Item(_) => {
-                if let Some((_, n)) = out.last_mut() {
+            Block::Item(item) => {
+                if let Some((kind, label)) = notes::parse_line(item).mark {
+                    marked.entry(kind).or_insert((label, 0)).1 += 1;
+                } else if let Some((_, n)) = out.last_mut() {
                     *n += 1;
                 }
             }
@@ -353,7 +373,11 @@ pub(crate) fn counts(blocks: &[Block]) -> Vec<(String, usize)> {
         }
     }
     out.retain(|(_, n)| *n > 0);
-    out
+    marked
+        .into_values()
+        .map(|(label, n)| (label.to_owned(), n))
+        .chain(out)
+        .collect()
 }
 
 /// Decides [`Startup`] for this run.
@@ -370,11 +394,11 @@ pub(crate) fn on_startup(
     if seen == Some(current) {
         return Startup::Nothing;
     }
-    let downgrade = seen
+    let upgraded = seen
         .and_then(key)
         .zip(key(current))
-        .is_some_and(|(seen, now)| now < seen);
-    if first_run || downgrade || channel == Channel::Nightly || !auto {
+        .is_some_and(|(seen, now)| now > seen);
+    if first_run || !upgraded || channel == Channel::Nightly || !auto {
         Startup::Record
     } else {
         Startup::Show
@@ -438,8 +462,8 @@ mod tests {
         );
         assert_eq!(
             on_startup(None, false, "0.3.0", stable, true),
-            Show,
-            "updated from 0.3.0 or older"
+            Record,
+            "an unknown previous version is not proof of an upgrade"
         );
         assert_eq!(
             on_startup(Some("0.3.0"), false, "0.3.0", stable, true),
@@ -483,32 +507,49 @@ mod tests {
 
     #[test]
     fn an_rc_carries_its_pending_changesets_in_the_ui_language() {
-        let pending = "---\ndefault: minor\n---\n\nA feature\n\n<!-- zh-TW -->\n新功能一\n\n<!-- zh-CN -->\n新功能一\n\u{0a}\u{1e}\n---\ndefault: patch\n---\n\nA fix\n";
+        let pending = "---\ndefault: minor\narea: menu\nissues: [12]\n---\n\nA feature\n\n<!-- zh-TW -->\n新功能一\n\n<!-- zh-CN -->\n新功能一\n\u{0a}\u{1e}\n---\ndefault: patch\narea: menu\n---\n\nA fix\n";
         let r = pending_release(pending, "0.4.0-rc.1", "zh-TW").unwrap();
         assert_eq!(r.version, "0.4.0-rc.1");
         assert_eq!(
             r.blocks,
             [
-                Block::Heading("新功能".into()),
-                Block::Item("新功能一".into()),
-                Block::Heading("修正".into()),
+                Block::Heading("右鍵選單".into()),
+                Block::Item("`新增` 新功能一 <!-- issues: 12 -->".into()),
                 // Not translated: English rather than nothing.
-                Block::Item("A fix".into()),
+                Block::Item("`修正` A fix".into()),
             ]
+        );
+        let areas = by_area(&r.blocks).unwrap().areas;
+        assert_eq!(areas[0].heading, "右鍵選單");
+        assert_eq!(
+            counts(&areas[0].blocks),
+            [("新增".to_owned(), 1), ("修正".to_owned(), 1)]
         );
         assert_eq!(pending_release("", "0.4.0", "en"), None);
     }
 
     #[test]
-    fn only_a_version_with_highlights_opens_the_page() {
-        assert_eq!(show_as(true, false), Startup::Show);
-        assert_eq!(show_as(false, false), Startup::Notice, "a fix release");
+    fn beta_updates_compare_serial_numbers_and_reject_future_notes() {
+        let all = [rel("2.0.3"), rel("2.0.3-beta.10"), rel("2.0.3-beta.2")];
+        let old = Some("2.0.3-beta.2");
+        let new = "2.0.3-beta.10";
+        assert_eq!(versions(&since(&all, old, new)), [new]);
         assert_eq!(
-            show_as(true, true),
-            Startup::Notice,
-            "already read before restarting"
+            on_startup(old, false, new, Some(Channel::Beta), true),
+            Startup::Show
         );
-        assert_eq!(show_as(false, true), Startup::Notice);
+        assert_eq!(
+            on_startup(Some(new), false, "2.0.3-beta.2", Some(Channel::Beta), true),
+            Startup::Record
+        );
+        assert_eq!(
+            on_startup(Some(new), false, "2.0.3", Some(Channel::Stable), true),
+            Startup::Show
+        );
+        assert_eq!(
+            on_startup(Some("bad"), false, "2.0.3", Some(Channel::Stable), true),
+            Startup::Record
+        );
     }
 
     #[test]
@@ -527,6 +568,7 @@ mod tests {
                 title: "Cards".into(),
                 text: "Cards on the page".into(),
                 media: Some("cards".into()),
+                steps: vec![],
             }]
         );
         let pair = |h: &str, n: usize| (h.to_owned(), n);
@@ -567,6 +609,18 @@ mod tests {
         assert_eq!(card_text("Pick one. (#1, #2) (#3)"), "Pick one.");
         assert_eq!(card_text("As in #5 (or so)"), "As in #5 (or so)");
         assert_eq!(card_text("(#1)"), "");
+    }
+
+    #[test]
+    fn a_line_is_its_mark_and_its_text() {
+        assert_eq!(
+            line("`Fixed` Sort by `size` works <!-- issues: 1, 2 -->"),
+            (
+                Some((Kind::Fixed, "Fixed")),
+                "Sort by size works".to_owned()
+            )
+        );
+        assert_eq!(line("A fix (#1)"), (None, "A fix".to_owned()));
     }
 
     #[test]
@@ -613,6 +667,10 @@ mod tests {
 
     #[test]
     fn the_changelog_comes_from_the_release_only_for_translated_languages() {
+        assert_eq!(
+            localized_changelog_asset("zh-CN", "1.2.0").as_deref(),
+            Some("limen-1.2.0-changelog.zh-CN.md")
+        );
         let asset = |lang| localized_changelog_asset(lang, "0.9.0");
         assert_eq!(
             asset("zh-TW").as_deref(),

@@ -1,6 +1,6 @@
 # 安全与下载验证
 
-[Arke 桌面增强版](README.md)由 LingRan1715 在 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 基础上修改。两个项目的维护者、版本号、更新密钥和发布页各自独立。
+[Limen](README.md)由 LingRan1715 在 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 基础上修改。两个项目的维护者、版本号、更新密钥和发布页各自独立。
 
 ## 如何反馈安全问题
 
@@ -19,10 +19,10 @@
 
 ### 比对文件内容
 
-从同一版本下载程序及对应的 `.sha256` 文件。在下载目录打开 PowerShell。以 1.0.1 为例，下面的命令只读取这两个文件。
+从 [2.0.4 正式发布页](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4) 下载安装包及同名的 `.sha256` 文件，在下载目录打开 PowerShell。下面的命令只读取这两个文件。旧客户端使用的 `arke-2.0.4-setup.exe` 内容相同，验证时请使用与文件名匹配的校验文件和签名。
 
 ```powershell
-$file = 'arke-1.0.1-setup.exe'
+$file = 'limen-2.0.4-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $expected -match '^[0-9a-fA-F]{64}$' -and $actual -eq $expected
@@ -32,8 +32,11 @@ $expected -match '^[0-9a-fA-F]{64}$' -and $actual -eq $expected
 
 ## 哪些操作需要特别留意
 
-- **管理员权限**　开发版为所有用户安装，常驻窗口使用普通权限。升级时只移除可验证属于当前账户及该安装的旧任务。安装、更新、修复系统登记、安装搜索服务和访问受保护位置等操作按需请求 Windows 授权。详见[权限与迁移](docs/admin-preview.md)。
+- **管理员权限**　安装包面向所有用户，常驻窗口使用普通权限。升级时只移除可验证属于当前账户及该安装的旧任务。安装、更新、修复系统登记、安装搜索服务和访问受保护位置等操作按需请求 Windows 授权。详见[权限与迁移](docs/admin-preview.md)。
 - **文件夹和桌面**　启用文件夹接管时会备份当前用户的处理方式。关闭后可恢复。桌面右键可单独关闭。详见[系统改动与卸载](docs/system-changes.md)。
 - **更新和网络**　个人版使用本仓库发布的签名更新。可在“关于与更新”中调整自动更新和下载线路。为全机安装的程序升级时可能再次请求确认。程序不发送遥测。访问网络位置和更新线路时，对端会收到相应请求。
 - **第三方扩展**　右键菜单扩展的处理在独立的 `--shell-host` 进程中进行。通过 Windows 打开文件时，`ShellExecuteEx` 仍可能在调用进程中加载其他扩展。
-- **索引和凭据**　可选的搜索服务读取主文件表与变更日志，通过本机管道提供结果。记住的 SFTP 和 WebDAV 密码保存在 Windows 凭据管理器中。SFTP 主机密钥记录在 `%APPDATA%\Arke\known_hosts`。
+- **索引和凭据**　可选的搜索服务读取主文件表与变更日志，通过本机管道提供结果。记住的 FTP、SFTP 和 WebDAV 密码保存在 Windows 凭据管理器中。SFTP 主机密钥记录在 `%APPDATA%\Limen\known_hosts`。
+
+- **升级和恢复**　Limen 程序、安装包和恢复工具分别核对文件名和签名。旧客户端使用的兼容下载名需要自己的签名。校验失败请保留旧版。参阅[恢复卡](docs/limen-recovery.md)。
+- **自定义命令**　添加脚本或程序前先核对来源。运行时检查确认框里的目标、数量和程序。拖入快捷方式可能触发程序调用，取消确认会放弃本次执行。请勿把含密码的网址、私钥或命令参数发到公开问题区。

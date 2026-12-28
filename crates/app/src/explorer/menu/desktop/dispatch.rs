@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A desktop popup has no directory model. Operations with a progress bar,
 //! confirmation or editor must run in the tab showing their actual folder.
 use super::{A, C};
@@ -9,7 +13,6 @@ use crate::{
 };
 use arke_core::takeover::Target;
 use gpui::{App, Context, Window};
-use rust_i18n::t;
 use std::{
     path::Path,
     time::{Duration, Instant},

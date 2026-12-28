@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Operation center in the top bar: a progress ring button that shows while file operations run or
 //! just finished, opening a list. State lives in `op_center.rs` (global, shared by all tabs); this
 //! only draws.
@@ -9,14 +13,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, SharedString, Transformation,
-    Window, anchored, deferred, div, point, prelude::*, px, radians, svg,
+    AnyElement, ClickEvent, Context, MouseDownEvent, SharedString, Transformation, Window,
+    anchored, deferred, div, prelude::*, px, radians, svg,
 };
-use rust_i18n::t;
 
 use super::Explorer;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::click_away;
 use crate::op_center::{JobState, OpCenter, TitleParts};
 use crate::shell::OpProgress;
 use crate::theme;
@@ -24,7 +28,7 @@ use crate::workspace::TooltipBelowExt as _;
 
 /// As wide as the toasts, so a running job's status line fits beside its Cancel button.
 fn panel_w() -> gpui::Pixels {
-    crate::theme::scaled_px(360.)
+    crate::theme::width_for_text(360.)
 }
 fn panel_max_h() -> gpui::Pixels {
     crate::theme::scaled_px(440.)
@@ -95,11 +99,16 @@ impl RingState {
 }
 
 /// One list row, copied out of the global state so events can be attached while drawing.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent affordances of an operation, including its stall warning"
+)]
 struct Row {
     id: u64,
     icon: Icon,
     title: TitleParts,
     detail: String,
+    severe: bool,
     state: JobState,
     fraction: Option<f32>,
     stopping: bool,
@@ -172,7 +181,7 @@ impl Explorer {
     }
 
     /// Opens the list (its button, or a click on the progress toast).
-    pub(super) fn open_ops(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn open_ops(&mut self, cx: &mut Context<Self>) {
         self.ops_list.open = true;
         self.ops_list.closing = None;
         OpCenter::mark_seen(cx);
@@ -212,8 +221,10 @@ impl Explorer {
     }
 
     fn op_center_and_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::settings::studio::{Components, PanelMode};
+        let prefs = Components::current(cx);
         let jobs = OpCenter::jobs(cx);
-        if jobs.is_empty() {
+        if jobs.is_empty() && !self.ops_list.is_open() && prefs.panel != PanelMode::Always {
             return None;
         }
         // Newest first
@@ -224,7 +235,8 @@ impl Explorer {
                 id: job.id,
                 icon: crate::op_center::op_icon(job.verb),
                 title: job.title_parts(),
-                detail: job.detail(),
+                detail: job.detail_for(prefs),
+                severe: job.severe(prefs),
                 state: job.state.clone(),
                 fraction: job.fraction(),
                 stopping: job.progress.cancel.load(Ordering::Relaxed),
@@ -237,10 +249,7 @@ impl Explorer {
                     .filter(|id| crate::explorer::RedoStack::has(cx, *id)),
                 retry: job.retry.is_some(),
                 // Approved, it runs like any job.
-                admin: job
-                    .admin
-                    .clone()
-                    .filter(|a| a.asks() || !job.progress.approved.load(Ordering::Relaxed)),
+                admin: job.admin_shown().cloned(),
                 failures: job.failures.clone(),
                 waits: job.queued() || job.asks(),
                 pause: job.can_pause().then(|| job.paused()),
@@ -270,8 +279,11 @@ impl Explorer {
             .iter()
             .rev()
             .filter(|job| job.running())
-            .find_map(crate::op_center::Job::speed_text);
-        let ring = busy.then(|| self.header_ring(&running, overall, cx));
+            .find_map(|job| job.speed_for(prefs.network_bits));
+        let speed =
+            speed.filter(|_| prefs.speed && !prefs.compact && prefs.panel != PanelMode::Manual);
+        let ring = (busy && prefs.panel != PanelMode::Manual)
+            .then(|| self.header_ring(&running, overall, cx));
         let button = button(ring, unseen, open, tip, speed, cx);
         let viewport = window.viewport_size();
         // A short window: the list ends above the window's edge (and scrolls) rather than being
@@ -293,23 +305,10 @@ impl Explorer {
             );
             return Some(Self::op_center_with(button, None, panel));
         }
-        let scrim = deferred(
-            anchored().position(point(px(0.), px(0.))).child(
-                div()
-                    .id("op-center-scrim")
-                    .w(viewport.width)
-                    .h(viewport.height)
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.close_ops(cx);
-                        }),
-                    ),
-            ),
-        )
-        .with_priority(1);
+        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.close_ops(cx);
+        });
+        let scrim = click_away("op-center-scrim", viewport, close).with_priority(1);
         let panel = crate::motion::appear(
             panel(rows, max_h, cx),
             "op-center-appear",
@@ -429,6 +428,28 @@ fn panel(
     let any_running = rows.iter().any(|row| row.state == JobState::Running);
     let paused = crate::op_queue::paused();
     let mut list: Vec<AnyElement> = Vec::with_capacity(rows.len() * 2);
+    if let Some((count, level)) = crate::alerts::failures(cx) {
+        let text = level.describe(&t!("studio.failed_total", n = count));
+        list.push(
+            div()
+                .debug_selector(|| "op-failure-alert".to_owned())
+                .flex_none()
+                .px(theme::s_8())
+                .py(theme::s_4())
+                .text_color(level.color())
+                .child(text)
+                .into_any_element(),
+        );
+    }
+    if rows.is_empty() {
+        list.push(
+            div()
+                .p(theme::s_12())
+                .text_color(theme::text_muted())
+                .child(t!("studio.no_jobs").into_owned())
+                .into_any_element(),
+        );
+    }
     for (ix, row) in rows.into_iter().enumerate() {
         if ix > 0 {
             list.push(rule(format!("op-center-rule-{ix}")).into_any_element());
@@ -553,7 +574,8 @@ fn job_row(ix: usize, mut row: Row, cx: &mut Context<Explorer>) -> AnyElement {
         ),
         _ => None,
     };
-    let tint = if failed {
+    let compact = crate::settings::studio::Components::current(cx).compact;
+    let tint = if failed || row.severe {
         theme::danger()
     } else {
         theme::text_muted()
@@ -568,7 +590,7 @@ fn job_row(ix: usize, mut row: Row, cx: &mut Context<Explorer>) -> AnyElement {
         })
         .flex_none()
         .px(theme::s_8())
-        .py(theme::s_8())
+        .py(if compact { theme::s_4() } else { theme::s_8() })
         .flex()
         .items_center()
         .gap(theme::s_8())
@@ -829,7 +851,7 @@ fn admin_row(
     ask: &crate::op_center::AdminAsk,
     cx: &mut Context<Explorer>,
 ) -> AnyElement {
-    let sentence = super::elevate::sentence(&ask.op);
+    let sentence = super::elevate::card_sentence(ask);
     let status = super::elevate::status(ask);
     let label = crate::a11y::item_label(&sentence, &[&status]);
     let names_item = ask.phase == crate::op_center::AdminPhase::Asking && ask.of <= 1;

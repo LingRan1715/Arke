@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Name order as File Explorer has it (#331): Windows' sort keys for the user's language, with
 //! numbers compared as numbers and case ignored. Arke's own order (`sort::natural_cmp`) compared
 //! everything that isn't ASCII by code point, so names in Japanese, Chinese and other scripts came
@@ -49,26 +53,35 @@ pub(crate) fn key_for(locale: &str, name: &str) -> Option<Arc<[u8]>> {
 /// Makes the keys `entries` don't have yet; on several threads for big lists. Does nothing where
 /// names aren't ordered by keys.
 pub fn prepare(entries: &[Entry]) {
-    if !available() {
-        return;
-    }
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    if entries.len() < PARALLEL_FROM || threads < 2 {
-        for entry in entries {
+    if available() {
+        for_each(entries, |entry| {
             entry.collation();
-        }
-        return;
+        });
     }
-    let chunk = entries.len().div_ceil(threads.min(8));
+}
+
+/// What `make` gives for each of `items`, in their order; on several threads for big lists.
+pub(crate) fn for_each<T: Sync, R: Send>(items: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    if items.len() < PARALLEL_FROM || threads < 2 {
+        return items.iter().map(make).collect();
+    }
+    let chunk = items.len().div_ceil(threads.min(8));
+    let make = &make;
     std::thread::scope(|scope| {
-        for part in entries.chunks(chunk) {
-            scope.spawn(move || {
-                for entry in part {
-                    entry.collation();
-                }
-            });
+        let parts: Vec<_> = items
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(make).collect::<Vec<R>>()))
+            .collect();
+        let mut all = Vec::with_capacity(items.len());
+        for part in parts {
+            match part.join() {
+                Ok(part) => all.extend(part),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
         }
-    });
+        all
+    })
 }
 
 #[cfg(windows)]

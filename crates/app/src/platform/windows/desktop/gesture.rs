@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Physical screen coordinates stay signed across monitors. Never call Explorer from the hook.
 mod preview;
 
@@ -253,9 +257,9 @@ fn request(sel: Selection, drop: bool, dest: Option<PathBuf>) -> Option<Request>
 }
 
 pub(crate) fn select_at(click: Click, current: impl Fn() -> bool) -> Result<Option<Request>> {
-    resolve(click, current, || {
+    resolve(click, &current, || {
         validate(click)?;
-        read_selection(click)
+        read_selection(click, &current)
     })
 }
 
@@ -280,7 +284,7 @@ fn resolve<T>(
     }
 }
 
-fn read_selection(click: Click) -> Result<Option<Request>> {
+fn read_selection(click: Click, current: &impl Fn() -> bool) -> Result<Option<Request>> {
     let list = HWND(click.list as *mut _);
     let shell = view()?;
     // SAFETY: check that the current shell view is still the parent of the original list.
@@ -299,6 +303,9 @@ fn read_selection(click: Click) -> Result<Option<Request>> {
             Vec::new()
         };
         validate(click)?;
+        if !current() {
+            return Err(E_ABORT.into());
+        }
         select_indices(&folder, &indices)?;
         let sel = selection()?;
         if (sel.targets.is_empty() && !sel.virtual_items) != indices.is_empty()
@@ -324,6 +331,9 @@ fn read_selection(click: Click) -> Result<Option<Request>> {
         return Ok(None);
     }
     validate(click)?;
+    if !current() {
+        return Err(E_ABORT.into());
+    }
     select_icon(&folder, child - 1)?;
     let sel = selection()?;
     if sel.targets.is_empty() && !sel.virtual_items {

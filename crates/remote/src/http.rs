@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The one WinHTTP layer in Arke: Windows' certificate store and proxy settings apply, and no TLS
 //! stack is bundled. Blocking; background threads only.
 //!
@@ -8,8 +12,9 @@ use std::io::Write;
 
 use arke_core::wide;
 use windows::Win32::Networking::WinHttp::{
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
-    WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NAMED_PROXY,
+    WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_FLAG_SECURE,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
     WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
@@ -119,7 +124,13 @@ impl Session {
     /// 10 s, `connect_ms` to connect, send and receive 30 s each.
     pub fn open(agent: &str, proxy: Option<&str>, connect_ms: i32) -> windows::core::Result<Self> {
         let agent = wide(agent);
-        let proxy = proxy.map(wide);
+        // None inherits system policy, an explicit empty proxy requests a direct session.
+        let access = if proxy == Some("") {
+            WINHTTP_ACCESS_TYPE_NO_PROXY
+        } else {
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+        };
+        let proxy = proxy.filter(|name| !name.is_empty()).map(wide);
         let raw = match &proxy {
             // SAFETY: the strings are NUL-terminated and outlive the call.
             Some(proxy) => unsafe {
@@ -135,7 +146,7 @@ impl Session {
             None => unsafe {
                 WinHttpOpen(
                     PCWSTR(agent.as_ptr()),
-                    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                    access,
                     PCWSTR::null(),
                     PCWSTR::null(),
                     0,

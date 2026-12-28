@@ -2,4 +2,4 @@
 [CmdletBinding()]
 param([string]$OutputDirectory)
 
-throw 'The administrator preview was retired. Use the normal portable build and approve individual file operations in Windows.'
+throw 'The administrator preview was retired. Install Limen from the Windows setup package and approve individual operations as needed.'

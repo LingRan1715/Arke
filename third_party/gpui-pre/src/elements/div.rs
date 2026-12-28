@@ -3582,7 +3582,15 @@ impl Interactivity {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
-                    let mut delta = event.delta.pixel_delta(line_height);
+                    // Arke: a wheel set to scroll one screen at a time keeps a line of the last one
+                    // in view. It goes along x where only that way scrolls (below).
+                    let shown = if overflow.y == Overflow::Scroll {
+                        hitbox.size.height
+                    } else {
+                        hitbox.size.width
+                    };
+                    let page = (shown - line_height).max(line_height);
+                    let mut delta = event.delta.pixel_delta_by_page(line_height, page);
 
                     if restrict_scroll_to_axis
                         && event.delta.precise()
@@ -4473,7 +4481,7 @@ struct ScrollActiveItem {
 enum ScrollStrategy {
     #[default]
     FirstVisible,
-    Top,
+    Top(Pixels),
 }
 
 /// A handle to the scrollable aspects of an element.
@@ -4564,10 +4572,16 @@ impl ScrollHandle {
     /// Update [ScrollHandleState]'s active item for scrolling to in prepaint
     /// This scrolls the minimal amount to ensure that the child is the first visible element
     pub fn scroll_to_top_of_item(&self, ix: usize) {
+        self.scroll_to_item_at_offset(ix, px(0.));
+    }
+
+    /// Place an item's top at a signed offset from the viewport top, using the
+    /// next layout's bounds. Negative offsets keep at least the last pixel in view.
+    pub fn scroll_to_item_at_offset(&self, ix: usize, offset: Pixels) {
         let mut state = self.0.borrow_mut();
         state.active_item = Some(ScrollActiveItem {
             index: ix,
-            strategy: ScrollStrategy::Top,
+            strategy: ScrollStrategy::Top(offset),
         });
     }
 
@@ -4599,8 +4613,10 @@ impl ScrollHandle {
                             }
                         }
                     }
-                    ScrollStrategy::Top => {
-                        scroll_offset.y = state.bounds.top() - bounds.top();
+                    ScrollStrategy::Top(offset) => {
+                        let top = state.bounds.top() - bounds.top();
+                        scroll_offset.y =
+                            top + offset.max((px(1.) - bounds.size.height).min(px(0.)));
                     }
                 }
 

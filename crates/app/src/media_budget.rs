@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The rules of the decoded-image cache (`media.rs`), kept apart from GPUI so they are tested on
 //! their own.
 //!
@@ -60,6 +64,11 @@ impl<K: Clone + Eq + Hash, V> Decoded<K, V> {
     /// Loaded, or known to fail.
     pub(crate) fn contains(&self, key: &K) -> bool {
         self.slots.contains_key(key)
+    }
+
+    /// Every entry's key, those known to fail too.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &K> {
+        self.slots.keys()
     }
 
     /// Bytes counted: pixels plus [`ENTRY_BYTES`] per entry.

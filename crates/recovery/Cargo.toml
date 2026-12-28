@@ -1,0 +1,24 @@
+[package]
+name = "limen-recovery"
+description = "Offline diagnostics and per-user folder recovery for Limen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+arke-core.workspace = true
+arke-platform.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"]
+
+[build-dependencies]
+embed-resource.workspace = true
+
+[lints]
+workspace = true

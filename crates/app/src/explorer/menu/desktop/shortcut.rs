@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Windows shortcut menus share actions and extension grouping in both views.
 //! The desktop source verifies the exact path before providing Explorer-only verbs.
 use super::{C, E, Icon};
@@ -25,7 +29,7 @@ pub(in crate::explorer::menu) struct Coverage {
 pub(in crate::explorer::menu) fn covered(entries: &[ShellMenuEntry]) -> Coverage {
     // Explorer also offers Rename when the file query didn't request CMF_CANRENAME.
     let locale = crate::platform::sys::system_display_locale().unwrap_or("en");
-    let mut labels = vec![rust_i18n::t!("menu.rename", locale = locale).into_owned()];
+    let mut labels = vec![t!("menu.rename", locale = locale).into_owned()];
     let mut loose = 0;
     for e in entries {
         match e {
@@ -340,7 +344,7 @@ impl ContextMenu {
         if let Some(rows) = self.shortcut_space
             && rows > found.len()
         {
-            found.push((String::new(), placeholder(rust_i18n::t!("menu.loading"))));
+            found.push((String::new(), placeholder(t!("menu.loading"))));
         }
         if self.expanded {
             self.pinned_keys
@@ -357,7 +361,12 @@ impl ContextMenu {
             // A late Share arrives before Delete. Keep focus on the command,
             // and clear it if that command is no longer available.
             let focused = actions.get(self.action).map(|button| button.command);
-            actions.retain(|i| !matches!(i.command, C::Shell(_) | C::ShellPart { .. }));
+            actions.retain(|i| {
+                !i.verb
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("Windows.ModernShare"))
+                    || i.pin.as_ref().is_some_and(|key| pinned.contains(key))
+            });
             if let Some(share) = share {
                 let at = actions
                     .iter()

@@ -1,0 +1,62 @@
+Limen: reuse the background padding for an optional frosted solid fill.
+
+diff --git a/src/color.rs b/src/color.rs
+index 3bd893f99357051e1936f52e22c4c40d6dd24887..cf986b3b3ed22392514bf2a3cc1ca33648351edb 100644
+--- a/src/color.rs
++++ b/src/color.rs
+@@ -782,8 +782,9 @@ pub struct Background {
+     pub(crate) solid: Hsla,
+     pub(crate) gradient_angle_or_pattern_height: f32,
+     pub(crate) colors: [LinearColorStop; 2],
+-    /// Padding for alignment for repr(C) layout.
+-    pad: u32,
++    // Reuse the reserved word so other renderers retain the solid fill and ABI.
++    #[serde(rename = "pad", default)]
++    backdrop: u32,
+ }
+ 
+ impl std::fmt::Debug for Background {
+@@ -818,7 +819,7 @@ impl Default for Background {
+             color_space: ColorSpace::default(),
+             gradient_angle_or_pattern_height: 0.0,
+             colors: [LinearColorStop::default(), LinearColorStop::default()],
+-            pad: 0,
++            backdrop: 0,
+         }
+     }
+ }
+@@ -908,6 +909,20 @@ impl LinearColorStop {
+ }
+ 
+ impl Background {
++    /// A solid tint over a locally blurred backdrop on DirectX. Other renderers draw the tint.
++    pub fn frosted(tint: impl Into<Hsla>) -> Self {
++        Self {
++            solid: tint.into(),
++            backdrop: 1,
++            ..Self::default()
++        }
++    }
++
++    /// Whether the renderer needs a copy of the already drawn pixels under this fill.
++    pub fn is_frosted(&self) -> bool {
++        self.tag == BackgroundTag::Solid && self.backdrop == 1 && self.solid.a < 1.0
++    }
++
+     /// Returns the solid color if this is a solid background, None otherwise.
+     pub fn as_solid(&self) -> Option<Hsla> {
+         if self.tag == BackgroundTag::Solid {
+
+diff --git a/src/window.rs b/src/window.rs
+index 8a0cb18e266816273d4f4c0706903c3d5ca22e21..6cbfa53a545f6ad5a93c83c8e340fed6fb2761ee 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -5281,5 +5281,7 @@ impl Window {
+         let is_rectangle =
+             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
+-        if has_background && is_rectangle {
++        // A frosted fill samples the current backdrop. Drawing it in strips would
++        // sample the already tinted centre again along the rounded edges.
++        if has_background && (is_rectangle || quad.background.is_frosted()) {
+             self.next_frame.scene.insert_primitive(quad);
+             return;

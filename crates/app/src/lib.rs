@@ -1,7 +1,12 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke: a file explorer for Windows that never hangs.
 //!
 //! Usage:
 //!   arke [path]
+//!   limen --select <absolute path>   show the item in its parent without opening it
 //!   arke --new-window [path]    a window of its own even when Settings › "Single window" is on
 //!   arke <path> --bench startup|scroll|scroll-grid [--bench-out file]
 //!   arke --bench index [--bench-out file]   build the search index headless, report time and
@@ -26,6 +31,8 @@
 //!   arke --video-host           (internal) hidden process playing Quick Look's videos, see `video_host.rs`
 //!   arke --phone-host           (internal) hidden process reaching phones and other portable
 //!                               devices, see `phone_host.rs`
+//!   arke --overlay-host         (internal) hidden process asking a program for its marks on files,
+//!                               see `platform/windows/overlay_host.rs`
 //!   arke --pick-file            (internal) one file dialog for Settings, see `platform/src/windows/picker.rs`
 //!   arke --admin-helper         (internal, Linux, started by pkexec as root) runs one operation as
 //!                               administrator, see `platform/linux/admin.rs`
@@ -55,7 +62,9 @@
     )
 )]
 
-// First, so the `tn!` macro is visible in every module below.
+// First, so the `t!` and `tn!` macros are visible in every module below.
+#[macro_use]
+mod texts;
 #[macro_use]
 mod plural;
 
@@ -65,16 +74,20 @@ use arke_ui::{
     splitter, text_input, theme,
 };
 
+mod alerts;
 mod api;
 mod api_host;
 mod app_windows;
 mod archive_password;
+mod ask;
 mod assets;
 mod bench;
 mod bench_index;
 mod bench_list;
 mod brand;
 mod build_info;
+#[cfg(windows)]
+mod candidate;
 mod caption;
 #[cfg(windows)]
 mod check_listing;
@@ -87,15 +100,19 @@ mod cli;
 mod cloud_places;
 mod commands;
 mod crashlog;
+mod custom_commands;
 #[cfg(windows)]
 mod desktop;
 mod disk_turns;
 mod drive_check;
+mod drive_looks;
 mod droppable;
+mod entry_points;
 mod explorer;
 mod external;
 mod file_icons;
 mod finish_first;
+mod folder_icon;
 mod folder_views;
 mod follow_settings;
 mod frame_probe;
@@ -106,16 +123,18 @@ mod home;
 #[cfg(windows)]
 mod host_pipe;
 mod instance;
+mod json_store;
 mod key_reorder;
 mod known_places;
+mod launch_consent;
 mod layout;
 #[cfg(windows)]
 mod legacy_tools;
 mod localized;
-mod locked_drives;
 mod low_memory;
 mod media;
 mod media_budget;
+mod menu_entries;
 mod menu_layout;
 mod menu_names;
 mod menu_order;
@@ -134,6 +153,7 @@ mod palette;
 mod phone_host;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
+mod pick_file;
 mod place_names;
 mod platform;
 mod prefs;
@@ -158,11 +178,13 @@ mod shell;
 mod shell_host;
 mod spring;
 mod startup_wait;
-mod texts;
+mod system_look;
+mod tags;
 #[cfg(windows)]
 mod thumb_host;
 mod touch_hold;
 mod tray;
+mod type_facts;
 mod ui_stall;
 #[cfg(windows)]
 mod uninstall;
@@ -174,6 +196,7 @@ mod video_host;
 mod whats_new;
 mod window_place;
 mod workspace;
+mod workspace_icon;
 
 #[cfg(test)]
 mod tests;
@@ -199,7 +222,8 @@ use crate::app_windows::open_explorer;
 use crate::assets::Assets;
 use crate::bench::Bench;
 use crate::child_hosts::{
-    prewarm_shell_host, run_phone_host, run_shell_host, run_thumb_host, run_video_host,
+    prewarm_shell_host, run_overlay_host, run_phone_host, run_shell_host, run_thumb_host,
+    run_video_host,
 };
 use crate::cli::{Args, BenchArg, edit_label, parse_args, text_args};
 use crate::explorer::Services;
@@ -223,7 +247,7 @@ use arke_core::takeover::Target;
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) const INDEXD_ARG: &str = "--indexd";
 
-/// Runs Arke with this process's command line: what `arke.exe` does (its `main` only calls
+/// Runs Limen with this process's command line: what `arke.exe` does (its `main` only calls
 /// this). Returns the process's exit code.
 pub fn run() -> std::process::ExitCode {
     text_input::set_edit_labels(edit_label);
@@ -236,6 +260,10 @@ pub fn run() -> std::process::ExitCode {
     }
     if args.get(1).map(String::as_str) == Some(cli::VERSION_ARG) {
         return cli::print_version();
+    }
+    #[cfg(windows)]
+    if args.get(1).map(String::as_str) == Some("--candidate-check") {
+        return candidate::run(&args[2..]);
     }
     #[cfg(windows)]
     if let Some(code) = platform::sys::migration_command(&args) {
@@ -280,9 +308,14 @@ pub fn run() -> std::process::ExitCode {
         return code;
     }
     let mut args = parse_args();
+    let Ok(reveal) = args.take_reveal() else {
+        return std::process::ExitCode::FAILURE;
+    };
     // As the folder handler the shell hands over every folder, virtual ones included: what Arke
     // can't show goes to Explorer right away, before anything is initialized.
-    if let Some(target) = args.path.as_deref().and_then(Path::to_str) {
+    // Not a place Arke wrote itself for a new window of its own (`instance::PLACE_ARG`).
+    let asked = args.path.as_deref().filter(|_| !args.own_place);
+    if let Some(target) = asked.and_then(Path::to_str) {
         // A Linux desktop hands its file manager GIO's URIs too (`trash:///`, `sftp://`).
         #[cfg(target_os = "linux")]
         let route = arke_core::takeover::route_desktop_uri(target)
@@ -335,7 +368,7 @@ pub fn run() -> std::process::ExitCode {
     if args.bench == Some(BenchArg::List) {
         return bench_list::run(args.path.as_deref(), args.bench_out.as_deref());
     }
-    app_main(args);
+    app_main(args, reveal);
     std::process::ExitCode::SUCCESS
 }
 
@@ -357,14 +390,41 @@ fn hand_to_explorer(target: &str) {
     }
 }
 
+/// Once the resident Arke has `path` to show: a print server goes to File Explorer too (#2142),
+/// as from Arke's COM class (`folder_com.rs`). Asked on a thread of its own, as this one is
+/// marked as the UI thread.
+#[cfg(windows)]
+fn hand_over_print_server(path: &Path) {
+    std::thread::scope(|scope| {
+        let ask = || {
+            let probe = platform::sys::SystemNetProbe;
+            open_request::hand_over_print_server(&probe, path, hand_to_explorer);
+        };
+        // Ignored: had it failed, Arke's window would still be there with the server.
+        let _ = scope.spawn(ask).join();
+    });
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Startup order (args, handoff to the resident process, window, settings-driven pieces) reads best top to bottom in one place"
 )]
-fn app_main(mut args: Args) {
-    if run_shell_host() || run_thumb_host() || run_video_host() || run_phone_host() {
+fn app_main(mut args: Args, reveal: Option<instance::Reveal>) {
+    if run_shell_host()
+        || run_thumb_host()
+        || run_video_host()
+        || run_phone_host()
+        || run_overlay_host()
+    {
         return;
     }
+    // Shift+click on Arke's taskbar button starts another copy with nothing to open: the Arke
+    // running opens a new window for it, as File Explorer does, not a tab (#1833). Read first,
+    // while the key may still be held.
+    let shift_started = args.path.is_none()
+        && args.page.is_none()
+        && args.search.is_none()
+        && platform::sys::shift_down();
     // Launched by the old version (auto-update): wait for it to exit before taking over residency.
     update::wait_for_previous(&text_args());
     let started_at = Instant::now();
@@ -385,6 +445,8 @@ fn app_main(mut args: Args) {
     // From here any filesystem call on this thread trips a debug assertion.
     arke_core::fs::mark_ui_thread();
     arke_core::archive::set_free_space(platform::sys::free_space);
+    #[cfg(windows)]
+    arke_core::fs::set_windows_share_check(platform::sys::is_windows_share);
 
     // Relative paths resolve against the launching process's cwd, so make them absolute before
     // handing off. std::path::absolute is string handling only (GetFullPathNameW) and never touches
@@ -413,6 +475,17 @@ fn app_main(mut args: Args) {
                 other.display()
             ),
         }
+        return;
+    }
+    // Opening a window would end the program without a word (#2352). Before this copy becomes the
+    // resident one, which others would wait for while the message is up.
+    #[cfg(windows)]
+    if platform::sys::too_old_for_windows() {
+        log::error!("this Windows is too old for Limen's windows");
+        if !args.background && !args.embedding {
+            uninstall::message_box(&t!("start.too_old"), false, true);
+        }
+        crashlog::flush(Duration::from_millis(200));
         return;
     }
     // Started by Inno Setup with Windows' RedirectionGuard on (#406): start again through the
@@ -463,6 +536,8 @@ fn app_main(mut args: Args) {
     } else if args.resident || args.quit {
         let request = if args.quit {
             Request::Quit
+        } else if let Some(item) = &reveal {
+            Request::Reveal(item.clone())
         } else if let Some(text) = &args.search {
             Request::Search(text.clone())
         } else {
@@ -472,12 +547,16 @@ fn app_main(mut args: Args) {
                 bench_out: args.bench_out.clone(),
                 launched_unix_ms,
                 page: args.page,
-                new_window: args.new_window,
+                new_window: args.new_window || shift_started,
                 from_handler: false,
             })
         };
         match hand_off(&request) {
             HandOff::Done => {
+                #[cfg(windows)]
+                if let Some(server) = args.path.as_deref() {
+                    hand_over_print_server(server);
+                }
                 // A "Show in folder" caller may still be selecting: stay until the stand-in
                 // shell window is done.
                 if let Some(linger) = linger {
@@ -508,6 +587,14 @@ fn app_main(mut args: Args) {
     }
 
     let background = args.background || args.embedding;
+    #[cfg(windows)]
+    if !elevated
+        && !args.embedding
+        && args.window_bench().is_none()
+        && !settings::migration::allow_start(background)
+    {
+        return;
+    }
     let bench = args
         .window_bench()
         .map(|mode| Bench::new(mode, args.bench_out));
@@ -579,6 +666,7 @@ fn app_main(mut args: Args) {
         );
         // Keys, with the shortcuts changed in Settings
         commands::init(&store, cx);
+        alerts::init(&store, cx);
         // Per-folder views, next to the settings file; benchmarks keep them in memory only
         folder_views::FolderViewStore::init(
             if bench.is_some() {
@@ -628,12 +716,24 @@ fn app_main(mut args: Args) {
             shell: Arc::new(shell.with_archives(archives)),
             remotes,
         };
+        // What is tagged, next to the settings file; benchmarks keep it in memory only
+        if bench.is_some() {
+            tags::TagStore::init(None, None, cx);
+        } else {
+            let disk = (Arc::clone(&services.fs), Arc::clone(&services.shell));
+            tags::TagStore::init(tags::default_path(), Some(disk), cx);
+        }
         // The integration API (`api.rs`): `WM_COPYDATA` to any window, and the resident pipe.
         let api_queue = start_api(cx, &services);
-        if bench.is_none() {
+        // A temporary APPDATA does not isolate shell links, jump lists or global keys.
+        let isolated =
+            entry_points::installation() == arke_core::shell_routes::Installation::Isolated;
+        let follow_shell = bench.is_none() && !isolated;
+        if follow_shell {
             follow_drive_removals(cx, &services);
+            recycle_bin::follow_bin_held(Arc::clone(&services.shell), Arc::clone(&services.fs), cx);
         }
-        if resident && bench.is_none() {
+        if resident && follow_shell {
             install_tray(cx, &services, &store);
             #[cfg(windows)]
             desktop::follow(&store, &services, cx);
@@ -642,7 +742,7 @@ fn app_main(mut args: Args) {
             follow_win_e_hook(&store, &services, cx);
         }
         // The key that brings Arke forward from any program (#293); none is set by default.
-        if bench.is_none() {
+        if follow_shell {
             let services = services.clone();
             global_hotkey::follow(
                 &store,
@@ -651,23 +751,24 @@ fn app_main(mut args: Args) {
                 cx,
             );
         }
-        // The shell registration follows the setting in every process that is running, resident
-        // or not; only the resident Arke decides whether the folder verbs call it.
-        if bench.is_none() {
-            platform::takeover::follow_registration(&store, resident, cx);
-        }
-        if bench.is_none() {
+        if follow_shell {
             follow_jump_list(&store, cx);
             follow_menu_learning(&store, cx);
             follow_start_menu_setting(&store, &services, cx);
-            follow_pin_identity(&store, &services, cx);
+            if !paths::is_portable() {
+                follow_pin_identity(&store, &services, cx);
+            }
         }
         // Global search: index only when enabled; not during benchmarks.
         if bench.is_none() {
             global_search::GlobalSearch::init(
                 Arc::clone(&services.fs),
                 Arc::clone(&services.shell),
-                global_search::Roots::LocalDrives,
+                if isolated {
+                    global_search::Roots::Fixed(Vec::new())
+                } else {
+                    global_search::Roots::LocalDrives
+                },
                 global_search::default_cache_path(),
                 cx,
             );
@@ -678,14 +779,6 @@ fn app_main(mut args: Args) {
         // A download that is waiting (from before Windows restarted) waits again; with
         // automatic updates on it goes in when Arke quits (`update_quiet.rs`).
         if bench.is_none() {
-            let (pending_tx, pending_rx) = flume::bounded(1);
-            explorer::spawn_thread("update-cleanup", move || {
-                let pending = update::clean_up_old();
-                if pending.is_some() {
-                    update_quiet::probe_install_folder();
-                }
-                let _ = pending_tx.send(pending);
-            });
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {
                 // Before the update goes in, which uses up why Arke quits.
@@ -697,11 +790,24 @@ fn app_main(mut args: Args) {
                 async {}
             })
             .detach();
+            let settings = store.clone();
             cx.spawn(async move |cx| {
                 cx.background_executor()
                     .timer(Duration::from_secs(15))
                     .await;
-                if let Ok(Some(file)) = pending_rx.recv_async().await {
+                // Never prune the cache or initiate a check using temporary defaults on a slow profile.
+                while !cx.update(|cx| settings.read(cx).is_loaded()) {
+                    cx.background_executor().timer(Duration::from_secs(5)).await;
+                }
+                let channel = cx.update(|cx| update::selected_channel(cx));
+                let cleaned = ask::on_thread("update-cleanup", move || {
+                    let pending = update::clean_up_old(channel);
+                    if pending.is_some() {
+                        update_quiet::probe_install_folder();
+                    }
+                    pending
+                });
+                if let Some(Some(file)) = cleaned.await {
                     cx.update(|cx| update_quiet::restore(file, cx));
                 }
                 // Hourly (`update::CHECK_EVERY_SECS` says why): nothing tells this PC that a
@@ -726,6 +832,8 @@ fn app_main(mut args: Args) {
         }
         let first_window_opened = if background {
             true
+        } else if let Some(item) = reveal {
+            open_request::reveal_item(cx, &services, item)
         } else if let Some(page) = start_page {
             open_target(cx, &services, page.target(), &[], None)
         } else {
@@ -747,6 +855,11 @@ fn app_main(mut args: Args) {
             }
         }
         if !benchmarking {
+            // Registration needs a live listener to test before writing. In
+            // particular a failed first window must not take over new folders.
+            if first_window_opened {
+                platform::takeover::follow_registration(&store, resident, cx);
+            }
             // After the first window: gives caches back when the system is short of memory.
             low_memory::watch(cx);
             prewarm_shell_host();
@@ -754,11 +867,10 @@ fn app_main(mut args: Args) {
             platform::sys::warm_up_recycle_bin();
             // How pinned Windows commands looked, for the first menu (#278), and what the menus
             // had.
-            let pinned = settings::SettingsStore::global(cx)
-                .read(cx)
-                .settings
-                .menu_pinned
-                .clone();
+            let settings = &settings::SettingsStore::global(cx).read(cx).settings;
+            let own = custom_commands::keys(&settings.commands).into_iter();
+            let mut pinned = settings.menu_pinned.clone();
+            pinned.extend(own.map(str::to_owned));
             let _ = std::thread::Builder::new()
                 .name("menu-icons-load".into())
                 .spawn(move || {

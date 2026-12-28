@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! End to end over real SSH and FTP: the test servers in [`crate::testing`] and
 //! [`crate::testing_ftp`] serve a temp folder and `Remotes` browses and changes it through the
 //! public API.
@@ -46,9 +50,8 @@ fn remotes(cache: &Path) -> Arc<Remotes> {
     })
 }
 
-/// #1030: an RSA key file signs in to a real OpenSSH server, which the test server can't check
-/// (russh without RSA). `ARKE_TEST_SFTP` is the server (`sftp://user@host/`), `ARKE_TEST_KEY` a key
-/// file it takes.
+/// #1030: an RSA key file signs in to a real OpenSSH server, not only to the test server.
+/// `ARKE_TEST_SFTP` is the server (`sftp://user@host/`), `ARKE_TEST_KEY` a key file it takes.
 #[test]
 #[ignore = "needs an OpenSSH server and a key it takes; run by hand"]
 fn an_rsa_key_signs_in_to_openssh() {
@@ -63,6 +66,53 @@ fn an_rsa_key_signs_in_to_openssh() {
     }
     hub.sign_in(&url, None, false).unwrap();
     assert!(!hub.list(&url).unwrap().is_empty());
+}
+
+/// #2465: a server with an RSA host key alone is asked about and signed in to like any other.
+#[test]
+fn a_server_with_only_an_rsa_host_key_is_signed_in_to() {
+    let (root, _root) = temp_dir("rsa-root");
+    let (cache, _cache) = temp_dir("rsa-cache");
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    let port = crate::testing::serve_sftp_rsa(root, false);
+    let hub = remotes(&cache);
+    let url = RemoteUrl::from_path(Path::new(&format!("sftp://{USER}@127.0.0.1:{port}/"))).unwrap();
+    match hub.list(&url) {
+        Err(RemoteError::HostKeyUnknown(key)) => {
+            assert_eq!(key.algorithm, "ssh-rsa");
+            hub.trust(&key).unwrap();
+        }
+        other => panic!("expected an unknown host key, got {other:?}"),
+    }
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    assert_eq!(hub.list(&url).unwrap().len(), 1);
+}
+
+/// ... and one that signs with it in SHA-1 only is connected to once the user allowed that for the
+/// location, and not again after they took it back.
+#[test]
+fn a_sha1_signature_is_taken_only_where_the_user_allowed_it() {
+    let (root, _root) = temp_dir("sha1-root");
+    let (cache, _cache) = temp_dir("sha1-cache");
+    let port = crate::testing::serve_sftp_rsa(root, true);
+    let hub = remotes(&cache);
+    let url = RemoteUrl::from_path(Path::new(&format!("sftp://{USER}@127.0.0.1:{port}/"))).unwrap();
+    let refused = hub.list(&url).unwrap_err();
+    assert!(matches!(refused, RemoteError::OldHostKey), "{refused:?}");
+    assert_eq!(
+        refused.fail_kind(),
+        arke_core::net::FailKind::NeedsLogin,
+        "the dialog is where it is allowed"
+    );
+    hub.set_insecure_allowed(&url, true);
+    match hub.list(&url) {
+        Err(RemoteError::HostKeyUnknown(key)) => hub.trust(&key).unwrap(),
+        other => panic!("expected an unknown host key, got {other:?}"),
+    }
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    hub.set_insecure_allowed(&url, false);
+    hub.disconnect(&url);
+    assert!(matches!(hub.list(&url), Err(RemoteError::OldHostKey)));
 }
 
 /// #1628: with the password left empty the SSH agent's keys are tried, and when the server takes
@@ -86,6 +136,61 @@ fn an_empty_password_says_when_no_agent_key_was_taken() {
     ] {
         assert_ne!(err.to_string(), bare, "{err:?}");
         assert_eq!(err.fail_kind(), arke_core::net::FailKind::NeedsLogin);
+    }
+}
+
+/// #1999: a copy keeps its original's date, up to an SFTP server and an FTP one with MFMT, and
+/// back down.
+#[test]
+fn a_copy_keeps_the_originals_date_both_ways() {
+    let (root, _root) = temp_dir("dates-root");
+    let (cache, _cache) = temp_dir("dates-cache");
+    let source = cache.join("source.txt");
+    std::fs::write(&source, b"abc").unwrap();
+    let then = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    arke_core::fs::set_modified(&source, then).unwrap();
+    let modified = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+    let hub = remotes(&cache);
+
+    for kind in ["sftp", "ftp"] {
+        let folder = root.join(kind);
+        std::fs::create_dir(&folder).unwrap();
+        let port = if kind == "sftp" {
+            serve(folder.clone(), 9)
+        } else {
+            serve_ftp(
+                folder.clone(),
+                FtpOptions {
+                    mfmt: true,
+                    ..FtpOptions::default()
+                },
+            )
+            .port
+        };
+        let url =
+            RemoteUrl::from_path(Path::new(&format!("{kind}://{USER}@127.0.0.1:{port}/"))).unwrap();
+        if let Err(RemoteError::HostKeyUnknown(key)) = hub.list(&url) {
+            hub.trust(&key).unwrap();
+        }
+        hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+
+        let mut data: &[u8] = b"abc";
+        hub.upload_file(&source, &url.join("up.txt"), &mut data, 3, &NoProgress)
+            .unwrap();
+        assert_eq!(modified(&folder.join("up.txt")), then, "{kind}");
+        hub.mkdir(&url.join("dir")).unwrap();
+        hub.set_modified(&url.join("dir"), then);
+        assert_eq!(modified(&folder.join("dir")), then, "{kind}");
+
+        let listed = hub.stat(&url.join("up.txt")).unwrap().modified;
+        assert!(listed.is_some(), "{kind}");
+        let down = cache.join(format!("{kind}-down.txt"));
+        // Over a file that is there, too.
+        for _ in 0..2 {
+            hub.download_file(&url.join("up.txt"), &down, listed, &NoProgress)
+                .unwrap();
+            assert_eq!(Some(modified(&down)), listed, "{kind}");
+        }
     }
 }
 
@@ -178,7 +283,7 @@ fn browses_and_changes_a_real_sftp_server() {
         .unwrap();
     assert!(root.join("new").join("moved.bin").is_file());
     let down = cache.join("down.bin");
-    hub.download_file(&url.join("new/moved.bin"), &down, &NoProgress)
+    hub.download_file(&url.join("new/moved.bin"), &down, None, &NoProgress)
         .unwrap();
     assert_eq!(std::fs::read(&down).unwrap(), b"uploaded bytes");
     hub.delete(&url.join("new"), &NoProgress).unwrap();
@@ -232,8 +337,33 @@ fn unreachable_servers_fail_fast() {
     let started = std::time::Instant::now();
     assert!(matches!(hub.list(&url), Err(RemoteError::Unreachable(_))));
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    let bad = RemoteUrl::from_path(Path::new("sftp://u@arke-test.invalid/")).unwrap();
-    assert!(matches!(hub.list(&bad), Err(RemoteError::NoSuchHost(_))));
+    let sftp = RemoteUrl::from_path(Path::new("sftp://u@arke-test.invalid/")).unwrap();
+    let ftp = RemoteUrl::from_path(Path::new("ftp://arke-test.invalid/")).unwrap();
+    assert!(matches!(hub.list(&ftp), Err(RemoteError::Insecure)));
+    hub.set_insecure_allowed(&ftp, true);
+    for bad in [&sftp, &ftp] {
+        let started = std::time::Instant::now();
+        assert!(matches!(hub.list(bad), Err(RemoteError::NoSuchHost(_))));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+}
+
+#[test]
+fn only_the_reserved_final_label_skips_name_resolution() {
+    for host in ["invalid", "InVaLid.", "a.b.INVALID.", "server.invalid"] {
+        assert!(
+            matches!(crate::check_dns_name(host), Err(RemoteError::NoSuchHost(h)) if h == host)
+        );
+    }
+    for host in [
+        "notinvalid",
+        "invalid.local",
+        "server.invalid.lan.",
+        "127.0.0.1",
+        "::1",
+    ] {
+        assert!(crate::check_dns_name(host).is_ok());
+    }
 }
 
 /// WebDAV through the real WinHTTP transport against the local test server.
@@ -573,7 +703,7 @@ fn browses_and_changes_an_ftp_server_in_every_listing_layout() {
         )
         .unwrap();
         let down = cache.join("down.bin");
-        hub.download_file(&url.join("new/moved.bin"), &down, &NoProgress)
+        hub.download_file(&url.join("new/moved.bin"), &down, None, &NoProgress)
             .unwrap();
         assert_eq!(std::fs::read(&down).unwrap(), b"second");
         hub.delete(&url.join("new"), &NoProgress).unwrap();
@@ -684,6 +814,84 @@ fn an_ftp_upload_that_is_cut_off_leaves_no_half_file() {
 }
 
 #[test]
+fn lost_ftp_confirmation_preserves_both_files_and_allows_retry() {
+    // FTP has separate data and control sockets. Even if every byte arrives, the transfer
+    // must not replace the old file when the final server reply cannot be received.
+    struct Disconnect<'a>(&'a crate::testing_ftp::FtpHandle, AtomicU64);
+
+    impl TransferSink for Disconnect<'_> {
+        fn cancelled(&self) -> bool {
+            false
+        }
+
+        fn add_bytes(&self, n: u64) {
+            if n > 0 && self.1.fetch_add(n, Ordering::SeqCst) == 0 {
+                self.0.drop_connections();
+            }
+        }
+    }
+
+    let (root, _root) = temp_dir("ftp-loss");
+    let (cache, _cache) = temp_dir("ftp-loss-cache");
+    let (local, _local) = temp_dir("ftp-loss-local");
+    let server = serve_ftp(
+        root.clone(),
+        FtpOptions {
+            slow: true,
+            ..FtpOptions::default()
+        },
+    );
+    let hub = remotes(&cache);
+    let url = ftp_url(server.port, Some(USER));
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    let target = url.join("target.bin");
+    let remote = root.join("target.bin");
+    let source = local.join("source.bin");
+    let dest = local.join("download.bin");
+    let contents = vec![37u8; 160 * 1024];
+    std::fs::write(&source, &contents).unwrap();
+    std::fs::write(&remote, b"previous remote").unwrap();
+    std::fs::write(&dest, b"previous local").unwrap();
+    std::fs::write(root.join("finished.bin"), b"finished").unwrap();
+    let upload = |sink: &dyn TransferSink| {
+        hub.upload_file(
+            &source,
+            &target,
+            &mut std::fs::File::open(&source).unwrap(),
+            contents.len() as u64,
+            sink,
+        )
+    };
+    let cut = Disconnect(&server, AtomicU64::new(0));
+    let result = upload(&cut);
+    assert!(cut.1.load(Ordering::SeqCst) > 0);
+    assert!(matches!(result, Err(RemoteError::Lost)), "{result:?}");
+    assert_eq!(std::fs::read(&source).unwrap(), contents);
+    assert_eq!(std::fs::read(&remote).unwrap(), b"previous remote");
+    assert!(no_upload_leftovers(&root));
+    upload(&NoProgress).unwrap();
+    assert_eq!(std::fs::read(&remote).unwrap(), contents);
+
+    let cut = Disconnect(&server, AtomicU64::new(0));
+    let result = hub.download_file(&target, &dest, None, &cut);
+    assert!(cut.1.load(Ordering::SeqCst) > 0);
+    assert!(matches!(result, Err(RemoteError::Lost)), "{result:?}");
+    assert_eq!(std::fs::read(&dest).unwrap(), b"previous local");
+    assert_eq!(std::fs::read(&remote).unwrap(), contents);
+    assert_eq!(std::fs::read_dir(&local).unwrap().count(), 2);
+    hub.download_file(&target, &dest, None, &NoProgress)
+        .unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), contents);
+    assert_eq!(std::fs::read(&source).unwrap(), contents);
+    assert_eq!(
+        std::fs::read(root.join("finished.bin")).unwrap(),
+        b"finished"
+    );
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(&local).unwrap().count(), 2);
+}
+
+#[test]
 fn an_ftp_download_stops_at_a_cancel_and_leaves_nothing() {
     let (root, _root) = temp_dir("ftp-stop");
     let (cache, _cache) = temp_dir("ftp-stop-cache");
@@ -700,7 +908,7 @@ fn an_ftp_download_stops_at_a_cancel_and_leaves_nothing() {
     hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
     let dest = cache.join("big.bin");
     let started = std::time::Instant::now();
-    let result = hub.download_file(&url.join("big.bin"), &dest, &StopAfter::new(8_000));
+    let result = hub.download_file(&url.join("big.bin"), &dest, None, &StopAfter::new(8_000));
     assert!(matches!(result, Err(RemoteError::Cancelled)), "{result:?}");
     assert!(started.elapsed() < std::time::Duration::from_millis(1500));
     assert!(!dest.exists(), "a download that stopped is not kept");
@@ -815,7 +1023,6 @@ fn works_against_a_real_ftp_server() {
 /// without.
 #[test]
 #[ignore = "benchmark; run manually"]
-#[expect(clippy::print_stdout, reason = "the result")]
 fn sftp_speed() {
     let (root, _root) = temp_dir("speed");
     let (cache, _cache) = temp_dir("speed-cache");
@@ -826,21 +1033,46 @@ fn sftp_speed() {
         Err(RemoteError::HostKeyUnknown(key)) => hub.trust(&key).unwrap(),
         other => panic!("expected an unknown host key, got {other:?}"),
     }
-    let median = |what: &str, times: usize, run: &dyn Fn()| {
-        let mut took: Vec<_> = (0..times)
-            .map(|_| {
-                let started = std::time::Instant::now();
-                run();
-                started.elapsed()
-            })
-            .collect();
-        took.sort();
-        println!("{what}: median {:?}, best {:?}", took[times / 2], took[0]);
-    };
     median("sign in", 21, &|| {
         hub.disconnect(&url);
         hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
     });
+    up_and_down(&hub, &url, &cache);
+}
+
+/// [`sftp_speed`] over FTP, which nothing encrypts: what is timed is this crate's own code.
+#[test]
+#[ignore = "benchmark; run manually"]
+fn ftp_speed() {
+    let (root, _root) = temp_dir("ftp-speed");
+    let (cache, _cache) = temp_dir("ftp-speed-cache");
+    let server = serve_ftp(root, FtpOptions::default());
+    let url = RemoteUrl::from_path(Path::new(&format!(
+        "ftp://{USER}@127.0.0.1:{}/",
+        server.port
+    )))
+    .unwrap();
+    let hub = remotes(&cache);
+    hub.sign_in(&url, Some(PASSWORD.into()), false).unwrap();
+    up_and_down(&hub, &url, &cache);
+}
+
+/// Prints how long `run` takes, the median and the best of `times`.
+#[expect(clippy::print_stdout, reason = "the result of a benchmark")]
+fn median(what: &str, times: usize, run: &dyn Fn()) {
+    let mut took: Vec<_> = (0..times)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            run();
+            started.elapsed()
+        })
+        .collect();
+    took.sort();
+    println!("{what}: median {:?}, best {:?}", took[times / 2], took[0]);
+}
+
+/// Times 256 MB to the server and back.
+fn up_and_down(hub: &Remotes, url: &RemoteUrl, cache: &Path) {
     let data = vec![7u8; 256 * 1024 * 1024];
     let file = url.join("big.bin");
     median("256 MB up", 7, &|| {
@@ -850,7 +1082,7 @@ fn sftp_speed() {
     });
     let dest = cache.join("big.bin");
     median("256 MB down", 7, &|| {
-        hub.download_file(&file, &dest, &NoProgress).unwrap();
+        hub.download_file(&file, &dest, None, &NoProgress).unwrap();
     });
 }
 
@@ -1114,7 +1346,7 @@ fn a_real_phone_takes_every_change() {
     holds("listed again, asked anew", &mine, &all);
     let dest = cache.join("back.bin");
     does("read the 24 MB back", &|| {
-        hub.download_file(&mine.join("big.bin"), &dest, &NoProgress)
+        hub.download_file(&mine.join("big.bin"), &dest, None, &NoProgress)
     });
     step(
         "it is the same",
@@ -1138,7 +1370,7 @@ fn a_real_phone_takes_every_change() {
     does("copy into a folder", &|| {
         // As the shell does it: by way of the PC.
         let here = cache.join("copied.txt");
-        hub.download_file(&b, &here, &NoProgress)?;
+        hub.download_file(&b, &here, None, &NoProgress)?;
         write(&inner.join(&name), &std::fs::read(&here)?, &NoProgress)
     });
     holds("the copy is there", &inner, &[&name]);

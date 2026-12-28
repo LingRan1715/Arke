@@ -1,9 +1,14 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: a setting that differs from its default is marked and can be put back, one row at a
 //! time ("↺", its menu), by page or all at once, with a confirmation and "Undo"
 //! (`workspace/settings_panel/reset.rs`).
 
+use super::kit::press;
 use super::*;
-use crate::settings::{Settings, SettingsStore, SortBy, ThemeMode};
+use crate::settings::{Settings, SettingsStore, ThemeMode};
 
 /// A window on `C:\r` with `change` made to the settings and Settings open, tall enough for the
 /// longest page.
@@ -13,6 +18,10 @@ fn settings_with(
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\r", vec![file("a.txt", 1)]);
+    // Start from a clean, current profile so only the options below count as changed.
+    cx.update(|cx| {
+        SettingsStore::global(cx);
+    });
     let (ws, cx) = setup_workspace(cx, fs, r"C:\r");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\r"));
@@ -50,12 +59,6 @@ fn focused(cx: &mut VisualTestContext) -> (String, String) {
     let screen = screen::Screen::read(cx);
     let node = screen.focused().expect("something has the keyboard");
     (node.role().to_owned(), node.label().to_owned())
-}
-
-/// Presses and releases `key`: a control is pressed on the release of Space or Enter.
-fn press(cx: &mut VisualTestContext, key: &'static str) {
-    cx.simulate_keystrokes(key);
-    super::dialog_keys::release(cx, key);
 }
 
 /// The open confirmation's title, if one is shown.
@@ -182,12 +185,13 @@ fn reset_all_asks_keeps_the_users_lists_and_can_be_undone(cx: &mut TestAppContex
     let kept = favorites.clone();
     let (_ws, cx) = settings_with(cx, move |s| {
         s.show_hidden = true;
-        s.sort_by = SortBy::Size;
+        s.sort_by = SortColumn::Size;
         s.theme = ThemeMode::Dark;
         s.favorites = kept;
         s.shortcuts
             .insert("go_up".to_owned(), vec!["alt-u".to_owned()]);
     });
+    settings_category(cx, &t!("settings.page_general"));
     let shortcuts = settings(cx).shortcuts;
     assert_eq!(shown_page(cx), Some(t!("settings.title").into_owned()));
 
@@ -221,7 +225,7 @@ fn reset_all_asks_keeps_the_users_lists_and_can_be_undone(cx: &mut TestAppContex
     let s = settings(cx);
     assert_eq!(
         (s.show_hidden, s.sort_by, s.theme),
-        (true, SortBy::Size, ThemeMode::Dark),
+        (true, SortColumn::Size, ThemeMode::Dark),
         "Undo brings them back"
     );
     assert_eq!(s.favorites, favorites);
@@ -233,12 +237,13 @@ fn reset_all_asks_keeps_the_users_lists_and_can_be_undone(cx: &mut TestAppContex
 fn reset_this_page_resets_only_its_settings(cx: &mut TestAppContext) {
     let (_ws, cx) = settings_with(cx, |s| {
         s.show_hidden = true;
-        s.sort_by = SortBy::Size;
+        s.sort_by = SortColumn::Size;
         s.theme = ThemeMode::Dark;
     });
+    settings_category(cx, &t!("settings.page_general"));
     assert!(
         cx.debug_bounds("settings-reset-page").is_none(),
-        "General has no changes"
+        "Import and export has no changes"
     );
     settings_category(cx, &t!("settings.page_browsing"));
     screen::connect(cx);
@@ -263,6 +268,32 @@ fn reset_this_page_resets_only_its_settings(cx: &mut TestAppContext) {
         focused(cx),
         ("Button".to_owned(), t!("settings.reset_undo").into_owned())
     );
+}
+
+#[gpui::test]
+fn resetting_a_visible_neighbour_uses_that_sections_settings_and_undo(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_with(cx, |s| {
+        s.studio.components.speed = false;
+        s.studio.components.media = false;
+    });
+    settings_category(cx, &t!("studio.transfers"));
+    let link = "settings-reset-section-QuickPreview";
+    let visible = cx
+        .debug_bounds(link)
+        .expect("the next section has its own reset");
+    assert!(
+        cx.debug_bounds("settings-body")
+            .unwrap()
+            .contains(&visible.center())
+    );
+    click_drawn(cx, link);
+    assert!(asked(cx).is_some());
+    click_at(cx, "settings-reset-confirm".to_owned());
+    let components = settings(cx).studio.components;
+    assert!(!components.speed && components.media);
+    click_at(cx, "settings-reset-undo".to_owned());
+    let components = settings(cx).studio.components;
+    assert!(!components.speed && !components.media);
 }
 
 /// Changing a shortcut marks its row like a changed setting; its "↺" gives the default keys back.

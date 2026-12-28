@@ -1,0 +1,428 @@
+Limen: clear system backdrops on solid windows and round custom frames on software desktops.
+
+diff --git a/src/corners.rs b/src/corners.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c1ac4e54a47001405c3108ea5d38b3689e686ad
+--- /dev/null
++++ b/src/corners.rs
+@@ -0,0 +1,184 @@
++// Copyright (C) 2026 LingRan1715
++// SPDX-License-Identifier: AGPL-3.0-only
++
++//! Native Windows 11 corners when possible. A software desktop (including basic
++//! Hyper-V) can accept the DWM preference without actually rounding the frame.
++
++use std::{cell::Cell, sync::OnceLock};
++
++use windows::{
++    Win32::{
++        Foundation::{HWND, RECT},
++        Graphics::{Dwm::*, Gdi::*},
++        System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
++        UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
++    },
++    core::{BOOL, s, w},
++};
++
++use crate::{WindowsWindowInner, software_adapter, windows_build_number};
++
++fn hyper_v_guest() -> bool {
++    // A basic Hyper-V console can expose a display adapter without DXGI's
++    // software flag. Check the guest's model, never the host's hypervisor bit.
++    static GUEST: OnceLock<bool> = OnceLock::new();
++    *GUEST.get_or_init(|| {
++        windows_registry::LOCAL_MACHINE
++            .open(r"HARDWARE\DESCRIPTION\System\BIOS")
++            .and_then(|bios| bios.get_string("SystemProductName"))
++            .is_ok_and(|model| model.trim().eq_ignore_ascii_case("Virtual Machine"))
++    })
++}
++
++fn limited_desktop() -> bool {
++    software_adapter() || unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 || hyper_v_guest()
++}
++
++/// The system backdrop API first appeared in Windows 11 22H2.
++pub fn needs_material_fallback() -> bool {
++    windows_build_number() < 22621 || limited_desktop()
++}
++
++#[derive(Default)]
++pub(crate) struct WindowCorners {
++    fallback: Cell<bool>,
++    updating: Cell<bool>,
++    applied: Cell<Option<Shape>>,
++}
++
++impl WindowCorners {
++    pub(crate) fn install(&self, hwnd: HWND, custom_frame: bool) {
++        let preference = DWMWCP_ROUND;
++        let native = windows_build_number() >= 22000
++            && unsafe {
++                DwmSetWindowAttribute(
++                    hwnd,
++                    DWMWA_WINDOW_CORNER_PREFERENCE,
++                    (&raw const preference).cast(),
++                    size_of_val(&preference) as u32,
++                )
++            }
++            .is_ok();
++        self.fallback
++            .set(custom_frame && (!native || limited_desktop()));
++    }
++
++    pub(crate) fn uses_region(&self) -> bool {
++        self.fallback.get()
++    }
++}
++
++impl WindowsWindowInner {
++    pub(crate) fn update_corners(&self, hwnd: HWND) {
++        let corners = &self.corners;
++        if !corners.uses_region() || corners.updating.get() || unsafe { IsIconic(hwnd) }.as_bool() {
++            return;
++        }
++        let shape = if self.state.is_fullscreen() || self.state.is_maximized() || snapped(hwnd) {
++            None
++        } else {
++            Shape::for_window(hwnd)
++        };
++        if shape == corners.applied.get() {
++            return;
++        }
++        // Setting a region sends synchronous position messages. Do not re-enter
++        // this update or let a failed resize leave the previous, smaller clip.
++        corners.updating.set(true);
++        let region = shape.and_then(Shape::region);
++        let redraw = unsafe { IsWindowVisible(hwnd) }.as_bool();
++        if unsafe { SetWindowRgn(hwnd, region, redraw) } != 0 {
++            // The system now owns the region.
++            corners.applied.set(region.and(shape));
++        } else if let Some(region) = region {
++            unsafe {
++                let _ = DeleteObject(region.into());
++            }
++            if unsafe { SetWindowRgn(hwnd, None, redraw) } != 0 {
++                corners.applied.set(None);
++            }
++        }
++        corners.updating.set(false);
++    }
++}
++
++// Optional since the oldest supported Windows (1809) predates IsWindowArranged.
++fn snapped(hwnd: HWND) -> bool {
++    type IsArranged = unsafe extern "system" fn(HWND) -> BOOL;
++    static ARRANGED: OnceLock<Option<IsArranged>> = OnceLock::new();
++    let arranged = ARRANGED.get_or_init(|| unsafe {
++        let user32 = GetModuleHandleW(w!("user32.dll")).ok()?;
++        let proc = GetProcAddress(user32, s!("IsWindowArranged"))?;
++        Some(std::mem::transmute::<
++            unsafe extern "system" fn() -> isize,
++            IsArranged,
++        >(proc))
++    });
++    arranged.is_some_and(|check| unsafe { check(hwnd) }.as_bool())
++}
++
++#[derive(Clone, Copy, PartialEq)]
++struct Shape {
++    width: i32,
++    height: i32,
++    radius: i32,
++}
++
++impl Shape {
++    fn for_window(hwnd: HWND) -> Option<Self> {
++        let mut outer = RECT::default();
++        unsafe { GetWindowRect(hwnd, &mut outer) }.ok()?;
++        let width = outer.right - outer.left;
++        let height = outer.bottom - outer.top;
++        let radius = ((unsafe { GetDpiForWindow(hwnd) } as i32 * 8 + 48) / 96).max(1);
++        if width <= 2 * radius || height <= 2 * radius {
++            return None;
++        }
++        Some(Self {
++            width,
++            height,
++            radius,
++        })
++    }
++
++    fn region(self) -> Option<HRGN> {
++        let diameter = self.radius * 2;
++        let region = unsafe {
++            CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1, diameter, diameter)
++        };
++        (!region.is_invalid()).then_some(region)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn rounds_all_four_visible_corners_and_keeps_the_resize_edges() {
++        for radius in [8, 10, 12, 16] {
++            let shape = Shape {
++                width: 814,
++                height: 607,
++                radius,
++            };
++            let region = shape.region().expect("rounded region");
++            let inside = |x, y| unsafe { PtInRegion(region, x, y).as_bool() };
++            let cut = [(0, 0), (813, 0), (0, 606), (813, 606)].map(|(x, y)| !inside(x, y));
++            let kept = [
++                (0, 300),
++                (813, 300),
++                (400, 0),
++                (400, 606),
++                (radius, 0),
++                (0, radius),
++            ]
++            .map(|(x, y)| inside(x, y));
++            let outside = inside(814, 300) || inside(400, 607);
++            assert!(unsafe { DeleteObject(region.into()) }.as_bool());
++            assert_eq!(cut, [true; 4]);
++            assert_eq!(kept, [true; 6]);
++            assert!(!outside);
++        }
++    }
++}
+diff --git a/src/directx_devices.rs b/src/directx_devices.rs
+index 36e5b2041c2968621c9d843310cab0920fee2182..36c0dde4cd29bfbd8b7624c5ac55e4d6b12608c2 100644
+--- a/src/directx_devices.rs
++++ b/src/directx_devices.rs
+@@ -15,8 +15,8 @@ use windows::Win32::{
+         },
+         // Arke: `IDXGIDevice3` for `release_idle_memory`.
+         Dxgi::{
+-            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
+-            IDXGIAdapter1, IDXGIDevice3, IDXGIFactory6,
++            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG,
++            DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIDevice3, IDXGIFactory6,
+         },
+     },
+ };
+@@ -47,6 +47,12 @@ pub(crate) fn try_to_recover_from_device_lost<T>(mut f: impl FnMut() -> Result<T
+ /// Arke: the LUID of the adapter the devices were last made on (0 until then), high part over
+ /// low part.
+ static ADAPTER_LUID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static SOFTWARE_ADAPTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Limen: whether the selected adapter itself reports software rendering.
++pub(crate) fn software_adapter() -> bool {
++    SOFTWARE_ADAPTER.load(std::sync::atomic::Ordering::Relaxed)
++}
+ 
+ /// Arke: the LUID of the graphics adapter windows render with (`LUID::HighPart` in the upper 32
+ /// bits), so another process can make textures this one can open (see `gpui::SharedTexture`);
+@@ -87,6 +93,10 @@ impl DirectXDevices {
+         }
+         // Arke: which adapter renders, for processes that share textures with this one.
+         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
++            SOFTWARE_ADAPTER.store(
++                desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
++                std::sync::atomic::Ordering::Relaxed,
++            );
+             let luid = desc.AdapterLuid;
+             ADAPTER_LUID.store(
+                 (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+diff --git a/src/events.rs b/src/events.rs
+index c80ae9793874255ecd7449817d5c87ec10113bb8..39c77a67ff852b7fb3f5dcaa51fc56b56aff282b 100644
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -292,6 +292,7 @@ impl WindowsWindowInner {
+ 
+         // zed#63821: maximizing or restoring changes whether there is a border at all.
+         self.update_frame_margins(handle);
++        self.update_corners(handle);
+         self.update_top_border();
+ 
+         let width = lparam.loword().max(1) as i32;
+@@ -358,6 +359,7 @@ impl WindowsWindowInner {
+     }
+ 
+     fn handle_size_move_loop_exit(&self, handle: HWND) -> Option<isize> {
++        self.update_corners(handle);
+         unsafe {
+             KillTimer(Some(handle), SIZE_MOVE_LOOP_TIMER_ID).log_err();
+         }
+@@ -1210,6 +1212,13 @@ impl WindowsWindowInner {
+             return None;
+         }
+ 
++        // A window region includes the normally invisible frame. Draw to its
++        // edges so resizing cannot reveal square client corners inside the arc.
++        // resize_border_at already handles a zero inset on all four sides.
++        if self.corners.uses_region() && !self.state.is_maximized() {
++            return Some(0);
++        }
++
+         unsafe {
+             let params = lparam.0 as *mut NCCALCSIZE_PARAMS;
+             let saved_top = (*params).rgrc[0].top;
+@@ -1480,6 +1489,7 @@ impl WindowsWindowInner {
+             }
+         }
+ 
++        self.update_corners(handle);
+         Some(0)
+     }
+ 
+@@ -3092,7 +3102,7 @@ const fn button_bit(button: MouseButton) -> u8 {
+     }
+ }
+ 
+-fn notify_frame_changed(handle: HWND) {
++pub(crate) fn notify_frame_changed(handle: HWND) {
+     unsafe {
+         SetWindowPos(
+             handle,
+diff --git a/src/gpui_windows.rs b/src/gpui_windows.rs
+index 1e3b44e99cf795e2738dd91fb57b93a17aff221e..56f87a956226d36bdd5f3a059e7a8f256b1e6b6e 100644
+--- a/src/gpui_windows.rs
++++ b/src/gpui_windows.rs
+@@ -2,6 +2,7 @@
+ 
+ mod clipboard;
+ mod close_steps;
++mod corners;
+ mod destination_list;
+ mod dialog;
+ mod direct_manipulation;
+@@ -50,6 +51,7 @@ pub(crate) use vsync::*;
+ pub(crate) use window::*;
+ pub(crate) use wrapper::*;
+ 
++pub use corners::needs_material_fallback;
+ pub use platform::WindowsPlatform;
+ // Arke: the adapter windows render with, for textures other processes share (`gpui::SharedTexture`),
+ // and a way to wait for the devices made ahead, no longer than the first window does.
+diff --git a/src/window.rs b/src/window.rs
+index 2da36bad581033d8c6bbac87b5f24aa89b80e318..f105e173d802541ea769d049cfbf8736c6c0e35d 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -129,6 +129,7 @@ pub struct WindowsWindowState {
+ 
+ pub(crate) struct WindowsWindowInner {
+     hwnd: HWND,
++    pub(crate) corners: crate::corners::WindowCorners,
+     pub(crate) dialog_owner: Rc<crate::dialog::DialogOwner>,
+     drop_target_helper: IDropTargetHelper,
+     pub(crate) state: WindowsWindowState,
+@@ -348,6 +349,7 @@ impl WindowsWindowInner {
+         Ok(Rc::new(Self {
+             hwnd,
+             dialog_owner: crate::dialog::DialogOwner::new(hwnd),
++            corners: Default::default(),
+             drop_target_helper: context.drop_target_helper.clone(),
+             state,
+             handle: context.handle,
+@@ -831,6 +833,15 @@ impl WindowsWindow {
+         set_non_rude_hwnd(hwnd, true);
+         // zed#63821: a dark DWM frame for the Windows 10 top border.
+         configure_dwm_dark_mode(hwnd, appearance, this.needs_win10_top_border());
++        if params.titlebar.is_some()
++            && matches!(params.kind, WindowKind::Normal | WindowKind::Dialog)
++        {
++            this.corners.install(hwnd, this.hide_title_bar);
++            if this.corners.uses_region() {
++                crate::events::notify_frame_changed(hwnd);
++            }
++            this.update_corners(hwnd);
++        }
+         this.state.border_offset.update(hwnd)?;
+         let placement =
+             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
+@@ -1218,35 +1229,30 @@ impl PlatformWindow for WindowsWindow {
+     }
+ 
+     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
+-        self.state.background_appearance.set(background_appearance);
++        let previous = self
++            .state
++            .background_appearance
++            .replace(background_appearance);
+         let hwnd = self.0.hwnd;
+ 
+-        // using Dwm APIs for Mica and MicaAlt backdrops.
+-        // others follow the set_window_composition_attribute approach
+-        match background_appearance {
+-            WindowBackgroundAppearance::Opaque => {
+-                set_window_composition_attribute(hwnd, None, 0);
++        // Limen: the legacy accent policy doesn't clear a system backdrop.
++        use WindowBackgroundAppearance::*;
++        let (color, state) = match background_appearance {
++            MicaBackdrop => return dwm_set_window_composition_attribute(hwnd, DWMSBT_MAINWINDOW),
++            MicaAltBackdrop => {
++                return dwm_set_window_composition_attribute(hwnd, DWMSBT_TABBEDWINDOW);
+             }
+-            WindowBackgroundAppearance::Transparent => {
+-                set_window_composition_attribute(hwnd, None, 2);
+-            }
+-            WindowBackgroundAppearance::Blurred => {
+-                set_window_composition_attribute(hwnd, Some((0, 0, 0, 0)), 4);
+-            }
+-            WindowBackgroundAppearance::MicaBackdrop => {
+-                // DWMSBT_MAINWINDOW => MicaBase
+-                dwm_set_window_composition_attribute(hwnd, 2);
+-            }
+-            WindowBackgroundAppearance::MicaAltBackdrop => {
+-                // DWMSBT_TABBEDWINDOW => MicaAlt
+-                dwm_set_window_composition_attribute(hwnd, 4);
+-            }
+-            // Arke: DWMSBT_TRANSIENTWINDOW => Acrylic. Like Mica, Windows shows it opaque while
+-            // the window is inactive.
+-            WindowBackgroundAppearance::AcrylicBackdrop => {
+-                dwm_set_window_composition_attribute(hwnd, 3);
++            AcrylicBackdrop => {
++                return dwm_set_window_composition_attribute(hwnd, DWMSBT_TRANSIENTWINDOW);
+             }
++            Opaque => (None, 0),
++            Transparent => (None, 2),
++            Blurred => (Some((0, 0, 0, 0)), 4),
++        };
++        if matches!(previous, MicaBackdrop | MicaAltBackdrop | AcrylicBackdrop) {
++            dwm_set_window_composition_attribute(hwnd, DWMSBT_NONE);
+         }
++        set_window_composition_attribute(hwnd, color, state);
+     }
+ 
+     fn minimize(&self) {
+@@ -2588,28 +2594,20 @@ fn retrieve_window_placement(
+     Ok(placement)
+ }
+ 
+-fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: u32) {
+-    let mut version = unsafe { std::mem::zeroed() };
+-    let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
+-
+-    // DWMWA_SYSTEMBACKDROP_TYPE is available only on version 22621 or later
+-    // using SetWindowCompositionAttributeType as a fallback
+-    if !status.is_ok() || version.dwBuildNumber < 22621 {
++fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: DWM_SYSTEMBACKDROP_TYPE) {
++    if windows_build_number() < 22621 {
+         return;
+     }
+ 
+     unsafe {
+-        let result = DwmSetWindowAttribute(
++        DwmSetWindowAttribute(
+             hwnd,
+             DWMWA_SYSTEMBACKDROP_TYPE,
+-            &backdrop_type as *const _ as *const _,
++            (&raw const backdrop_type).cast(),
+             std::mem::size_of_val(&backdrop_type) as u32,
+-        );
+-
+-        if !result.is_ok() {
+-            return;
+-        }
++        )
+     }
++    .log_err();
+ }
+ 
+ fn set_window_composition_attribute(hwnd: HWND, color: Option<Color>, state: u32) {

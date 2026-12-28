@@ -45,7 +45,7 @@ impl std::ops::Deref for WindowsWindow {
 pub struct WindowsWindowState {
     pub origin: Cell<Point<Pixels>>,
     pub logical_size: Cell<Size<Pixels>>,
-    pub min_size: Option<Size<Pixels>>,
+    pub min_size: Cell<Option<Size<Pixels>>>,
     pub fullscreen_restore_bounds: Cell<Bounds<Pixels>>,
     pub border_offset: WindowBorderOffset,
     pub appearance: Cell<WindowAppearance>,
@@ -71,6 +71,9 @@ pub struct WindowsWindowState {
     /// Arke: whether the last `WM_KEYDOWN` or `WM_SYSKEYDOWN` was the keyboard repeating a held
     /// key. An input method that took the key (`VK_PROCESSKEY`) gives no key event, only its text.
     pub last_key_down_repeated: Cell<bool>,
+    /// Arke: whether the last key message was Alt let go, so that a character after it is one of
+    /// the number pad's (Alt+0233).
+    pub text_is_alt_code: Cell<bool>,
     pub hovered: Cell<bool>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
@@ -117,6 +120,8 @@ pub struct WindowsWindowState {
     /// Arke: the window's placement when it went fullscreen, put back when it leaves.
     fullscreen_placement: Cell<Option<WINDOWPLACEMENT>>,
     initial_placement: Cell<Option<WindowOpenStatus>>,
+    /// Arke: the placement `calculate_window_bounds` goes by.
+    last_placement: LastPlacement,
     /// Arke: how a window opened to be shown is shown, once its accessibility adapter exists
     /// (`show_pending`).
     pending_show: Cell<Option<WINDOWPLACEMENT>>,
@@ -127,6 +132,7 @@ pub struct WindowsWindowState {
 
 pub(crate) struct WindowsWindowInner {
     hwnd: HWND,
+    pub(crate) corners: crate::corners::WindowCorners,
     pub(crate) dialog_owner: Rc<crate::dialog::DialogOwner>,
     drop_target_helper: IDropTargetHelper,
     pub(crate) state: WindowsWindowState,
@@ -224,7 +230,7 @@ impl WindowsWindowState {
             active: Cell::new(false),
             scale_factor: Cell::new(scale_factor),
             restore_from_minimized: Cell::new(restore_from_minimized),
-            min_size,
+            min_size: Cell::new(min_size),
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
             frames: Arc::new(WindowFrames::new(vsync_wake)),
@@ -235,6 +241,7 @@ impl WindowsWindowState {
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
             last_key_down_repeated: Cell::new(false),
+            text_is_alt_code: Cell::new(false),
             hovered: Cell::new(hovered),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
@@ -252,6 +259,7 @@ impl WindowsWindowState {
             fullscreen: Cell::new(fullscreen),
             fullscreen_placement: Cell::new(None),
             initial_placement: Cell::new(initial_placement),
+            last_placement: LastPlacement::default(),
             pending_show: Cell::new(None),
             hwnd,
             invalidate_devices,
@@ -280,20 +288,7 @@ impl WindowsWindowState {
 
     // Calculate the bounds used for saving and whether the window is maximized.
     fn calculate_window_bounds(&self) -> (Bounds<Pixels>, bool) {
-        let placement = unsafe {
-            let mut placement = WINDOWPLACEMENT {
-                length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            // A window being destroyed has no placement any more: only a live one is worth an
-            // error in the log (Arke: these filled the log on every close).
-            if GetWindowPlacement(self.hwnd, &mut placement).is_err()
-                && IsWindow(Some(self.hwnd)).as_bool()
-            {
-                log::error!("failed to get window placement");
-            }
-            placement
-        };
+        let placement = self.last_placement.read(self.hwnd);
         (
             calculate_client_rect(
                 placement.rcNormalPosition,
@@ -358,6 +353,7 @@ impl WindowsWindowInner {
         Ok(Rc::new(Self {
             hwnd,
             dialog_owner: crate::dialog::DialogOwner::new(hwnd),
+            corners: Default::default(),
             drop_target_helper: context.drop_target_helper.clone(),
             state,
             handle: context.handle,
@@ -714,7 +710,12 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        if !disable_direct_composition {
+        // Arke (#1868): not where it would keep the mouse from the frame a window is resized by.
+        let resized_by_frame =
+            popup.is_none() && params.kind != WindowKind::PopUp && params.is_resizable;
+        if !disable_direct_composition
+            && !(resized_by_frame && frame_needs_redirection_bitmap(windows_build_number()))
+        {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
         }
 
@@ -836,6 +837,15 @@ impl WindowsWindow {
         set_non_rude_hwnd(hwnd, true);
         // zed#63821: a dark DWM frame for the Windows 10 top border.
         configure_dwm_dark_mode(hwnd, appearance, this.needs_win10_top_border());
+        if params.titlebar.is_some()
+            && matches!(params.kind, WindowKind::Normal | WindowKind::Dialog)
+        {
+            this.corners.install(hwnd, this.hide_title_bar);
+            if this.corners.uses_region() {
+                crate::events::notify_frame_changed(hwnd);
+            }
+            this.update_corners(hwnd);
+        }
         this.state.border_offset.update(hwnd)?;
         let placement =
             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
@@ -930,6 +940,10 @@ impl PlatformWindow for WindowsWindow {
 
     fn last_key_down_repeated(&self) -> bool {
         self.state.last_key_down_repeated.get()
+    }
+
+    fn text_is_alt_code(&self) -> bool {
+        self.state.text_is_alt_code.get()
     }
 
     fn window_bounds(&self) -> WindowBounds {
@@ -1218,36 +1232,35 @@ impl PlatformWindow for WindowsWindow {
             .ok();
     }
 
+    fn set_min_size(&self, min: Size<Pixels>) {
+        self.state.min_size.set(Some(min));
+    }
+
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
-        self.state.background_appearance.set(background_appearance);
+        let previous = self
+            .state
+            .background_appearance
+            .replace(background_appearance);
         let hwnd = self.0.hwnd;
 
-        // using Dwm APIs for Mica and MicaAlt backdrops.
-        // others follow the set_window_composition_attribute approach
-        match background_appearance {
-            WindowBackgroundAppearance::Opaque => {
-                set_window_composition_attribute(hwnd, None, 0);
+        // Limen: the legacy accent policy doesn't clear a system backdrop.
+        use WindowBackgroundAppearance::*;
+        let (color, state) = match background_appearance {
+            MicaBackdrop => return dwm_set_window_composition_attribute(hwnd, DWMSBT_MAINWINDOW),
+            MicaAltBackdrop => {
+                return dwm_set_window_composition_attribute(hwnd, DWMSBT_TABBEDWINDOW);
             }
-            WindowBackgroundAppearance::Transparent => {
-                set_window_composition_attribute(hwnd, None, 2);
+            AcrylicBackdrop => {
+                return dwm_set_window_composition_attribute(hwnd, DWMSBT_TRANSIENTWINDOW);
             }
-            WindowBackgroundAppearance::Blurred => {
-                set_window_composition_attribute(hwnd, Some((0, 0, 0, 0)), 4);
-            }
-            WindowBackgroundAppearance::MicaBackdrop => {
-                // DWMSBT_MAINWINDOW => MicaBase
-                dwm_set_window_composition_attribute(hwnd, 2);
-            }
-            WindowBackgroundAppearance::MicaAltBackdrop => {
-                // DWMSBT_TABBEDWINDOW => MicaAlt
-                dwm_set_window_composition_attribute(hwnd, 4);
-            }
-            // Arke: DWMSBT_TRANSIENTWINDOW => Acrylic. Like Mica, Windows shows it opaque while
-            // the window is inactive.
-            WindowBackgroundAppearance::AcrylicBackdrop => {
-                dwm_set_window_composition_attribute(hwnd, 3);
-            }
+            Opaque => (None, 0),
+            Transparent => (None, 2),
+            Blurred => (Some((0, 0, 0, 0)), 4),
+        };
+        if matches!(previous, MicaBackdrop | MicaAltBackdrop | AcrylicBackdrop) {
+            dwm_set_window_composition_attribute(hwnd, DWMSBT_NONE);
         }
+        set_window_composition_attribute(hwnd, color, state);
     }
 
     fn minimize(&self) {
@@ -1787,7 +1800,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        let _busy = crate::ui_activity::event(&crate::ui_activity::DROP);
+        let busy = crate::ui_activity::event(&crate::ui_activity::DROP);
         let idata_obj = pdataobj.ok()?;
         let mut cursor_position = POINT { x: pt.x, y: pt.y };
         // Arke: what the source allows, for the app to keep to (`drop_effect.rs`).
@@ -1816,7 +1829,12 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         // when asked after the button is released, and deletes that folder once the drop
         // returns. When the list changed, the drag is entered again with it, so the drop sees
         // the real files (and can take them before this returns).
-        if let Some(paths) = unsafe { dropped_paths(idata_obj) }
+        // Arke: unless they aren't there yet and the drop can wait for them, asking in the
+        // background (`drop_effect.rs`, #2596).
+        let waits = crate::drop_effect::drop_may_wait()
+            && self.1.borrow().iter().any(|path| !path.exists());
+        if !waits
+            && let Some(paths) = unsafe { dropped_paths(idata_obj) }
             && *self.1.borrow() != paths
         {
             *self.1.borrow_mut() = paths.clone();
@@ -1833,15 +1851,22 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         let input = PlatformInput::FileDrop(FileDropEvent::Submit { position });
         crate::drop_effect::dropping(allowed, || {
             let paths = self.1.borrow().clone();
-            if crate::virtual_drop::is_virtual_drop(&paths)
+            if waits
+                || crate::virtual_drop::is_virtual_drop(&paths)
                 || crate::virtual_drop::is_shell_drop(&paths)
             {
-                // Virtual files, or a drop for the shell: the drop handler takes the data object.
+                // Virtual files, files to wait for, or a drop for the shell: the drop handler
+                // takes the data object.
                 crate::virtual_drop::offered_while(idata_obj, || self.handle_drag_drop(input));
             } else {
                 self.handle_drag_drop(input);
             }
         });
+        // Arke: messages are handled during the wait, each marked as busy on its own.
+        drop(busy);
+        if let Some(wait) = crate::virtual_drop::take_wait() {
+            wait();
+        }
 
         Ok(())
     }
@@ -2075,11 +2100,11 @@ enum WindowOpenState {
 }
 
 /// Arke: the class of normal windows, which other programs find Arke's windows by
-/// (`ahk_class ArkeWindow`). Upstream registers every window as `Zed::Window`.
-const WINDOW_CLASS_NAME: PCWSTR = w!("ArkeWindow");
+/// (`ahk_class LimenWindow`). Upstream registers every window as `Zed::Window`.
+const WINDOW_CLASS_NAME: PCWSTR = w!("LimenWindow");
 /// Arke: the class of every other kind (menus, tooltips, dialogs), so a search for
-/// `ArkeWindow` never lands on a popup.
-const POPUP_CLASS_NAME: PCWSTR = w!("ArkeWindow.Popup");
+/// `LimenWindow` never lands on a popup.
+const POPUP_CLASS_NAME: PCWSTR = w!("LimenWindow.Popup");
 
 /// Arke: the class a window of `kind` is made with.
 fn window_class_for(kind: &WindowKind) -> PCWSTR {
@@ -2365,6 +2390,12 @@ thread_local! {
 /// test answers without asking; nothing during a drag is a title bar or a caption button.
 pub fn begin_modal_drag() -> ModalDragGuard {
     IN_MODAL_DRAG.with(|d| d.set(true));
+    // A finger drags with the mouse pointer under it and its left button held: Windows' loop
+    // follows those and reads no finger (#1621).
+    if let Some(at) = crate::touch_contact() {
+        crate::nudge_cursor_to(at);
+        crate::hold_button(true);
+    }
     // The loop waits for the mouse, which may be over another program the whole time: the UI
     // thread is answering, not stuck in the message that started the drag (see `ui_activity.rs`).
     crate::ui_activity::idle();
@@ -2378,6 +2409,7 @@ pub struct ModalDragGuard(());
 impl Drop for ModalDragGuard {
     fn drop(&mut self) {
         IN_MODAL_DRAG.with(|d| d.set(false));
+        crate::hold_button(false);
     }
 }
 
@@ -2405,10 +2437,15 @@ impl Drop for DispatchingInput {
     }
 }
 
+/// Whether Windows' modal drag loop of a drag out runs on this thread.
+pub(crate) fn in_modal_drag_loop() -> bool {
+    IN_MODAL_DRAG.with(Cell::get)
+}
+
 /// Whether asking the app for a hit test now could only fail: in Windows' modal drag loop, or
 /// inside an input callback.
 pub(crate) fn in_modal_drag() -> bool {
-    IN_MODAL_DRAG.with(Cell::get) || DISPATCHING_INPUT.with(Cell::get) > 0
+    in_modal_drag_loop() || DISPATCHING_INPUT.with(Cell::get) > 0
 }
 
 pub(crate) fn window_from_hwnd(hwnd: HWND) -> Option<Rc<WindowsWindowInner>> {
@@ -2577,28 +2614,20 @@ fn retrieve_window_placement(
     Ok(placement)
 }
 
-fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: u32) {
-    let mut version = unsafe { std::mem::zeroed() };
-    let status = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut version) };
-
-    // DWMWA_SYSTEMBACKDROP_TYPE is available only on version 22621 or later
-    // using SetWindowCompositionAttributeType as a fallback
-    if !status.is_ok() || version.dwBuildNumber < 22621 {
+fn dwm_set_window_composition_attribute(hwnd: HWND, backdrop_type: DWM_SYSTEMBACKDROP_TYPE) {
+    if windows_build_number() < 22621 {
         return;
     }
 
     unsafe {
-        let result = DwmSetWindowAttribute(
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
-            &backdrop_type as *const _ as *const _,
+            (&raw const backdrop_type).cast(),
             std::mem::size_of_val(&backdrop_type) as u32,
-        );
-
-        if !result.is_ok() {
-            return;
-        }
+        )
     }
+    .log_err();
 }
 
 fn set_window_composition_attribute(hwnd: HWND, color: Option<Color>, state: u32) {
@@ -2659,6 +2688,29 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
     }
 }
 
+/// Arke (#1754): a window's placement as it was last read. A window closed from its title bar is
+/// already destroyed when the app hears that it is no longer the active one, and that asks for its
+/// bounds. Upstream answered with an empty rectangle at the top left of the screen, and an app
+/// that saves `window_bounds` as it changes opened its next window there.
+#[derive(Default)]
+struct LastPlacement(Cell<WINDOWPLACEMENT>);
+
+impl LastPlacement {
+    fn read(&self, hwnd: HWND) -> WINDOWPLACEMENT {
+        let mut placement = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetWindowPlacement(hwnd, &mut placement) }.is_ok() {
+            self.0.set(placement);
+        } else if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            // A destroyed window has no placement: only a live one is worth an error in the log.
+            log::error!("failed to get window placement");
+        }
+        self.0.get()
+    }
+}
+
 /// Arke: whether a window placed so is maximized, or is minimized and was maximized before.
 /// Upstream took a minimized one for a window at its restored bounds, so an app that saves
 /// `window_bounds` as it changes lost the maximized state on minimizing.
@@ -2671,7 +2723,7 @@ fn comes_back_maximized(placement: &WINDOWPLACEMENT) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptionClicks, CaptionPress, ClickState, DoubleClickRule, SurfaceRelease,
+        CaptionClicks, CaptionPress, ClickState, DoubleClickRule, LastPlacement, SurfaceRelease,
         comes_back_maximized,
     };
     use gpui::{DevicePixels, MouseButton, point};
@@ -2698,6 +2750,41 @@ mod tests {
         assert!(!placed(SW_SHOWNORMAL, none));
         // Only says something about a minimized window.
         assert!(!placed(SW_SHOWNORMAL, WPF_RESTORETOMAXIMIZED));
+    }
+
+    // Arke (#1754): asked for its bounds once it is gone, a window says where it was.
+    #[test]
+    fn a_destroyed_window_keeps_its_last_placement() -> windows::core::Result<()> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, MoveWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
+        };
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                windows::core::w!("STATIC"),
+                None,
+                WS_OVERLAPPED,
+                10,
+                20,
+                300,
+                200,
+                None,
+                None,
+                None,
+                None,
+            )
+        }?;
+        let last = LastPlacement::default();
+        let at_first = last.read(hwnd).rcNormalPosition;
+        unsafe { MoveWindow(hwnd, 60, 80, 500, 400, false) }?;
+        let moved = last.read(hwnd).rcNormalPosition;
+        assert_ne!(moved, at_first, "a live window is asked each time");
+        let size = (moved.right - moved.left, moved.bottom - moved.top);
+        assert_eq!(size, (500, 400));
+
+        unsafe { DestroyWindow(hwnd) }?;
+        assert_eq!(last.read(hwnd).rcNormalPosition, moved);
+        Ok(())
     }
 
     // Arke: a minimized window gives its swap chain back once, and only its restore after that

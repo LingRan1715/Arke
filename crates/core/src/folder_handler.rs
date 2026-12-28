@@ -1,36 +1,43 @@
-//! "Open folders in Arke" at the shell level: registers Arke as the folder handler for the current
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! "Open folders in Limen" at the shell level: registers Limen as the folder handler for the current
 //! Windows account, and undoes it exactly.
 //!
 //! The per-user way the Files app uses (`HKCU` only, nothing outside `Software\Classes`):
-//! - `Folder\shell\open\command` and `Folder\shell\explore\command` run `"<arke.exe>" "%1"`, with
-//!   `DelegateExecute` set to Arke's COM class once it was checked to work ([`VerbMode::Com`]), or
+//! - `Folder\shell\open\command` and `Folder\shell\explore\command` run `"<limen.exe>" "%1"`, with
+//!   `DelegateExecute` set to Limen's COM class once it was checked to work ([`VerbMode::Com`]), or
 //!   empty so the shell runs the command line instead of its stock handler ([`VerbMode::Command`]).
 //!   Every way the shell opens a folder, including `SHOpenFolderAndSelectItems` ("Show in folder" of
 //!   browsers and editors), goes through these verbs, so no File Explorer window is created.
 //!   The COM class can be registered on its own first ([`register_com_class`]), so the verbs go
 //!   straight to COM mode without ever holding an empty `DelegateExecute` on the way (#540).
 //! - `Folder\shell\opennewwindow\command`, File Explorer's own "Open in new window", the same way
-//!   but with `--new-window`: a window of Arke's of its own, whatever "single window" says. Without
-//!   it File Explorer opened its window first, which Arke then took over (#1528). Under `Directory`
+//!   but with `--new-window`: a window of Limen's of its own, whatever "single window" says. Without
+//!   it File Explorer opened its window first, which Limen then took over (#1528). Under `Directory`
 //!   and `Drive` the shell lists the verb but runs `Folder`'s.
 //! - The same verb of the places Win+E and the taskbar's icon open ([`HOME_CLSIDS`]), as Windows
 //!   has it under `Folder`: a folder's own class comes before `Folder`, so they stay File Explorer's
 //!   and never reach Arke. Without these values Win+E went to Arke and back (19045: some 20 ms more,
-//!   and Arke started for it when it wasn't running).
+//!   and Arke started for it when it wasn't running). They stay after Arke while somebody else has
+//!   a value in the verb's key ([`keep_home_verbs`]).
 //! - Win+E: `CLSID\{52205fd8-...}\shell\opennewwindow\command` with an empty `DelegateExecute`
-//!   runs `"<arke.exe>" --home`. Only on request ([`apply_scoped`]): File Explorer started from the
+//!   runs `"<limen.exe>" --home`. Only on request ([`apply_scoped`]): File Explorer started from the
 //!   taskbar or Start runs the same verb, so this also replaces File Explorer started on purpose.
 //!
-//! `Folder` also covers Control Panel and other virtual folders, so `arke.exe` hands everything it
+//! `Folder` also covers Control Panel and other virtual folders, so `limen.exe` hands everything it
 //! cannot show to `explorer.exe` (see `takeover::route_argument`).
 //!
 //! Everything goes through the [`Registry`] trait (the app implements it with the Win32 registry
 //! API; tests use [`MemoryRegistry`]) and the [`BackupStore`] trait (the previous values are saved
-//! to `%APPDATA%\Arke\folder-handler-backup.json` before the first write). Turning it off puts
-//! every value back exactly as it was and deletes only the keys Arke created. All operations are
+//! to `%APPDATA%\Limen\folder-handler-backup.json` before the first write). Turning it off puts
+//! every value back exactly as it was and deletes only the keys Limen created. All operations are
 //! idempotent and safe to repeat after a partial run.
 
 pub mod machine;
+pub mod ownership;
+pub mod previous;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,9 +45,9 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-/// Where every key Arke touches lives, relative to `HKEY_CURRENT_USER`.
+/// Where every key Limen touches lives, relative to `HKEY_CURRENT_USER`.
 pub const CLASSES: &str = r"Software\Classes";
-/// File name of the backup, inside Arke's settings folder.
+/// File name of the backup, inside Limen's settings folder.
 pub const BACKUP_FILE: &str = "folder-handler-backup.json";
 /// `REG_SZ`.
 pub const REG_SZ: u32 = 1;
@@ -49,12 +56,12 @@ const REG_DWORD: u32 = 4;
 
 /// The Win+E handler's class id.
 const WIN_E_CLSID: &str = "{52205fd8-5dfb-447d-801a-d0b52f2e83e1}";
-/// Arke's own folder-open COM class: the folder verbs' `DelegateExecute` when it works (#340).
-/// The shell then calls the running Arke over COM, or COM starts `arke.exe -Embedding`, instead of
-/// the caller starting `arke.exe "%1"` itself, which some programs can't (they block every
+/// Limen's own folder-open COM class: the folder verbs' `DelegateExecute` when it works (#340).
+/// The shell then calls the running Limen over COM, or COM starts `limen.exe -Embedding`, instead of
+/// the caller starting `limen.exe "%1"` itself, which some programs can't (they block every
 /// program they would start).
-pub const ARKE_CLSID: &str = "{8F3B6C21-4E7A-4D2B-9C5E-A1D04F7E3340}";
-/// The verb of File Explorer's "Open in new window" (#1528). The shell tells Arke's COM class
+pub const ARKE_CLSID: &str = "{ACD21053-6455-4D81-966D-10873FE3DDE9}";
+/// The verb of File Explorer's "Open in new window" (#1528). The shell tells Limen's COM class
 /// which verb it was made for by this name.
 pub const NEW_WINDOW_VERB: &str = "opennewwindow";
 /// What follows the exe in the command of a verb that opens a folder.
@@ -89,7 +96,7 @@ fn home_key(clsid: &str) -> String {
 /// How the folder verbs reach Arke: what their `DelegateExecute` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerbMode {
-    /// Arke's class id ([`ARKE_CLSID`]): the shell calls Arke over COM. Only once it was checked
+    /// Limen's class id ([`ARKE_CLSID`]): the shell calls Limen over COM. Only once it was checked
     /// to work.
     Com,
     /// Empty: the shell runs the command line instead of its stock handler.
@@ -208,7 +215,7 @@ pub trait Registry: Send + Sync {
 
 /// Where the backup of the previous values is kept.
 pub trait BackupStore: Send + Sync {
-    /// The saved backup, `None` when there is none (or it was unreadable and set aside).
+    /// The saved backup. Only a genuinely absent backup returns `None`.
     ///
     /// # Errors
     /// The store failed.
@@ -225,22 +232,22 @@ pub trait BackupStore: Send + Sync {
     fn remove(&self) -> Result<(), Error>;
 }
 
-/// How to recognise a value Arke wrote (as opposed to one somebody else set).
+/// How to recognise a value Limen wrote (as opposed to one somebody else set).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pattern {
-    /// Exactly this text, or a `REG_DWORD` of this number. (An Arke before 0.14 only knows the
+    /// Exactly this text, or a `REG_DWORD` of this number. (An Limen before 0.14 only knows the
     /// text, and leaves the number behind when it undoes the registration.)
     Literal(String),
-    /// `"<some arke.exe>"` followed by this suffix.
+    /// `"<some limen.exe>"` followed by this suffix.
     Command(String),
-    /// A folder verb's `DelegateExecute` as Arke writes it: empty (the shell runs the command) or
-    /// Arke's class id (the shell calls Arke over COM). Both are Arke's, so switching between them
+    /// A folder verb's `DelegateExecute` as Limen writes it: empty (the shell runs the command) or
+    /// Limen's class id (the shell calls Limen over COM). Both are Limen's, so switching between them
     /// never takes the other for the value that was there before.
     Delegate,
 }
 
 impl Pattern {
-    /// Whether `value` is something Arke wrote.
+    /// Whether `value` is something Limen wrote.
     #[must_use]
     pub fn matches(&self, value: &RegValue) -> bool {
         let Some(text) = value.as_sz() else {
@@ -257,10 +264,10 @@ impl Pattern {
     }
 }
 
-/// Whether an exe is Arke by its file name: `arke.exe`, or a release download as it comes
-/// (`arke-0.1.1.exe`, `arke-0.1.1-arm64.exe`, which is also what winget installs). Only matching
-/// `arke.exe` made turning the setting off leave a release exe's values behind as "another
-/// program's", and made each update save the previous Arke's command as the value to put back.
+/// Whether an exe is Limen by its file name: `limen.exe`, or a release download as it comes
+/// (`limen-0.1.1.exe`, `limen-0.1.1-arm64.exe`, which is also what winget installs). Only matching
+/// `limen.exe` made turning the setting off leave a release exe's values behind as "another
+/// program's", and made each update save the previous Limen's command as the value to put back.
 #[must_use]
 pub fn is_arke_exe(name: &str) -> bool {
     let path = Path::new(name);
@@ -270,7 +277,15 @@ pub fn is_arke_exe(name: &str) -> bool {
     let stem = path
         .file_stem()
         .map_or_default(|s| s.to_string_lossy().to_ascii_lowercase());
-    exe && (stem == "arke" || (stem.starts_with("arke-") && stem != "arke-indexd"))
+    exe && (stem == "limen"
+        || (stem.starts_with("limen-")
+            && !matches!(
+                stem.as_str(),
+                "limen-indexd" | "limen-recovery" | "limen-lab"
+            )
+            && !stem.ends_with("-setup")
+            && !stem.ends_with("-recovery")
+            && !stem.ends_with("-indexd")))
 }
 
 /// The exe path inside `"<exe>"<suffix>`.
@@ -280,7 +295,7 @@ fn command_exe(text: &str, suffix: &str) -> Option<PathBuf> {
     (tail == suffix).then(|| PathBuf::from(exe))
 }
 
-/// The exe a registered command points at, if `text` is a command Arke wrote.
+/// The exe a registered command points at, if `text` is a command Limen wrote.
 #[must_use]
 pub fn registered_exe(text: &str) -> Option<PathBuf> {
     [OPEN_ARGS, NEW_WINDOW_ARGS, " --home"]
@@ -288,14 +303,14 @@ pub fn registered_exe(text: &str) -> Option<PathBuf> {
         .find_map(|suffix| command_exe(text, suffix))
 }
 
-/// One value Arke manages.
+/// One value Limen manages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Spec {
     key: String,
     value: &'static str,
     data: String,
     pattern: Pattern,
-    /// Windows' own value, under another key: one that is there already isn't Arke's.
+    /// Windows' own value, under another key: one that is there already isn't Limen's.
     stock: bool,
 }
 
@@ -313,11 +328,11 @@ fn classes_key(rest: &str) -> String {
     format!(r"{CLASSES}\{rest}")
 }
 
-/// Every value Arke writes for the exe at `exe`; the Win+E class only with `win_e`. `mode` says
-/// how the folder verbs reach Arke; the COM class's registration is written either way, so
+/// Every value Limen writes for the exe at `exe`; the Win+E class only with `win_e`. `mode` says
+/// how the folder verbs reach Limen; the COM class's registration is written either way, so
 /// whether COM works can be checked before the verbs rely on it. The values are written in this
 /// order: in COM mode each verb's `DelegateExecute` comes before its command, so no moment has
-/// Arke's command under the verb without Arke's class id next to it (#540).
+/// Limen's command under the verb without Limen's class id next to it (#540).
 fn specs(exe: &Path, win_e: bool, mode: VerbMode) -> Vec<Spec> {
     // Before the `Folder` verb that they keep Win+E from.
     let mut out: Vec<Spec> = HOME_CLSIDS.iter().flat_map(|id| home_specs(id)).collect();
@@ -330,8 +345,8 @@ fn specs(exe: &Path, win_e: bool, mode: VerbMode) -> Vec<Spec> {
             pattern: Pattern::Command(args.into()),
             stock: false,
         };
-        // Empty: the shell runs the default value instead of the stock handler. Arke's class id:
-        // the shell calls Arke over COM; the command stays for callers that ignore it.
+        // Empty: the shell runs the default value instead of the stock handler. Limen's class id:
+        // the shell calls Limen over COM; the command stays for callers that ignore it.
         let delegate = Spec {
             key,
             value: "DelegateExecute",
@@ -374,7 +389,7 @@ fn home_specs(clsid: &str) -> Vec<Spec> {
     ]
 }
 
-/// The registration of Arke's COM class. COM appends `-Embedding` when it starts this.
+/// The registration of Limen's COM class. COM appends `-Embedding` when it starts this.
 fn com_class_spec(exe: &Path) -> Spec {
     Spec {
         key: com_class_key(),
@@ -385,14 +400,14 @@ fn com_class_spec(exe: &Path) -> Spec {
     }
 }
 
-/// The key of Arke's COM class registration.
+/// The key of Limen's COM class registration.
 fn com_class_key() -> String {
     classes_key(&format!(r"CLSID\{ARKE_CLSID}\LocalServer32"))
 }
 
 /// Sorts backup entries into the order they are put back in, whatever order the backup lists
 /// them in (each build writes it in its own order): every verb's command before its
-/// `DelegateExecute`, so no moment has Arke's command without the `DelegateExecute` that goes
+/// `DelegateExecute`, so no moment has Limen's command without the `DelegateExecute` that goes
 /// with it, and the COM class last, after every verb that may name it (#540). The sort is stable,
 /// so entries of the same kind keep their order.
 fn in_put_back_order(entries: &mut [BackupEntry]) {
@@ -456,14 +471,14 @@ fn check_allowed(key: &str) -> Result<(), Error> {
     }
 }
 
-/// What was there before Arke wrote a value.
+/// What was there before Limen wrote a value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupEntry {
     /// Key, relative to `HKEY_CURRENT_USER`.
     pub key: String,
     /// Value name (`""` is the default value).
     pub value: String,
-    /// How to recognise what Arke wrote.
+    /// How to recognise what Limen wrote.
     pub ours: Pattern,
     /// The value that was there; `None` when there was none.
     pub prior: Option<RegValue>,
@@ -474,9 +489,15 @@ pub struct BackupEntry {
 pub struct Backup {
     /// Format version.
     pub version: u32,
-    /// Values Arke manages and what they were.
+    /// Exact path that wrote the verbs. Older records are still readable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<PathBuf>,
+    /// A COM-only repair can finish before the rest of a move. Keep both exact identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_owner: Option<PathBuf>,
+    /// Values Limen manages and what they were.
     pub entries: Vec<BackupEntry>,
-    /// Keys that did not exist before and were created by Arke.
+    /// Keys that did not exist before and were created by Limen.
     pub created_keys: Vec<String>,
 }
 
@@ -485,9 +506,9 @@ pub struct Backup {
 pub struct Applied {
     /// Values written.
     pub written: usize,
-    /// Of those, commands that pointed to another (moved or deleted) Arke exe.
+    /// Of those, commands that pointed to another (moved or deleted) Limen exe.
     pub repaired: usize,
-    /// Win+E values put back because Win+E no longer opens Arke.
+    /// Win+E values put back because Win+E no longer opens Limen.
     pub dropped: usize,
 }
 
@@ -496,13 +517,16 @@ pub struct Applied {
 pub struct Restored {
     /// Values put back or removed.
     pub values: usize,
-    /// Values left alone because somebody else changed them after Arke.
+    /// Values left alone because somebody else changed them after Limen.
     pub left_alone: usize,
+    /// Verbs of [`HOME_CLSIDS`] that kept Windows' own command, as somebody else's value keeps
+    /// their key ([`keep_home_verbs`]).
+    pub kept: usize,
     /// There was a backup (otherwise Arke's own values were removed without one).
     pub had_backup: bool,
 }
 
-/// Registers Arke (at `exe`) as the folder handler. Safe to call again: only what differs is
+/// Registers Limen (at `exe`) as the folder handler. Safe to call again: only what differs is
 /// written, which also repairs a moved exe.
 ///
 /// # Errors
@@ -513,7 +537,7 @@ pub fn apply(reg: &dyn Registry, store: &dyn BackupStore, exe: &Path) -> Result<
 }
 
 /// [`apply`], with Win+E (and File Explorer started from the taskbar or Start, which runs the same
-/// verb) opening Arke only when `win_e` is set. Without it, Win+E values Arke wrote earlier are put
+/// verb) opening Limen only when `win_e` is set. Without it, Win+E values Limen wrote earlier are put
 /// back as they were, so File Explorer started on purpose is File Explorer again.
 ///
 /// # Errors
@@ -527,7 +551,7 @@ pub fn apply_scoped(
     apply_mode(reg, store, exe, win_e, VerbMode::Command)
 }
 
-/// [`apply_scoped`], with the folder verbs reaching Arke as `mode` says ([`VerbMode::Com`] only
+/// [`apply_scoped`], with the folder verbs reaching Limen as `mode` says ([`VerbMode::Com`] only
 /// once it was checked to work, see [`ARKE_CLSID`]). The class's registration is written either
 /// way. Each value is written straight to what `mode` wants, so going to COM mode after
 /// [`register_com_class`] never passes through an empty `DelegateExecute`.
@@ -541,15 +565,15 @@ pub fn apply_mode(
     win_e: bool,
     mode: VerbMode,
 ) -> Result<Applied, Error> {
-    let mut applied = apply_specs(reg, store, &specs(exe, win_e, mode))?;
+    let mut applied = apply_specs(reg, store, exe, &specs(exe, win_e, mode))?;
     if !win_e {
         applied.dropped = drop_win_e(reg, store)?;
     }
     Ok(applied)
 }
 
-/// Registers only Arke's COM class (for the exe at `exe`), with its backup entry, and leaves the
-/// folder verbs alone: what has to be in place before checking whether COM reaches Arke. Turning
+/// Registers only Limen's COM class (for the exe at `exe`), with its backup entry, and leaves the
+/// folder verbs alone: what has to be in place before checking whether COM reaches Limen. Turning
 /// the setting off removes it with the rest.
 ///
 /// # Errors
@@ -559,25 +583,25 @@ pub fn register_com_class(
     store: &dyn BackupStore,
     exe: &Path,
 ) -> Result<Applied, Error> {
-    apply_specs(reg, store, &[com_class_spec(exe)])
+    apply_specs(reg, store, exe, &[com_class_spec(exe)])
 }
 
-/// What the per-user registration of Arke's COM class starts, as [`com_server`] finds it.
+/// What the per-user registration of Limen's COM class starts, as [`com_server`] finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComServer {
     /// This exe.
     This,
-    /// Another copy of Arke that is still there (the copy that registered last).
+    /// Another copy of Limen that is still there (the copy that registered last).
     Other(PathBuf),
     /// Nothing is registered.
     Missing,
     /// An exe that is gone: moved, renamed or deleted.
     Gone(PathBuf),
-    /// A value Arke doesn't write (another form or type), which COM may not start.
+    /// A value Limen doesn't write (another form or type), which COM may not start.
     Broken,
 }
 
-/// What the per-user registration of Arke's COM class starts, compared with `exe` (#750, #793).
+/// What the per-user registration of Limen's COM class starts, compared with `exe` (#750, #793).
 /// One registry read; `exists` is only asked about an exe other than `exe`.
 ///
 /// # Errors
@@ -603,7 +627,7 @@ pub fn com_server(
     })
 }
 
-/// Deletes the per-user registration of Arke's COM class and writes it again for `exe`, with
+/// Deletes the per-user registration of Limen's COM class and writes it again for `exe`, with
 /// its backup entry. Deleting the key, not only writing the value, is what makes COM read it
 /// again: once COM failed to start an exe that was gone, it keeps answering "Class not
 /// registered" for the class, even after the value names an exe that is there, until the key
@@ -629,6 +653,7 @@ pub fn repair_com_class(
 fn apply_specs(
     reg: &dyn Registry,
     store: &dyn BackupStore,
+    exe: &Path,
     specs: &[Spec],
 ) -> Result<Applied, Error> {
     for spec in specs {
@@ -638,10 +663,24 @@ fn apply_specs(
         version: 1,
         ..Backup::default()
     });
+    // Rewriting the COM class alone during relocation must not lose the former
+    // verb owner before those commands have been checked and replaced.
+    let class_only = specs.len() == 1 && specs[0].key == com_class_key();
     let mut dirty = false;
+    if !class_only || backup.owner.is_none() {
+        dirty = backup.owner.as_deref() != Some(exe) || backup.class_owner.is_some();
+        backup.owner = Some(exe.to_owned());
+        backup.class_owner = None;
+    } else {
+        let alternate = (backup.owner.as_deref() != Some(exe)).then(|| exe.to_owned());
+        if backup.class_owner != alternate {
+            backup.class_owner = alternate;
+            dirty = true;
+        }
+    }
     for spec in specs {
         let current = reg.read(&spec.key, spec.value)?;
-        // Another program's that already says the same: not Arke's to remove later.
+        // Another program's that already says the same: not Limen's to remove later.
         if spec.stock
             && current.as_ref() == Some(&spec.data())
             && !backup
@@ -651,7 +690,7 @@ fn apply_specs(
         {
             continue;
         }
-        // What to put back later: whatever is there that Arke didn't write.
+        // What to put back later: whatever is there that Limen didn't write.
         let foreign = current.filter(|v| !spec.pattern.matches(v));
         let known = backup
             .entries
@@ -693,7 +732,7 @@ fn apply_specs(
         if current.as_ref() == Some(&desired) {
             continue;
         }
-        // Another Arke's command (the exe moved): repaired rather than taken over.
+        // Another Limen's command (the exe moved): repaired rather than taken over.
         if matches!(spec.pattern, Pattern::Command(_))
             && current.as_ref().is_some_and(|v| spec.pattern.matches(v))
         {
@@ -705,7 +744,7 @@ fn apply_specs(
     Ok(applied)
 }
 
-/// Puts back the Win+E values Arke wrote and forgets them in the backup; the folder verbs stay.
+/// Puts back the Win+E values Limen wrote and forgets them in the backup; the folder verbs stay.
 fn drop_win_e(reg: &dyn Registry, store: &dyn BackupStore) -> Result<usize, Error> {
     let Some(mut backup) = store.load()? else {
         return Ok(0);
@@ -725,7 +764,7 @@ fn drop_win_e(reg: &dyn Registry, store: &dyn BackupStore) -> Result<usize, Erro
     let mut done = 0;
     for entry in &win_e {
         check_allowed(&entry.key)?;
-        if put_back(reg, entry)? == PutBack::Changed {
+        if put_back(reg, entry, backup.owner.as_deref())? == PutBack::Changed {
             done += 1;
         }
     }
@@ -750,14 +789,25 @@ enum PutBack {
     LeftAlone,
 }
 
-/// Puts one value back as it was before Arke, unless somebody else changed it since.
-fn put_back(reg: &dyn Registry, entry: &BackupEntry) -> Result<PutBack, Error> {
+/// Puts one value back as it was before Limen, unless somebody else changed it since.
+fn put_back(
+    reg: &dyn Registry,
+    entry: &BackupEntry,
+    owner: Option<&Path>,
+) -> Result<PutBack, Error> {
     let current = reg.read(&entry.key, &entry.value)?;
-    if !current.as_ref().is_none_or(|v| entry.ours.matches(v)) {
+    let belongs = |value: &RegValue| match (&entry.ours, owner) {
+        (Pattern::Command(suffix), Some(exe)) => value
+            .as_sz()
+            .and_then(|v| command_exe(&v, suffix))
+            .is_some_and(|path| same_exe(&path, exe)),
+        _ => entry.ours.matches(value),
+    };
+    if !current.as_ref().is_none_or(belongs) {
         return Ok(PutBack::LeftAlone);
     }
-    // A backup from an older build may hold another Arke's command as the value before Arke:
-    // that is Arke's too, so it goes away instead of coming back.
+    // A backup from an older build may hold another Limen's command as the value before Arke:
+    // that is Limen's too, so it goes away instead of coming back.
     let prior = entry.prior.as_ref().filter(|p| !entry.ours.matches(p));
     match (prior, current) {
         (Some(prior), current) if current.as_ref() != Some(prior) => {
@@ -773,7 +823,8 @@ fn put_back(reg: &dyn Registry, entry: &BackupEntry) -> Result<PutBack, Error> {
 }
 
 /// Puts everything back as it was before [`apply`] and removes the backup. Values somebody else
-/// changed after Arke are left alone. Without a backup, only Arke's own values are removed.
+/// changed after Arke are left alone. Without a backup, only Arke's own values are removed. Also
+/// mends a home verb that was left without a command ([`keep_home_verbs`]).
 ///
 /// # Errors
 /// A registry or backup call failed; the backup is kept so it can be retried.
@@ -781,11 +832,14 @@ pub fn restore(reg: &dyn Registry, store: &dyn BackupStore) -> Result<Restored, 
     let mut done = Restored::default();
     let backup = store.load()?;
     done.had_backup = backup.is_some();
+    let owner = backup.as_ref().and_then(|b| b.owner.clone());
+    let class_owner = backup.as_ref().and_then(|b| b.class_owner.clone());
+    let class_key = com_class_key();
     let (mut entries, created) = if let Some(b) = backup {
         (b.entries, b.created_keys)
     } else {
         // No record of the originals: assume there were none.
-        let entries: Vec<BackupEntry> = specs(Path::new("arke.exe"), true, VerbMode::Command)
+        let entries: Vec<BackupEntry> = specs(Path::new("limen.exe"), true, VerbMode::Command)
             .into_iter()
             .map(|s| BackupEntry {
                 key: s.key,
@@ -800,7 +854,12 @@ pub fn restore(reg: &dyn Registry, store: &dyn BackupStore) -> Result<Restored, 
     in_put_back_order(&mut entries);
     for entry in &entries {
         check_allowed(&entry.key)?;
-        match put_back(reg, entry)? {
+        let expected = if entry.key == class_key {
+            class_owner.as_deref().or(owner.as_deref())
+        } else {
+            owner.as_deref()
+        };
+        match put_back(reg, entry, expected)? {
             PutBack::Changed => done.values += 1,
             PutBack::LeftAlone => done.left_alone += 1,
             PutBack::Same => {}
@@ -809,14 +868,52 @@ pub fn restore(reg: &dyn Registry, store: &dyn BackupStore) -> Result<Restored, 
     let mut keys: Vec<String> = created;
     keys.extend(entries.iter().flat_map(|e| managed_chain(&e.key)));
     delete_empty(reg, keys)?;
+    done.kept = keep_home_verbs(reg)?;
     store.remove()?;
     Ok(done)
+}
+
+/// Gives the verbs of [`HOME_CLSIDS`] that are still there, but have nothing to run, what Windows
+/// has under `Folder` ([`home_specs`]); returns how many.
+///
+/// A program that hides menu entries writes a value of its own (`ProgrammaticAccessOnly`) in the
+/// verb's key, which so outlives Arke's values. Windows has no such verb there itself, so without
+/// a command Win+E and the taskbar's icon opened an error instead of File Explorer (#2539; on
+/// 19045, Windows 11 opens it all the same). The value stays, whoever wrote it, and so does a verb
+/// that runs something. The same left under `Folder` or the Win+E class does no harm: Windows' own
+/// command shows through it.
+fn keep_home_verbs(reg: &dyn Registry) -> Result<usize, Error> {
+    let says = |key: &str, value: &str| -> Result<bool, Error> {
+        let value = reg.read(key, value)?;
+        Ok(value.is_some_and(|v| v.as_sz().is_none_or(|text| !text.is_empty())))
+    };
+    let mut kept = 0;
+    for clsid in HOME_CLSIDS {
+        let verb = home_key(clsid);
+        if !reg.key_exists(&verb)?
+            || says(&format!(r"{verb}\command"), "")?
+            || says(&format!(r"{verb}\command"), "DelegateExecute")?
+            || says(&format!(r"{verb}\DropTarget"), "CLSID")?
+            || says(&verb, "ExplorerCommandHandler")?
+        {
+            continue;
+        }
+        for spec in home_specs(clsid) {
+            check_allowed(&spec.key)?;
+            // An empty `DelegateExecute` is as good as none here.
+            if reg.read(&spec.key, spec.value)?.is_none() || spec.value == "DelegateExecute" {
+                reg.write(&spec.key, spec.value, &spec.data())?;
+            }
+        }
+        kept += 1;
+    }
+    Ok(kept)
 }
 
 /// The keys of a value Arke manages that may go once empty: from the value's key up to, but not
 /// including, `Folder` or the class id's parent `CLSID`. Needed because an empty key under
 /// `HKCU\Software\Classes` hides the one Windows ships (an empty Win+E `command` key leaves
-/// Win+E doing nothing), and a backup from an older build may not list the keys Arke created.
+/// Win+E doing nothing), and a backup from an older build may not list the keys Limen created.
 fn managed_chain(key: &str) -> Vec<String> {
     chain(key)
         .into_iter()
@@ -836,9 +933,14 @@ fn delete_empty(reg: &dyn Registry, mut keys: Vec<String>) -> Result<(), Error> 
     Ok(())
 }
 
-/// Whether any folder verb or Win+E is registered to start `exe`. Removing one copy of Arke hands
+/// Whether any folder verb or Win+E is registered to start `exe`. Removing one copy of Limen hands
 /// folders back only when they are this copy's: another copy keeps what it registered.
 pub fn handled_by(reg: &dyn Registry, exe: &Path) -> bool {
+    command_exes(reg).any(|path| same_exe(&path, exe))
+}
+
+/// The exes the folder verbs' and Win+E's commands start, where Limen wrote them.
+fn command_exes(reg: &dyn Registry) -> impl Iterator<Item = PathBuf> + '_ {
     FOLDER_VERBS
         .iter()
         .map(|(verb, _)| verb_key(verb))
@@ -847,10 +949,31 @@ pub fn handled_by(reg: &dyn Registry, exe: &Path) -> bool {
         ))))
         .filter_map(|key| reg.read(&key, "").ok().flatten().and_then(|v| v.as_sz()))
         .filter_map(|command| registered_exe(&command))
-        .any(|path| same_exe(&path, exe))
 }
 
-/// Whether the folder verbs call Arke over COM now (`DelegateExecute` is Arke's class id).
+/// What a copy of Limen that never registers (a portable one) finds of a registration another run
+/// left, which nothing would ever undo: an Limen exe named by a folder verb, Win+E or Limen's COM
+/// class that is gone (moved or deleted: then no folder opens at all), or that is `exe` itself
+/// (registered before it became portable, and it doesn't answer as the folder handler now).
+/// Another copy of Limen that is still there keeps its registration, and another program's values
+/// are never Limen's. `exists` is asked about each exe named. Only reads.
+pub fn leftover(reg: &dyn Registry, exe: &Path, exists: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let server = reg
+        .read(&com_class_key(), "")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_sz())
+        .and_then(|text| command_exe(&text, ""));
+    command_exes(reg)
+        .chain(server)
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| is_arke_exe(&name.to_string_lossy()))
+        })
+        .find(|path| same_exe(path, exe) || !exists(path))
+}
+
+/// Whether the folder verbs call Limen over COM now (`DelegateExecute` is Limen's class id).
 pub fn uses_com(reg: &dyn Registry) -> bool {
     let key = verb_key(FOLDER_VERBS[0].0);
     reg.read(&key, "DelegateExecute")
@@ -861,8 +984,8 @@ pub fn uses_com(reg: &dyn Registry) -> bool {
 }
 
 /// The same exe: the same path without case, or the same file through a link. Scoop registers
-/// `apps\arke\current\arke.exe` (a junction) but runs a manifest's uninstall script from the
-/// version folder (`apps\arke\0.8.0\arke.exe`), so "Remove Arke" didn't see the registration as
+/// `apps\arke\current\limen.exe` (a junction) but runs a manifest's uninstall script from the
+/// version folder (`apps\arke\0.8.0\limen.exe`), so "Remove Limen" didn't see the registration as
 /// its own and left folders pointing at the deleted exe.
 fn same_exe(a: &Path, b: &Path) -> bool {
     let text = |p: &Path| p.as_os_str().to_string_lossy().to_lowercase();
@@ -873,8 +996,8 @@ fn same_exe(a: &Path, b: &Path) -> bool {
         )
 }
 
-/// Who handles each command Arke can register, one line each, for problem reports: Win+E and the
-/// folder verbs, whether the command is this exe's, another Arke's or another program's, and whether
+/// Who handles each command Limen can register, one line each, for problem reports: Win+E and the
+/// folder verbs, whether the command is this exe's, another Limen's or another program's, and whether
 /// `DelegateExecute` is empty (otherwise the shell's own handler wins over the command). Only reads.
 /// Gives exe file names, never paths.
 pub fn describe(reg: &dyn Registry, exe: &Path) -> Vec<String> {
@@ -895,7 +1018,7 @@ pub fn describe(reg: &dyn Registry, exe: &Path) -> Vec<String> {
                 command.as_deref().and_then(registered_exe),
             ) {
                 (None, _) => "not set (File Explorer)".to_string(),
-                (_, Some(path)) if path == exe => "this Arke".to_string(),
+                (_, Some(path)) if path == exe => "this Limen".to_string(),
                 (_, Some(path)) => format!(
                     "another exe ({})",
                     path.file_name()
@@ -907,7 +1030,7 @@ pub fn describe(reg: &dyn Registry, exe: &Path) -> Vec<String> {
                 None => "no DelegateExecute",
                 Some("") => "DelegateExecute empty",
                 Some(id) if id.eq_ignore_ascii_case(ARKE_CLSID) => {
-                    "DelegateExecute Arke's COM class"
+                    "DelegateExecute Limen's COM class"
                 }
                 Some(_) => "DelegateExecute set (the shell's own handler runs)",
             };
@@ -921,7 +1044,7 @@ pub fn describe(reg: &dyn Registry, exe: &Path) -> Vec<String> {
             let who = match server.as_deref().and_then(|text| command_exe(text, "")) {
                 None if server.is_none() => "not registered".to_string(),
                 None => "another program".to_string(),
-                Some(path) if path == exe => "this Arke".to_string(),
+                Some(path) if path == exe => "this Limen".to_string(),
                 Some(path) => format!(
                     "another exe ({})",
                     path.file_name()
@@ -983,7 +1106,7 @@ pub fn describe_open_commands(
                 None => "no DelegateExecute",
                 Some("") => "DelegateExecute empty",
                 Some(id) if id.eq_ignore_ascii_case(ARKE_CLSID) => {
-                    "DelegateExecute Arke's COM class"
+                    "DelegateExecute Limen's COM class"
                 }
                 Some(_) => "DelegateExecute set",
             };
@@ -1019,7 +1142,7 @@ pub fn describe_open_commands(
         Some(who) => format!(
             "- Opening a folder with \"Open\" fails with 0x800401F5 (application not found): {who}, which is missing"
         ),
-        None => "- No Directory or Drive open command names a missing exe (a failure through Arke's COM class is \"class not registered\" or \"server execution failed\", not 0x800401F5)".to_owned(),
+        None => "- No Directory or Drive open command names a missing exe (a failure through Limen's COM class is \"class not registered\" or \"server execution failed\", not 0x800401F5)".to_owned(),
     });
     lines
 }
@@ -1162,32 +1285,49 @@ impl BackupStore for MemoryBackup {
 /// The backup as a JSON file.
 pub struct FileBackup(pub PathBuf);
 
+const MAX_BACKUP_BYTES: u64 = 4 * 1024 * 1024;
+
 impl BackupStore for FileBackup {
     fn load(&self) -> Result<Option<Backup>, Error> {
-        let bytes = match std::fs::read(&self.0) {
-            Ok(bytes) => bytes,
+        use std::io::Read as _;
+        let io = |error: std::io::Error| Error::Backup(error.to_string());
+        let invalid = || Error::Backup("invalid folder registration backup".to_owned());
+        let meta = match std::fs::symlink_metadata(&self.0) {
+            Ok(meta) => meta,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(err) => return Err(Error::Backup(err.to_string())),
+            Err(err) => return Err(io(err)),
         };
-        if let Ok(backup) = serde_json::from_slice::<Backup>(&bytes) {
-            return Ok(Some(backup));
+        // Never replace the user's only record of what must be restored on a parse error.
+        if !meta.is_file() || meta.len() > MAX_BACKUP_BYTES {
+            return Err(invalid());
         }
-        // Unreadable: keep it for the user and carry on as if there were none.
-        let aside = self.0.with_extension("json.bad");
-        log::warn!(
-            "unreadable folder handler backup, moved to {}",
-            aside.display()
-        );
-        let _ = std::fs::rename(&self.0, aside);
-        Ok(None)
+        let mut bytes = Vec::new();
+        std::fs::File::open(&self.0)
+            .map_err(io)?
+            .take(MAX_BACKUP_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(io)?;
+        if bytes.len() as u64 > MAX_BACKUP_BYTES {
+            return Err(invalid());
+        }
+        let record: Backup = serde_json::from_slice(&bytes).map_err(|_error| invalid())?;
+        if !ownership::valid_backup(&record) {
+            return Err(invalid());
+        }
+        Ok(Some(record))
     }
 
     fn save(&self, backup: &Backup) -> Result<(), Error> {
         let io = |e: std::io::Error| Error::Backup(e.to_string());
+        let json = serde_json::to_vec_pretty(backup).map_err(|e| Error::Backup(e.to_string()))?;
+        if !ownership::valid_backup(backup) || json.len() as u64 > MAX_BACKUP_BYTES {
+            return Err(Error::Backup(
+                "unsafe folder registration backup".to_owned(),
+            ));
+        }
         if let Some(dir) = self.0.parent() {
             std::fs::create_dir_all(dir).map_err(io)?;
         }
-        let json = serde_json::to_vec_pretty(backup).map_err(|e| Error::Backup(e.to_string()))?;
         let tmp = self.0.with_extension("json.tmp");
         crate::fs::replace_file(&self.0, &tmp, json).map_err(io)
     }
@@ -1207,7 +1347,7 @@ impl BackupStore for FileBackup {
 mod tests {
     use super::*;
 
-    const EXE: &str = r"C:\Apps\Arke\arke.exe";
+    const EXE: &str = r"C:\Apps\Limen\limen.exe";
     const OPEN_CMD: &str = r"Software\Classes\Folder\shell\open\command";
     const EXPLORE_CMD: &str = r"Software\Classes\Folder\shell\explore\command";
     const NEW_WINDOW_CMD: &str = r"Software\Classes\Folder\shell\opennewwindow\command";
@@ -1216,10 +1356,29 @@ mod tests {
     const WIN_E_CMD: &str = r"Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
     const STOCK_DELEGATE: &str = "{11dbb47c-a525-400b-9e80-a54615a090c0}";
     const COM_SERVER: &str =
-        r"Software\Classes\CLSID\{8F3B6C21-4E7A-4D2B-9C5E-A1D04F7E3340}\LocalServer32";
+        r"Software\Classes\CLSID\{ACD21053-6455-4D81-966D-10873FE3DDE9}\LocalServer32";
 
     fn exe() -> &'static Path {
         Path::new(EXE)
+    }
+
+    /// The installer hands folders back without the program, so it has its own list: every verb
+    /// and place written here is in it.
+    #[test]
+    fn the_installer_hands_back_every_verb() {
+        let script = include_str!("../../../installer/arke.iss");
+        let (_, hands_back) = script.split_once("procedure HandFoldersBack;").unwrap();
+        let (hands_back, _) = hands_back.split_once("\nend;").unwrap();
+        for (verb, _) in FOLDER_VERBS {
+            let key = format!(r"'Software\Classes\Folder\shell\{verb}'");
+            assert!(hands_back.contains(&key), "{verb}");
+        }
+        for clsid in HOME_CLSIDS {
+            let call = format!("HandBackHome('{clsid}');");
+            assert!(hands_back.contains(&call), "{clsid}");
+        }
+        assert!(hands_back.contains(WIN_E_CLSID));
+        assert!(script.contains(STOCK_CLSID), "what HandBackHome looks for");
     }
 
     /// Problem reports say who handles Win+E and the folder verbs, by exe name only.
@@ -1241,7 +1400,7 @@ mod tests {
         reg.put(
             EXPLORE_CMD,
             "",
-            r#""C:\Users\me\Downloads\arke-0.2.0.exe" "%1""#,
+            r#""C:\Users\me\Downloads\limen-0.2.0.exe" "%1""#,
         );
         reg.put(EXPLORE_CMD, "DelegateExecute", STOCK_DELEGATE);
         reg.put(NEW_WINDOW_CMD, "", &format!(r#""{EXE}" --new-window "%1""#));
@@ -1252,11 +1411,11 @@ mod tests {
         assert_eq!(
             describe(&reg, exe()),
             [
-                "- folder open: this Arke, DelegateExecute empty",
-                "- folder explore: another exe (arke-0.2.0.exe), DelegateExecute set (the shell's own handler runs)",
-                "- folder opennewwindow: this Arke, DelegateExecute Arke's COM class",
+                "- folder open: this Limen, DelegateExecute empty",
+                "- folder explore: another exe (limen-0.2.0.exe), DelegateExecute set (the shell's own handler runs)",
+                "- folder opennewwindow: this Limen, DelegateExecute Limen's COM class",
                 "- Win+E: another program, DelegateExecute empty",
-                "- COM class: this Arke",
+                "- COM class: this Limen",
             ]
         );
     }
@@ -1298,7 +1457,7 @@ mod tests {
     }
 
     /// What the COM class starts is told with one read (for the startup log): this exe, another
-    /// copy that is still there, nothing, an exe that is gone, or a value Arke doesn't write
+    /// copy that is still there, nothing, an exe that is gone, or a value Limen doesn't write
     /// (#750, #793). Whether a file exists is only asked about another exe.
     #[test]
     fn tells_what_the_com_registration_starts() {
@@ -1318,7 +1477,7 @@ mod tests {
         assert_eq!(check(false), ComServer::This);
         assert!(asked.lock().is_empty(), "this exe needs no file check");
 
-        let other = r"D:\Tools\arke-0.11.0.exe";
+        let other = r"D:\Tools\limen-0.11.0.exe";
         reg.put(COM_SERVER, "", &format!(r#""{other}""#));
         assert_eq!(check(true), ComServer::Other(PathBuf::from(other)));
         assert_eq!(check(false), ComServer::Gone(PathBuf::from(other)));
@@ -1342,13 +1501,13 @@ mod tests {
     fn repairs_a_broken_com_registration_without_backing_it_up() {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
-        apply(&reg, &backup, Path::new(r"D:\Gone\arke.exe")).unwrap();
+        apply(&reg, &backup, Path::new(r"D:\Gone\limen.exe")).unwrap();
         reg.put_raw(
             COM_SERVER,
             "",
             RegValue {
                 kind: 2,
-                ..RegValue::sz(r"%LOCALAPPDATA%\Gone\arke.exe")
+                ..RegValue::sz(r"%LOCALAPPDATA%\Gone\limen.exe")
             },
         );
         reg.put(COM_SERVER, "Leftover", "x");
@@ -1371,12 +1530,61 @@ mod tests {
         assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
     }
 
+    /// A portable copy finds what another run left: an Limen exe that is gone, or itself; never
+    /// another copy that is still there, nor another program.
+    #[test]
+    fn finds_a_registration_left_for_an_exe_that_is_gone() {
+        let portable = Path::new(r"D:\Limen\limen.exe");
+        let gone = Path::new(r"C:\Users\me\Desktop\limen.exe");
+        let installed = Path::new(r"C:\Program Files\Limen\limen.exe");
+        let exists = |path: &Path| path != gone;
+        let reg = MemoryRegistry::default();
+        assert_eq!(
+            leftover(&reg, portable, &exists),
+            None,
+            "nothing registered"
+        );
+
+        reg.put(OPEN_CMD, "", &cmd(r"D:\Other\fm.exe"));
+        reg.put(COM_SERVER, "", r#""D:\Other\fm.exe""#);
+        assert_eq!(
+            leftover(&reg, portable, &|_| false),
+            None,
+            "another program's"
+        );
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), installed).unwrap();
+        assert_eq!(
+            leftover(&reg, portable, &exists),
+            None,
+            "a copy that is there"
+        );
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), gone).unwrap();
+        assert_eq!(leftover(&reg, portable, &exists), Some(gone.to_path_buf()));
+
+        let reg = MemoryRegistry::default();
+        apply(&reg, &MemoryBackup::default(), portable).unwrap();
+        assert_eq!(
+            leftover(&reg, portable, &|_| true),
+            Some(portable.to_path_buf()),
+            "registered before it became portable"
+        );
+
+        // Only the COM class is left.
+        let reg = MemoryRegistry::default();
+        register_com_class(&reg, &MemoryBackup::default(), gone).unwrap();
+        assert_eq!(leftover(&reg, portable, &exists), Some(gone.to_path_buf()));
+    }
+
     #[test]
     fn knows_whose_folder_handler_it_is() {
         let reg = MemoryRegistry::default();
         assert!(!handled_by(&reg, exe()));
-        // Another copy of Arke registered itself.
-        reg.put(OPEN_CMD, "", r#""C:\Users\me\Tools\arke.exe" "%1""#);
+        // Another copy of Limen registered itself.
+        reg.put(OPEN_CMD, "", r#""C:\Users\me\Tools\limen.exe" "%1""#);
         assert!(!handled_by(&reg, exe()));
         // Win+E alone is enough, and case doesn't matter.
         reg.put(WIN_E_CMD, "", &format!("\"{}\" --home", EXE.to_uppercase()));
@@ -1384,14 +1592,14 @@ mod tests {
     }
 
     /// Scoop registers through its `current` junction and runs the uninstall from the version
-    /// folder: the same exe, so "Remove Arke" hands folders back to File Explorer.
+    /// folder: the same exe, so "Remove Limen" hands folders back to File Explorer.
     #[test]
     fn a_registration_through_a_junction_is_this_exe() {
         let tmp_dir = tempfile::tempdir().unwrap();
         let base = tmp_dir.path().to_path_buf();
         let version = base.join("0.8.0");
         std::fs::create_dir_all(&version).unwrap();
-        std::fs::write(version.join("arke.exe"), b"x").unwrap();
+        std::fs::write(version.join("limen.exe"), b"x").unwrap();
         let current = base.join("current");
         let linked = std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
@@ -1404,10 +1612,10 @@ mod tests {
         reg.put(
             OPEN_CMD,
             "",
-            &cmd(&current.join("arke.exe").display().to_string()),
+            &cmd(&current.join("limen.exe").display().to_string()),
         );
-        let mine = handled_by(&reg, &version.join("arke.exe"));
-        let other = handled_by(&reg, &base.join("other").join("arke.exe"));
+        let mine = handled_by(&reg, &version.join("limen.exe"));
+        let other = handled_by(&reg, &base.join("other").join("limen.exe"));
         let _ = std::fs::remove_dir(&current);
         assert!(mine);
         assert!(!other);
@@ -1438,7 +1646,7 @@ mod tests {
         // Windows' own, flag and all.
         assert_eq!(
             reg.text(NEW_WINDOW_CMD, "").as_deref(),
-            Some(r#""C:\Apps\Arke\arke.exe" --new-window "%1""#)
+            Some(r#""C:\Apps\Limen\limen.exe" --new-window "%1""#)
         );
         assert_eq!(
             reg.text(NEW_WINDOW_CMD, "DelegateExecute").as_deref(),
@@ -1456,7 +1664,7 @@ mod tests {
         );
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
-            Some(r#""C:\Apps\Arke\arke.exe" --home"#)
+            Some(r#""C:\Apps\Limen\limen.exe" --home"#)
         );
         assert_eq!(reg.text(WIN_E_CMD, "DelegateExecute").as_deref(), Some(""));
         for (key, _, _) in reg.snapshot() {
@@ -1475,7 +1683,7 @@ mod tests {
     fn win_e_is_left_to_file_explorer_unless_asked_for() {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
-        // Someone had their own Win+E command before Arke.
+        // Someone had their own Win+E command before Limen.
         reg.put(WIN_E_CMD, "", r#""D:\Other\fm.exe""#);
         let applied = apply_scoped(&reg, &backup, exe(), false).unwrap();
         assert_eq!(
@@ -1492,7 +1700,7 @@ mod tests {
         apply_scoped(&reg, &backup, exe(), true).unwrap();
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
-            Some(r#""C:\Apps\Arke\arke.exe" --home"#)
+            Some(r#""C:\Apps\Limen\limen.exe" --home"#)
         );
         let off = apply_scoped(&reg, &backup, exe(), false).unwrap();
         assert_eq!(off.written, 0);
@@ -1504,7 +1712,7 @@ mod tests {
         assert_eq!(reg.text(WIN_E_CMD, "DelegateExecute"), None);
         assert_eq!(reg.text(OPEN_CMD, "").unwrap(), cmd(EXE));
 
-        // Turning "Open folders in Arke" off afterwards still puts everything back.
+        // Turning "Open folders in Limen" off afterwards still puts everything back.
         restore(&reg, &backup).unwrap();
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
@@ -1533,19 +1741,25 @@ mod tests {
     #[test]
     fn release_file_names_count_as_arke() {
         for name in [
-            "arke.exe",
-            "Arke.exe",
-            "arke-0.1.1.exe",
-            "arke-0.1.1-arm64.exe",
-            "arke-0.2.0-nightly.20261112.exe",
+            "limen.exe",
+            "Limen.exe",
+            "limen-0.1.1.exe",
+            "limen-0.1.1-arm64.exe",
+            "limen-0.2.0-nightly.20261112.exe",
         ] {
             assert!(is_arke_exe(name), "{name}");
         }
         for name in [
             "fm.exe",
-            "arke-indexd.exe",
+            "arke.exe",
+            "arke-1.1.6.exe",
+            "limen-recovery.exe",
+            "limen-indexd.exe",
+            "limen-1.2.0-setup.exe",
+            "Limen-1.2.0-Recovery.exe",
+            "limen-1.2.0-indexd.exe",
             "arkeology.exe",
-            "arke-0.1.1.txt",
+            "limen-0.1.1.txt",
         ] {
             assert!(!is_arke_exe(name), "{name}");
         }
@@ -1555,7 +1769,7 @@ mod tests {
     fn a_release_exe_is_undone_completely() {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
-        let release = Path::new(r"C:\Users\me\Downloads\arke-0.1.1.exe");
+        let release = Path::new(r"C:\Users\me\Downloads\limen-0.1.1.exe");
         apply(&reg, &backup, release).unwrap();
         let done = restore(&reg, &backup).unwrap();
         assert_eq!(done.left_alone, 0, "nothing mistaken for another program's");
@@ -1566,11 +1780,13 @@ mod tests {
     fn an_older_arke_saved_as_the_previous_value_is_not_put_back() {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
-        // What an older build left: its own command recorded as the value before Arke.
-        let old = r#""D:\dist\arke-0.2.0-nightly.20261112.exe" "%1""#;
+        // What an older build left: its own command recorded as the value before Limen.
+        let old = r#""D:\dist\limen-0.2.0-nightly.20261112.exe" "%1""#;
         backup
             .save(&Backup {
                 version: 1,
+                owner: None,
+                class_owner: None,
                 entries: vec![BackupEntry {
                     key: OPEN_CMD.into(),
                     value: String::new(),
@@ -1580,12 +1796,12 @@ mod tests {
                 created_keys: Vec::new(),
             })
             .unwrap();
-        reg.put(OPEN_CMD, "", &cmd(r"C:\Apps\arke-0.1.1.exe"));
+        reg.put(OPEN_CMD, "", &cmd(r"C:\Apps\limen-0.1.1.exe"));
         restore(&reg, &backup).unwrap();
         assert_eq!(
             reg.text(OPEN_CMD, ""),
             None,
-            "neither Arke's command is left"
+            "neither Limen's command is left"
         );
     }
 
@@ -1593,10 +1809,10 @@ mod tests {
     fn keys_left_empty_are_removed_even_without_a_record_of_creating_them() {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
-        // An older build created the keys; the backup it left only knows another Arke's values.
-        let old_home = r#""D:\dist\arke-test.exe" --home"#;
+        // An older build created the keys; the backup it left only knows another Limen's values.
+        let old_home = r#""D:\dist\limen-test.exe" --home"#;
         reg.put(WIN_E_CMD, "", old_home);
-        reg.put(OPEN_CMD, "", &cmd(r"D:\dist\arke-test.exe"));
+        reg.put(OPEN_CMD, "", &cmd(r"D:\dist\limen-test.exe"));
         reg.put(OPEN_CMD, "DelegateExecute", STOCK_DELEGATE);
         reg.put(
             r"Software\Classes\Folder\shell\open",
@@ -1617,7 +1833,7 @@ mod tests {
         assert_eq!(
             reg.text(OPEN_CMD, "DelegateExecute").as_deref(),
             Some(STOCK_DELEGATE),
-            "the value from before Arke is back"
+            "the value from before Limen is back"
         );
         assert_eq!(
             reg.text(r"Software\Classes\Folder\shell\open", "MultiSelectModel")
@@ -1638,6 +1854,93 @@ mod tests {
         assert_eq!(done.left_alone, 0);
         assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
         assert!(backup.load().unwrap().is_none(), "backup removed");
+    }
+
+    const THIS_PC_CMD: &str = r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\opennewwindow\command";
+
+    /// Another program's value in the key of a home verb, from before Arke or after, keeps the
+    /// key there: the verb keeps Windows' own command, so Win+E opens File Explorer (#2539).
+    #[test]
+    fn a_home_verb_somebody_else_has_a_value_in_still_opens_file_explorer() {
+        for before in [true, false] {
+            let reg = MemoryRegistry::default();
+            let backup = MemoryBackup::default();
+            let hide = || reg.put(THIS_PC, "ProgrammaticAccessOnly", "");
+            if before {
+                hide();
+            }
+            apply(&reg, &backup, exe()).unwrap();
+            hide();
+            let done = restore(&reg, &backup).unwrap();
+            assert_eq!(done.kept, 1, "before {before}");
+            let left = reg.snapshot();
+            assert!(
+                left.iter()
+                    .all(|(key, _, _)| THIS_PC_CMD.to_lowercase().starts_with(key.as_str())),
+                "nothing else: {left:?}"
+            );
+            assert_eq!(
+                reg.text(THIS_PC, "ProgrammaticAccessOnly").as_deref(),
+                Some("")
+            );
+            assert_eq!(
+                reg.text(THIS_PC_CMD, "DelegateExecute").as_deref(),
+                Some(STOCK_DELEGATE)
+            );
+            assert_eq!(
+                reg.read(THIS_PC, "LaunchExplorerFlags").unwrap(),
+                Some(RegValue::dword(1))
+            );
+            // Again, and on and off again: the same.
+            restore(&reg, &backup).unwrap();
+            assert_eq!(reg.snapshot(), left);
+            apply(&reg, &backup, exe()).unwrap();
+            restore(&reg, &backup).unwrap();
+            assert_eq!(reg.snapshot(), left);
+        }
+    }
+
+    /// One an earlier Arke left without a command is mended without a backup to go by, as
+    /// `arke --restore-explorer` runs.
+    #[test]
+    fn a_home_verb_left_without_a_command_is_mended() {
+        let reg = MemoryRegistry::default();
+        reg.put(THIS_PC, "ProgrammaticAccessOnly", "");
+        reg.put(THIS_PC_CMD, "DelegateExecute", "");
+        let done = restore(&reg, &MemoryBackup::default()).unwrap();
+        assert_eq!((done.kept, done.had_backup), (1, false));
+        assert_eq!(
+            reg.text(THIS_PC_CMD, "DelegateExecute").as_deref(),
+            Some(STOCK_DELEGATE)
+        );
+    }
+
+    /// A home verb that runs another program's command, from before Arke or after, is that
+    /// program's, whichever way it runs it.
+    #[test]
+    fn another_programs_home_verb_is_left_as_it_was() {
+        let handler = r"Software\Classes\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\shell\opennewwindow\DropTarget";
+        for (key, value) in [
+            (THIS_PC_CMD, ""),
+            (THIS_PC_CMD, "DelegateExecute"),
+            (THIS_PC, "ExplorerCommandHandler"),
+            (handler, "CLSID"),
+        ] {
+            let reg = MemoryRegistry::default();
+            let backup = MemoryBackup::default();
+            reg.put(key, value, "theirs");
+            let theirs = reg.snapshot();
+            apply(&reg, &backup, exe()).unwrap();
+            assert_eq!(restore(&reg, &backup).unwrap().kept, 0, "{key} {value}");
+            let has = |entry: &(String, String, String)| reg.snapshot().contains(entry);
+            assert!(theirs.iter().all(has), "{key} {value}");
+
+            let reg = MemoryRegistry::default();
+            apply(&reg, &backup, exe()).unwrap();
+            reg.put(key, value, "theirs");
+            assert_eq!(restore(&reg, &backup).unwrap().kept, 0, "{key} {value}");
+            assert_eq!(reg.text(key, value).as_deref(), Some("theirs"));
+        }
     }
 
     #[test]
@@ -1691,9 +1994,9 @@ mod tests {
         );
     }
 
-    /// With the setting on since before Arke took "Open in new window" (#1528), it is added at the
+    /// With the setting on since before Limen took "Open in new window" (#1528), it is added at the
     /// next start, backed up like the rest: another program's values come back when it goes off,
-    /// one that says the same as Arke's included.
+    /// one that says the same as Limen's included.
     #[test]
     fn open_in_new_window_joins_a_registration_that_lacks_it() {
         const OTHER: &str = r#""D:\Other\fm.exe" "%1""#;
@@ -1701,19 +2004,20 @@ mod tests {
         let backup = MemoryBackup::default();
         reg.put(NEW_WINDOW_CMD, "", OTHER);
         reg.put_raw(THIS_PC, "LaunchExplorerFlags", RegValue::dword(1));
+        reg.put(THIS_PC_CMD, "DelegateExecute", STOCK_DELEGATE);
         let before = reg.snapshot();
         let older: Vec<Spec> = specs(exe(), false, VerbMode::Com)
             .into_iter()
             .filter(|spec| !spec.key.contains(NEW_WINDOW_VERB))
             .collect();
-        apply_specs(&reg, &backup, &older).unwrap();
+        apply_specs(&reg, &backup, exe(), &older).unwrap();
         assert_eq!(reg.text(NEW_WINDOW_CMD, "").as_deref(), Some(OTHER));
 
         let applied = apply_mode(&reg, &backup, exe(), false, VerbMode::Com).unwrap();
-        assert_eq!((applied.written, applied.repaired), (13, 0));
+        assert_eq!((applied.written, applied.repaired), (12, 0));
         assert_eq!(
             reg.text(NEW_WINDOW_CMD, "").as_deref(),
-            Some(r#""C:\Apps\Arke\arke.exe" --new-window "%1""#)
+            Some(r#""C:\Apps\Limen\limen.exe" --new-window "%1""#)
         );
         restore(&reg, &backup).unwrap();
         assert_eq!(reg.snapshot(), before);
@@ -1724,7 +2028,7 @@ mod tests {
         let reg = MemoryRegistry::default();
         let backup = MemoryBackup::default();
         apply(&reg, &backup, exe()).unwrap();
-        let moved = Path::new(r"E:\Portable\arke.exe");
+        let moved = Path::new(r"E:\Portable\limen.exe");
         let applied = apply(&reg, &backup, moved).unwrap();
         assert_eq!(
             applied,
@@ -1736,13 +2040,13 @@ mod tests {
         );
         assert_eq!(
             reg.text(EXPLORE_CMD, "").unwrap(),
-            cmd(r"E:\Portable\arke.exe")
+            cmd(r"E:\Portable\limen.exe")
         );
         assert_eq!(
             reg.text(WIN_E_CMD, "").as_deref(),
-            Some(r#""E:\Portable\arke.exe" --home"#)
+            Some(r#""E:\Portable\limen.exe" --home"#)
         );
-        // The repair did not turn Arke's old command into the "original".
+        // The repair did not turn Limen's old command into the "original".
         restore(&reg, &backup).unwrap();
         assert!(reg.snapshot().is_empty(), "{:?}", reg.snapshot());
     }
@@ -1765,8 +2069,8 @@ mod tests {
         assert_eq!(reg.snapshot(), before);
     }
 
-    /// COM mode points the folder verbs at Arke's class; switching modes either way never takes
-    /// Arke's own empty value or class id for what was there before, and turning off removes the
+    /// COM mode points the folder verbs at Limen's class; switching modes either way never takes
+    /// Limen's own empty value or class id for what was there before, and turning off removes the
     /// class with the rest (#340).
     #[test]
     fn com_mode_delegates_to_arkes_class_and_restores_cleanly() {
@@ -1807,7 +2111,7 @@ mod tests {
     }
 
     /// The COM class goes in on its own, backed up, without touching the folder verbs; COM mode
-    /// then writes the verbs straight to Arke's class id, and turning off restores it all (#540).
+    /// then writes the verbs straight to Limen's class id, and turning off restores it all (#540).
     #[test]
     fn the_com_class_is_registered_before_the_folder_verbs() {
         let reg = MemoryRegistry::default();
@@ -1899,13 +2203,13 @@ mod tests {
         let lines = describe(&reg, exe());
         assert_eq!(
             lines[0],
-            "- folder open: this Arke, DelegateExecute Arke's COM class"
+            "- folder open: this Limen, DelegateExecute Limen's COM class"
         );
-        assert_eq!(lines[4], "- COM class: this Arke");
-        reg.put(COM_SERVER, "", r#""D:\Old\arke.exe""#);
+        assert_eq!(lines[4], "- COM class: this Limen");
+        reg.put(COM_SERVER, "", r#""D:\Old\limen.exe""#);
         assert_eq!(
             describe(&reg, exe())[4],
-            "- COM class: another exe (arke.exe)"
+            "- COM class: another exe (limen.exe)"
         );
     }
 
@@ -1976,13 +2280,13 @@ mod tests {
     #[test]
     fn patterns_recognise_only_arke_commands() {
         let cmd_pattern = Pattern::Command(r#" "%1""#.into());
-        assert!(cmd_pattern.matches(&RegValue::sz(&cmd(r"C:\x y\Arke.EXE"))));
+        assert!(cmd_pattern.matches(&RegValue::sz(&cmd(r"C:\x y\Limen.EXE"))));
         assert!(!cmd_pattern.matches(&RegValue::sz(&cmd(r"C:\x\other.exe"))));
-        assert!(!cmd_pattern.matches(&RegValue::sz(r#""C:\x\arke.exe" --home"#)));
-        assert!(!cmd_pattern.matches(&RegValue::sz(r"C:\x\arke.exe %1")));
+        assert!(!cmd_pattern.matches(&RegValue::sz(r#""C:\x\limen.exe" --home"#)));
+        assert!(!cmd_pattern.matches(&RegValue::sz(r"C:\x\limen.exe %1")));
         assert_eq!(
-            registered_exe(r#""C:\a\arke.exe" --home"#),
-            Some(PathBuf::from(r"C:\a\arke.exe"))
+            registered_exe(r#""C:\a\limen.exe" --home"#),
+            Some(PathBuf::from(r"C:\a\limen.exe"))
         );
     }
 
@@ -1996,7 +2300,7 @@ mod tests {
     }
 
     #[test]
-    fn the_backup_file_round_trips_and_a_broken_one_is_set_aside() {
+    fn a_broken_backup_is_never_replaced_or_treated_as_absent() {
         let tmp_dir = tempfile::tempdir().unwrap();
         let dir = tmp_dir.path().to_path_buf();
         let file = FileBackup(dir.join(BACKUP_FILE));
@@ -2006,13 +2310,27 @@ mod tests {
         apply(&reg, &file, exe()).unwrap();
         let saved = file.load().unwrap().unwrap();
         assert_eq!(saved.version, 1);
+        let mut invalid = saved.clone();
+        invalid.version = 999;
+        let original = std::fs::read(&file.0).unwrap();
+        assert!(file.save(&invalid).is_err());
+        assert_eq!(std::fs::read(&file.0).unwrap(), original);
         assert!(saved.entries.iter().any(|e| e.key == OPEN_CMD
             && e.value == "DelegateExecute"
             && e.prior == Some(RegValue::sz(STOCK_DELEGATE))));
         restore(&reg, &file).unwrap();
         assert!(!dir.join(BACKUP_FILE).exists());
-        std::fs::write(dir.join(BACKUP_FILE), b"{ not json").unwrap();
-        assert!(file.load().unwrap().is_none());
-        assert!(dir.join("folder-handler-backup.json.bad").exists());
+        for bad in [
+            "{ not json",
+            r#"{"version":1,"entries":[],"created_keys":[]}"#,
+        ] {
+            std::fs::write(&file.0, bad).unwrap();
+            let before = reg.snapshot();
+            assert!(file.load().is_err());
+            assert!(ownership::can_register(&reg, &file, exe(), true).is_err());
+            assert!(ownership::restore_for(&reg, &file, exe()).is_err());
+            assert_eq!(reg.snapshot(), before);
+            assert_eq!(std::fs::read_to_string(&file.0).unwrap(), bad);
+        }
     }
 }

@@ -92,6 +92,7 @@ struct DirectXResources {
     swap_chain: IDXGISwapChain1,
     render_target: Option<ID3D11Texture2D>,
     render_target_view: Option<ID3D11RenderTargetView>,
+    backdrop: Option<Backdrop>,
     // Arke: made on the first frame that has an opaque rectangle (the only thing that writes
     // depth) and dropped on resize or on the next frame without one, instead of always. It takes
     // 4 of the 16 bytes per window pixel, and on GPUs that share system memory it counts as the
@@ -629,6 +630,7 @@ impl DirectXRenderer {
         self.shared_textures.begin_frame();
 
         let mut quad_cursor: u32 = 0;
+        let mut used_backdrop = false;
         let mut path_tile_cursor = 0;
         for batch in scene.batches() {
             let _annotation = annotation
@@ -648,7 +650,14 @@ impl DirectXRenderer {
                 PrimitiveBatch::Shadows(range) => self.draw_shadows(range.start, range.len()),
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
-                    self.draw_quads(range.start, range.len())
+                    let mut start = range.start;
+                    for index in range.clone().filter(|&i| scene.quads[i].background.is_frosted()) {
+                        self.draw_quads(start, index - start)?;
+                        self.draw_frosted_quad(index, &scene.quads[index])?;
+                        used_backdrop = true;
+                        start = index + 1;
+                    }
+                    self.draw_quads(start, range.end - start)
                 }
                 PrimitiveBatch::Paths(range) => {
                     let tiles_start = path_tile_cursor;
@@ -686,6 +695,11 @@ impl DirectXRenderer {
                     scene.surfaces.len(),
                 )
             })?;
+        }
+        if !used_backdrop {
+            if let Some(resources) = self.resources.as_mut() {
+                resources.backdrop = None;
+            }
         }
         self.shared_textures.end_frame();
         self.discard_depth_buffer();
@@ -879,6 +893,7 @@ impl DirectXRenderer {
         let resources = self.resources.as_mut().context("resources missing")?;
         resources.render_target.take();
         resources.render_target_view.take();
+        resources.backdrop = None;
 
         // Resizing the swap chain requires a call to the underlying DXGI adapter, which can return the device removed error.
         // The app might have moved to a monitor that's attached to a different graphics device.
@@ -1033,6 +1048,53 @@ impl DirectXRenderer {
                 .context("batch params buffer missing")?,
             start as u32,
             len as u32,
+        )
+    }
+
+    fn draw_frosted_quad(&mut self, index: usize, quad: &Quad) -> Result<()> {
+        let Some(region) = backdrop_region(quad.bounds, self.width, self.height) else {
+            return Ok(());
+        };
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_mut().context("resources missing")?;
+        let extent = (region.right - region.left, region.bottom - region.top);
+        if resources.backdrop.as_ref().map(|b| b.extent) != Some(extent) {
+            // A driver without mip generation or a failed allocation should only cost us
+            // the effect. A null t0 tells the shader to use its opaque fallback.
+            resources.backdrop = Backdrop::new(&devices.device, extent).ok();
+        }
+        let texture = if let Some(backdrop) = resources.backdrop.as_ref() {
+            let target = resources
+                .render_target
+                .as_ref()
+                .context("render target missing")?;
+            unsafe {
+                devices.device_context.CopySubresourceRegion(
+                    &backdrop.texture,
+                    0,
+                    0,
+                    0,
+                    0,
+                    target,
+                    0,
+                    Some(&region),
+                );
+                devices.device_context.GenerateMips(&backdrop.view);
+            }
+            Some(backdrop.view.clone())
+        } else {
+            None
+        };
+        self.pipelines.quad_pipeline.draw_range_with_texture(
+            &devices.device_context,
+            &[texture],
+            self.globals
+                .batch_params_buffer
+                .as_ref()
+                .context("batch params buffer missing")?,
+            slice::from_ref(&self.globals.sampler),
+            index as u32,
+            1,
         )
     }
 
@@ -1272,6 +1334,62 @@ impl DirectXRenderer {
     }
 }
 
+/// A small GPU-only copy of the pixels behind the current panel, including its blur margin.
+struct Backdrop {
+    extent: (u32, u32),
+    texture: ID3D11Texture2D,
+    view: ID3D11ShaderResourceView,
+}
+
+impl Backdrop {
+    fn new(device: &ID3D11Device, extent: (u32, u32)) -> Result<Self> {
+        let support = unsafe { device.CheckFormatSupport(RENDER_TARGET_FORMAT) }?;
+        anyhow::ensure!(support & D3D11_FORMAT_SUPPORT_MIP_AUTOGEN.0 as u32 != 0);
+        let mut texture = None;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: extent.0,
+            Height: extent.1,
+            MipLevels: 0,
+            ArraySize: 1,
+            Format: RENDER_TARGET_FORMAT,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+        };
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }?;
+        let texture = texture.context("missing backdrop texture")?;
+        let mut view = None;
+        unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut view)) }?;
+        Ok(Self {
+            extent,
+            texture,
+            view: view.context("missing backdrop view")?,
+        })
+    }
+}
+
+fn backdrop_region(bounds: Bounds<ScaledPixels>, width: u32, height: u32) -> Option<D3D11_BOX> {
+    // Keep in sync with the origin in frosted_background in shaders.hlsl.
+    let pad = (bounds.size.height.0 * 0.5).ceil();
+    let left = (bounds.origin.x.0.floor() - pad) as u32;
+    let top = (bounds.origin.y.0.floor() - pad) as u32;
+    let right = ((bounds.right().0.ceil() + pad) as u32).min(width);
+    let bottom = ((bounds.bottom().0.ceil() + pad) as u32).min(height);
+    (left < right && top < bottom).then_some(D3D11_BOX {
+        left,
+        right,
+        top,
+        bottom,
+        front: 0,
+        back: 1,
+    })
+}
+
 impl DirectXResources {
     pub fn new(
         devices: &DirectXRendererDevices,
@@ -1311,6 +1429,7 @@ impl DirectXResources {
             swap_chain,
             render_target: Some(render_target),
             render_target_view,
+            backdrop: None,
             // Arke: made by the first frame that needs it (`DirectXRenderer::ensure_depth_buffer`).
             depth_stencil_texture: None,
             depth_stencil_view: None,
@@ -2876,6 +2995,28 @@ mod tests {
     use windows::Win32::Foundation::HMODULE;
 
     /// A software device, so the tests don't depend on this machine's GPU.
+    #[test]
+    fn backdrop_copies_only_the_padded_visible_area() {
+        let region = |x, y| {
+            backdrop_region(
+                Bounds::new(
+                    point(ScaledPixels(x), ScaledPixels(y)),
+                    size(ScaledPixels(320.), ScaledPixels(48.)),
+                ),
+                1024,
+                720,
+            )
+        };
+        let b = region(352.5, 652.).unwrap();
+        assert_eq!((b.left, b.top, b.right, b.bottom), (328, 628, 697, 720));
+        let clipped = region(-50., -4.).unwrap();
+        assert_eq!(
+            (clipped.left, clipped.top, clipped.right, clipped.bottom),
+            (0, 0, 294, 68)
+        );
+        assert!(region(1080., 20.).is_none());
+    }
+
     fn warp_device() -> Option<ID3D11Device> {
         let mut device: Option<ID3D11Device> = None;
         unsafe {

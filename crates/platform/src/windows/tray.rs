@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Notification area icon (resident mode only).
 //!
 //! With its last window closed Arke keeps running in the background; without an icon there's no
@@ -9,9 +13,10 @@
 //!   shortcut or registry entry, so every copy of Arke has them. With the icon turned off one is
 //!   there for as long as the notification.
 //!
-//! A hidden message-only window on the UI thread receives notifications; actions are queued for the
-//! gpui side, since the window procedure has no gpui `cx`. Touches only its own window and the
-//! notification area, no registry.
+//! A hidden window on the UI thread receives notifications; actions are queued for the gpui side,
+//! since the window procedure has no gpui `cx`. It is a top-level window: Explorer broadcasts that
+//! the taskbar was created again, and a message-only window never gets a broadcast (#2777).
+//! Touches only its own window and the notification area, no registry.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
@@ -24,12 +29,12 @@ use windows::Win32::UI::Shell::{
     NIN_BALLOONHIDE, NIN_BALLOONTIMEOUT, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
-    GetSystemMetrics, HICON, HWND_MESSAGE, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, RegisterClassW, RegisterWindowMessageW,
-    SM_CXSMICON, SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER,
-    WNDCLASSW,
+    AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyWindow, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW,
+    LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSGFLT_ALLOW, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetTimer, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_APP, WM_CLOSE, WM_LBUTTONUP, WM_RBUTTONUP,
+    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{Owned, PCWSTR, w};
 
@@ -45,6 +50,8 @@ const MENU_UPDATE: usize = 4;
 
 /// The menu's words, in the user's language when the menu opens.
 pub struct Labels {
+    /// Localized product name shown on hover.
+    pub product: String,
     /// Opens a new window.
     pub open: String,
     /// Switches "Open folders in Arke" on or off.
@@ -69,6 +76,7 @@ const NOTICE_AT_MOST_MS: u32 = 60_000;
 /// Whether "Open folders in Arke" is on, for the menu's check mark.
 static TAKEOVER: AtomicBool = AtomicBool::new(false);
 /// Version of an update that was found and isn't installed, for the menu.
+static TIP: parking_lot::Mutex<(Option<String>, bool)> = parking_lot::Mutex::new((None, false));
 static UPDATE: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
 /// Message Windows broadcasts when the taskbar is recreated (id registered at runtime)
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -158,6 +166,52 @@ pub fn notify(title: &str, text: &str) {
 
 /// `text` into a fixed field, NUL-terminated: cut short at a whole character, with an ellipsis, if
 /// it is too long.
+/// Changes only the text on an existing icon. A slow Explorer must never hold
+/// up the UI or apply an older progress reading after the final one.
+pub fn set_summary(summary: Option<String>) {
+    let raw = WINDOW.load(Ordering::Relaxed);
+    if raw == 0 || FOR_NOTICE.load(Ordering::Relaxed) {
+        return;
+    }
+    {
+        let mut tip = TIP.lock();
+        tip.0 = summary;
+        if std::mem::replace(&mut tip.1, true) {
+            return;
+        }
+    }
+    crate::spawn_thread("tray-summary", move || {
+        loop {
+            let line = TIP.lock().0.clone();
+            let raw = WINDOW.load(Ordering::Relaxed);
+            if raw != 0 && !FOR_NOTICE.load(Ordering::Relaxed) {
+                let mut data = icon_data(HWND(raw as *mut _));
+                data.uFlags = NIF_TIP;
+                fill(&mut data.szTip, &tip_text(line.as_deref()));
+                // SAFETY: NIM_MODIFY copies the inline text from our initialized
+                // buffer. A removed icon or a stale window simply fails the call.
+                let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const data) };
+            }
+            let mut tip = TIP.lock();
+            if tip.0 == line {
+                tip.1 = false;
+                drop(tip);
+                break;
+            }
+        }
+    });
+}
+
+fn tip_text(summary: Option<&str>) -> String {
+    let product = LABELS
+        .get()
+        .map_or_else(|| "Limen".to_owned(), |labels| labels(None).product);
+    match summary {
+        Some(text) => format!("{product} · {text}"),
+        None => product,
+    }
+}
+
 fn fill(field: &mut [u16], text: &str) {
     let room = field.len() - 1;
     let fits = text.encode_utf16().count() <= room;
@@ -184,7 +238,7 @@ fn make_window() -> Option<HWND> {
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
         hInstance: module.into(),
-        lpszClassName: w!("ArkeTray"),
+        lpszClassName: w!("LimenTray"),
         ..Default::default()
     };
     // Its result is ignored: registering again (the icon shown a second time) fails harmlessly,
@@ -195,24 +249,32 @@ fn make_window() -> Option<HWND> {
     // SAFETY: the name is a NUL-terminated literal.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     TASKBAR_CREATED.store(taskbar_created, Ordering::Relaxed);
-    // SAFETY: on the UI thread, a message-only window of the class registered above.
+    // Top-level, for the broadcast above (see the module docs). Never shown, and a tool window, so
+    // it stays out of the taskbar and Alt+Tab.
+    // SAFETY: on the UI thread, a window of the class registered above.
     let created = unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("ArkeTray"),
-            w!("Arke"),
-            WINDOW_STYLE(0),
+            WS_EX_TOOLWINDOW,
+            w!("LimenTray"),
+            w!("Limen"),
+            WS_POPUP,
             0,
             0,
             0,
             0,
-            Some(HWND_MESSAGE),
+            None,
             None,
             Some(module.into()),
             None,
         )
     };
     let hwnd = created.ok()?;
+    // Run as administrator, Arke gets no message from Explorer, which isn't, unless it allows it.
+    // SAFETY: a window we just created; no struct is asked for.
+    let allowed = unsafe { ChangeWindowMessageFilterEx(hwnd, taskbar_created, MSGFLT_ALLOW, None) };
+    if let Err(err) = allowed {
+        log::debug!("notification area icon: Explorer's restarts may go unheard: {err}");
+    }
     if UNNAMED.load(Ordering::Relaxed) {
         // Before the icon is added: that is when Windows looks who its notifications are from.
         crate::windows::app_id::name_notifier(hwnd.0 as isize);
@@ -234,6 +296,7 @@ pub fn set_update(version: Option<String>) {
 /// Remove the icon (before quitting or when the setting is turned off). No-op if never added.
 pub fn remove() {
     let raw = WINDOW.swap(0, Ordering::Relaxed);
+    TIP.lock().0 = None;
     FOR_NOTICE.store(false, Ordering::Relaxed);
     if raw == 0 {
         return;
@@ -302,9 +365,8 @@ fn add_icon(hwnd: HWND) -> bool {
             })
             .unwrap_or_default(),
     };
-    for (slot, unit) in data.szTip.iter_mut().zip("Arke".encode_utf16()) {
-        *slot = unit;
-    }
+    let summary = TIP.lock().0.clone();
+    fill(&mut data.szTip, &tip_text(summary.as_deref()));
     // SAFETY: data's fields are valid for the call.
     let added = unsafe { Shell_NotifyIconW(NIM_ADD, &raw const data) }.as_bool();
     // The shell has copied the icon (or failed); ours is no longer needed.
@@ -409,7 +471,7 @@ unsafe extern "system" fn window_proc(
     if message == WM_TRAY {
         // Low 16 bits are the mouse message, or what became of a notification.
         match (lparam.0 as u32) & 0xFFFF {
-            WM_LBUTTONUP => send(TrayCommand::Open),
+            WM_LBUTTONUP => send(TrayCommand::Primary),
             WM_RBUTTONUP => show_menu(hwnd),
             NIN_BALLOONUSERCLICK => {
                 send(TrayCommand::Open);
@@ -425,12 +487,25 @@ unsafe extern "system" fn window_proc(
         return LRESULT(0);
     }
     if message != 0 && message == TASKBAR_CREATED.load(Ordering::Relaxed) {
-        // Explorer restarted and the icon is gone: add it back.
-        add_icon(hwnd);
+        // Explorer restarted and the icon is gone: add it back. On a thread of its own, as adding
+        // it waits for a taskbar that is still starting.
+        let raw = hwnd.0 as isize;
+        crate::spawn_thread("tray-icon", move || {
+            let added = add_icon(HWND(raw as *mut _));
+            log::info!(
+                "notification area icon {}, the taskbar was created again",
+                if added { "added" } else { "not added" }
+            );
+        });
         if let Some(tx) = RESTARTS.lock().as_ref() {
             // Ignored: a message is already waiting when the queue is full.
             let _ = tx.try_send(());
         }
+        return LRESULT(0);
+    }
+    if message == WM_CLOSE {
+        // Sent to every top-level window of a program asked to end (`taskkill`): only [`remove`]
+        // takes this one away, or the icon would stay behind without it.
         return LRESULT(0);
     }
     // SAFETY: other messages get default handling.
@@ -439,7 +514,32 @@ unsafe extern "system" fn window_proc(
 
 #[cfg(test)]
 mod tests {
-    use super::fill;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_PARENT, GWL_EXSTYLE, GetAncestor, GetDesktopWindow, GetWindowLongW, IsWindowVisible,
+        WS_EX_TOOLWINDOW,
+    };
+
+    use super::{fill, make_window, remove};
+
+    /// #2777: Explorer broadcasts that the taskbar was created again, which only top-level windows
+    /// get. The icon's window is one, and nobody sees it: hidden, not on the taskbar, not in
+    /// Alt+Tab.
+    #[test]
+    fn the_icons_window_gets_broadcasts_and_is_never_seen() {
+        let window = make_window().expect("the icon's window");
+        // SAFETY: a window made above, on this thread.
+        let parent = unsafe { GetAncestor(window, GA_PARENT) };
+        // SAFETY: plain call, no arguments.
+        let desktop = unsafe { GetDesktopWindow() };
+        // SAFETY: as above.
+        let visible = unsafe { IsWindowVisible(window) }.as_bool();
+        // SAFETY: as above.
+        let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) }.cast_unsigned();
+        remove();
+        assert_eq!(parent, desktop, "top-level, not message-only");
+        assert!(!visible);
+        assert_ne!(style & WS_EX_TOOLWINDOW.0, 0, "a tool window");
+    }
 
     /// Text fits its field with a NUL after it, or is cut at a whole character.
     #[test]

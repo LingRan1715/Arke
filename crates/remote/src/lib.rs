@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! arke-remote: remote locations (SFTP, WebDAV, FTP, and phones over Windows Portable Devices)
 //! behind Arke's [`arke_core::Fs`] trait.
 //!
@@ -44,6 +48,22 @@ pub mod testing_mtp;
 #[cfg(windows)]
 pub mod wpd;
 
+/// The encodings [`Remotes::set_name_encoding`] takes.
+pub use encoding_rs::Encoding;
 pub use error::{HostKey, RemoteError, RemoteResult};
 pub use hub::{NoProgress, Remotes, RemotesConfig, TransferSink};
 pub use routing::RoutingFs;
+
+/// RFC 6761 §6.4 reserves the entire .invalid zone. Some resolvers still try
+/// the network, turning a guaranteed missing host into a connection timeout.
+fn check_dns_name(host: &str) -> RemoteResult<()> {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    if name
+        .rsplit('.')
+        .next()
+        .is_some_and(|label| label.eq_ignore_ascii_case("invalid"))
+    {
+        return Err(RemoteError::NoSuchHost(host.to_owned()));
+    }
+    Ok(())
+}

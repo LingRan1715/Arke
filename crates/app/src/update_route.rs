@@ -1,5 +1,9 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The update download route (#249): Settings › About › "Download route", for where GitHub is
-//! slow or blocked. One field; what is typed decides what it is:
+//! slow or blocked. The same text format is used in Settings and the setup guide.
 //!
 //! - `https://mirror.example.com/`: a prefix put in front of each GitHub address
 //!   (`https://mirror.example.com/https://github.com/...`), as GitHub mirror services take them.
@@ -33,13 +37,13 @@ pub(crate) enum Route {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum RouteError {
     /// `http://` and other schemes: a prefix must be HTTPS.
-    #[error("{}", rust_i18n::t!("update.route_not_https"))]
+    #[error("{}", t!("update.route_not_https"))]
     NotHttps,
     /// A SOCKS proxy, which WinHTTP can't use.
-    #[error("{}", rust_i18n::t!("update.route_socks"))]
+    #[error("{}", t!("update.route_socks"))]
     Socks,
     /// Neither an https address nor a host and port.
-    #[error("{}", rust_i18n::t!("update.route_bad"))]
+    #[error("{}", t!("update.route_bad"))]
     Unrecognized,
 }
 
@@ -55,11 +59,15 @@ impl Route {
             return Err(RouteError::Socks);
         }
         if let Some(rest) = lower.strip_prefix("https://") {
-            let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-            if host.is_empty() || text.contains(char::is_whitespace) {
+            let host = rest.split('/').next().unwrap_or_default();
+            if !is_host(host) && !is_host_port(host)
+                || text.contains(['@', '?', '#', '\\'])
+                || text.chars().any(|c| c.is_whitespace() || c.is_control())
+                || text.len() > 2048
+            {
                 return Err(RouteError::Unrecognized);
             }
-            let mut prefix = text.to_owned();
+            let mut prefix = format!("https://{}", &text["https://".len()..]);
             if !prefix.ends_with('/') {
                 prefix.push('/');
             }
@@ -108,28 +116,90 @@ fn is_host_port(text: &str) -> bool {
     let Some((host, port)) = text.rsplit_once(':') else {
         return false;
     };
-    let port_ok = port.parse::<u16>().is_ok_and(|p| p > 0);
-    let host_ok = if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        inner.parse::<std::net::Ipv6Addr>().is_ok()
-    } else {
-        !host.is_empty()
-            && host
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-    };
-    port_ok && host_ok
+    !port.is_empty()
+        && port.bytes().all(|c| c.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+        && is_host(host)
 }
 
-/// The route updates use now (Settings, kept in step by `follow_settings.rs`).
-static CURRENT: LazyLock<RwLock<Route>> = LazyLock::new(|| RwLock::new(Route::Direct));
+fn is_host(host: &str) -> bool {
+    if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        return inner.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    host.len() <= 254
+        && host
+            .strip_suffix('.')
+            .unwrap_or(host)
+            .split('.')
+            .all(|part| {
+                (1..=63).contains(&part.len())
+                    && !part.starts_with('-')
+                    && !part.ends_with('-')
+                    && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+}
+
+/// Snapshot the route and system proxy preference together for a request and its fallback.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Connection {
+    route: Route,
+    bypass: bool,
+}
+
+impl Connection {
+    const fn fallback_proxy(&self) -> Option<&'static str> {
+        if self.bypass { Some("") } else { None }
+    }
+
+    fn proxy(&self) -> Option<&str> {
+        self.route.proxy().or_else(|| self.fallback_proxy())
+    }
+
+    fn probe(&self, request: impl FnOnce(&str, Option<&str>) -> Option<String>) -> bool {
+        // Do not use fetch(): a successful fallback would hide a broken mirror/proxy.
+        let repo = crate::build_info::RELEASES_REPO;
+        if repo != "LingRan1715/Arke" {
+            return false;
+        }
+        let url = format!("https://api.github.com/repos/{repo}/releases?per_page=1");
+        request(&self.route.url(&url), self.proxy()).is_some_and(|body| {
+            serde_json::from_str::<Vec<ProbeRelease>>(&body)
+                .is_ok_and(|items| items.len() <= 1 && items.iter().all(|r| !r.tag_name.is_empty()))
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ProbeRelease {
+    tag_name: String,
+}
+
+/// A user-initiated availability test, without updating status, downloading packages
+/// or recording the address, the response or a network error in the settings.
+pub(crate) fn probe(route: Route, bypass: bool) -> bool {
+    Connection { route, bypass }.probe(|url, proxy| {
+        crate::platform::http::get_text_via(url, &["Accept: application/vnd.github+json"], proxy)
+            .ok()
+    })
+}
+
+static CURRENT: LazyLock<RwLock<Connection>> = LazyLock::new(|| {
+    RwLock::new(Connection {
+        route: Route::Direct,
+        bypass: false,
+    })
+});
 
 /// What the last update request went through, for Settings.
 static LAST: LazyLock<RwLock<Option<Used>>> = LazyLock::new(|| RwLock::new(None));
 
 /// Sets the route from the field's text; one that can't be parsed means GitHub directly (the
 /// field shows why).
-pub(crate) fn set(text: &str) {
-    let route = Route::parse(text).unwrap_or(Route::Direct);
+pub(crate) fn set(text: &str, bypass: bool) {
+    let route = Connection {
+        route: Route::parse(text).unwrap_or(Route::Direct),
+        bypass,
+    };
     let changed = {
         let mut current = CURRENT.write();
         let changed = *current != route;
@@ -141,9 +211,9 @@ pub(crate) fn set(text: &str) {
     }
 }
 
-/// The route updates use now.
-pub(crate) fn current() -> Route {
-    CURRENT.read().clone()
+/// Used for a direct retry after an invalid signature as well as a network failure.
+pub(crate) fn fallback_proxy() -> Option<&'static str> {
+    CURRENT.read().fallback_proxy()
 }
 
 /// How an update request went.
@@ -176,18 +246,18 @@ pub(crate) fn fetch<T, E: std::fmt::Display>(
     url: &str,
     mut request: impl FnMut(&str, Option<&str>) -> Result<T, E>,
 ) -> Result<T, E> {
-    let route = current();
-    let Some(host) = route.host() else {
-        return request(url, None);
+    let service = CURRENT.read().clone();
+    let Some(host) = service.route.host() else {
+        return request(url, service.fallback_proxy());
     };
-    match request(&route.url(url), route.proxy()) {
+    match request(&service.route.url(url), service.proxy()) {
         Ok(value) => {
             note(Used::Route(host));
             Ok(value)
         }
         Err(err) => {
             log::info!("update route {host} failed ({err}), asking GitHub directly");
-            let direct = request(url, None);
+            let direct = request(url, service.fallback_proxy());
             if direct.is_ok() {
                 note(Used::FellBack(host, err.to_string()));
             }
@@ -199,6 +269,56 @@ pub(crate) fn fetch<T, E: std::fmt::Display>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unusable_addresses_cannot_supply_a_username_or_an_ambiguous_destination() {
+        for input in [
+            "https://user:example@mirror.invalid/",
+            "https://@demo.com/",
+            "https://mirror.invalid/?key=x",
+            "https://.example.org",
+            "https://mirror.invalid/#top",
+            r"https://bad\host/",
+            "https://[::7]:0",
+            "http://127.0.0.1:9090",
+            "host:-1",
+            "192.168.0.1:+9",
+            "https://host:65536/",
+            "-bad:92",
+        ] {
+            assert!(Route::parse(input).is_err(), "{input}");
+        }
+        let lower = Route::parse("HTTPS://host:65535/Mirror").unwrap();
+        assert_eq!(lower.host().as_deref(), Some("host:65535"));
+        assert_eq!(lower.url("test"), "https://host:65535/Mirror/test");
+    }
+
+    #[test]
+    fn explicit_probe_uses_only_the_requested_route_and_never_reports_a_working_fallback() {
+        let mut service = super::Connection {
+            route: Route::Direct,
+            bypass: true,
+        };
+        assert_eq!(service.proxy(), Some(""));
+        service.route = Route::parse("localhost:8010").unwrap();
+        assert_eq!(service.proxy(), Some("localhost:8010"));
+        assert_eq!(service.fallback_proxy(), Some(""));
+        service.route = Route::parse("https://mirror.invalid/").unwrap();
+        service.bypass = false;
+        assert_eq!(service.proxy(), None);
+        if crate::build_info::RELEASES_REPO == "LingRan1715/Arke" {
+            assert!(service.probe(|url, proxy| {
+                assert!(url.starts_with(
+                    "https://mirror.invalid/https://api.github.com/repos/LingRan1715/Arke/"
+                ));
+                assert_eq!(proxy, None);
+                Some(r#"[{"tag_name":"v1"}]"#.to_owned())
+            }));
+        }
+        assert!(!service.probe(|_, _| None));
+        assert!(!service.probe(|_, _| Some("<html>login</html>".into())));
+        assert!(!service.probe(|_, _| Some("[{}]".into())));
+    }
 
     #[test]
     fn an_https_address_is_a_prefix() {
@@ -256,7 +376,7 @@ mod tests {
     /// The route first; when it fails, GitHub directly, and that is remembered for Settings.
     #[test]
     fn a_failing_route_falls_back_to_github_and_says_so() {
-        set("127.0.0.1:7890");
+        set("127.0.0.1:7890", false);
         let mut asked = Vec::new();
         let got: Result<&str, String> = fetch("https://github.com/x", |url, proxy| {
             asked.push((url.to_owned(), proxy.map(str::to_owned)));
@@ -281,7 +401,7 @@ mod tests {
                 "connection refused".into()
             ))
         );
-        set("");
+        set("", false);
         assert_eq!(last(), None);
         let direct: Result<&str, String> = fetch("https://github.com/x", |_, proxy| {
             assert_eq!(proxy, None);

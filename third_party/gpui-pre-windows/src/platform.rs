@@ -1524,6 +1524,10 @@ impl WindowsPlatformInner {
             // Arke: see `watch_presence`.
             WM_WTSSESSION_CHANGE => self.handle_session_change(wparam),
             WM_DISPLAYCHANGE => self.handle_display_change(handle),
+            // A process-wide close request may reach this hidden dispatcher
+            // before the visible windows. It must outlive their close callbacks,
+            // which post the final quit (or finish pending transfers) through it.
+            WM_CLOSE => Some(0),
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
             _ => None,
@@ -2463,6 +2467,24 @@ pub fn release_gpu_when_idle() {
     GpuWanted::post_release_check();
 }
 
+thread_local! {
+    /// Arke: the platform whose thread this is, for [`handle_message`].
+    static HERE: RefCell<Weak<WindowsPlatformInner>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Arke: handles `msg` as the app's own loop does, for a loop the app runs while it waits for
+/// something: a key press goes to its window before any window procedure, which ignores it.
+pub fn handle_message(msg: &MSG) {
+    let platform = HERE.with(|here| here.borrow().upgrade());
+    if !platform.is_some_and(|platform| platform.translate_accelerator(msg)) {
+        // SAFETY: `msg` was taken from this thread's queue.
+        unsafe {
+            _ = TranslateMessage(msg);
+            DispatchMessageW(msg);
+        }
+    }
+}
+
 type PresenceCallback = std::sync::Arc<dyn Fn(Option<&'static str>) + Send + Sync>;
 
 static PRESENCE_CALLBACK: parking_lot::Mutex<Option<PresenceCallback>> =
@@ -2589,6 +2611,7 @@ unsafe extern "system" fn window_procedure(
         return match WindowsPlatformInner::new(creation_context) {
             Ok(inner) => {
                 let weak = Box::new(Rc::downgrade(&inner));
+                HERE.with(|here| *here.borrow_mut() = Rc::downgrade(&inner));
                 unsafe { set_window_long(hwnd, GWLP_USERDATA, Box::into_raw(weak) as isize) };
                 creation_context.inner = Some(Ok(inner));
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

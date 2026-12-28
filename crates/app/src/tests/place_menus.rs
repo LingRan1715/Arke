@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! One table over every place that opens the menu of a folder, a drive or a file: the file list
 //! and its empty space, the sidebar's rows and tiles, and Home's cards and recent files. What
 //! Settings › Context menu, Shift and the pins do is the same in all of them.
@@ -7,10 +11,10 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, MouseButton};
 
+use super::kit::{change, refresh};
 use super::*;
 use crate::explorer::ContextMenuForTest;
 use crate::home::RecentFile;
-use crate::settings::SettingsStore;
 use crate::shell::{Place, PlaceKind, ShellMenuEntry};
 
 /// A command of another program in the Windows menu every [`FakeShell`] item has.
@@ -49,18 +53,6 @@ const ON_HOME: [(&str, Spot); 3] = [
 
 /// A place Arke has no Windows menu for.
 const SHARE: (&str, Spot) = ("a network share", Spot::Drawn("sidebar docs (nas)"));
-
-fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings) + 'static) {
-    cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
-    cx.run_until_parked();
-}
-
-fn refresh(cx: &mut VisualTestContext) {
-    for _ in 0..3 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
-}
 
 fn settle(
     cx: &mut VisualTestContext,
@@ -188,20 +180,24 @@ fn everywhere(
     cx: &mut VisualTestContext,
     beside: &[(&str, Spot)],
     shift: bool,
-    mut check: impl FnMut(&mut VisualTestContext, &str),
+    mut check: impl FnMut(&Entity<Explorer>, &mut VisualTestContext, &str),
 ) {
     for &(what, spot) in beside {
         open(view, cx, spot, shift);
-        check(cx, what);
+        check(view, cx, what);
         close(cx, what);
     }
     open_home(cx, false);
     settle(cx, "Home lists the recent file", |cx| {
         cx.debug_bounds("home-recent a.txt").is_some()
     });
+    let home = cx.update(|window, cx| {
+        let ws = window.root::<Workspace>().flatten().expect("workspace");
+        ws.read(cx).active_view().clone()
+    });
     for (what, spot) in ON_HOME {
-        open(view, cx, spot, shift);
-        check(cx, what);
+        open(&home, cx, spot, shift);
+        check(&home, cx, what);
         close(cx, what);
     }
 }
@@ -216,14 +212,14 @@ const OFF: [&str; 6] = [
     "properties",
 ];
 
-/// Their rows, as one menu or another words them.
-fn turned_off() -> [String; 8] {
+/// Their rows, as one menu or another words them. Not "Remove from favorites", which a favorite
+/// keeps (#2785).
+fn turned_off() -> [String; 7] {
     [
         "sidebar.open_in_new_tab",
         "menu.open_in_new_tab",
         "menu.open_new_window",
         "sidebar.add_favorite",
-        "sidebar.remove_favorite",
         "menu.open_terminal",
         "menu.copy_path",
         "menu.properties",
@@ -241,7 +237,7 @@ fn rows_turned_off_stay_off_everywhere(cx: &mut TestAppContext) {
     let off = turned_off();
     let mut beside = BESIDE.to_vec();
     beside.push(SHARE);
-    everywhere(&view, cx, &beside, false, |cx, what| {
+    everywhere(&view, cx, &beside, false, |_, cx, what| {
         let rows = labels(cx, what);
         let shown: Vec<&String> = rows.iter().filter(|r| off.contains(r)).collect();
         assert!(shown.is_empty(), "{what} still has {shown:?}");
@@ -272,7 +268,7 @@ fn the_layout_of_a_menu_as_built_changes_nothing(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, Arc::new(FakeShell::default()));
     let same = |cx: &mut VisualTestContext, kind: MenuKind, place: (&str, Spot)| {
         let built = drawn_with(&view, cx, place, Vec::new());
-        let layout = menu_built_layout(kind, &[]);
+        let layout = menu_built_layout(kind, &[], &[]);
         let layout = layout.iter().map(crate::menu_layout::Token::text).collect();
         assert_eq!(drawn_with(&view, cx, place, layout), built, "{}", place.0);
     };
@@ -307,7 +303,7 @@ fn a_row_looks_the_same_everywhere(cx: &mut TestAppContext) {
     let bare = [t!("menu.more_options"), t!("menu.view")].map(std::borrow::Cow::into_owned);
     let mut icons = HashMap::new();
     let mut keys = HashMap::new();
-    everywhere(&view, cx, &beside, false, |cx, what| {
+    everywhere(&view, cx, &beside, false, |view, cx, what| {
         let in_list = what.contains("list");
         let rows = view.update(cx, |v, _| {
             v.context_menu.open.as_ref().map(ContextMenuForTest::looks)
@@ -340,7 +336,7 @@ fn shift_shows_the_whole_menu_everywhere(cx: &mut TestAppContext) {
     });
     let more = t!("menu.more_options").into_owned();
     let path = t!("menu.copy_path").into_owned();
-    everywhere(&view, cx, &BESIDE, true, |cx, what| {
+    everywhere(&view, cx, &BESIDE, true, |_, cx, what| {
         let rows = with_windows_command(cx, what);
         assert!(rows.contains(&path), "{what}: {rows:?}");
         assert!(!rows.contains(&more), "{what}: {rows:?}");
@@ -381,9 +377,9 @@ fn windows_items_join_every_menu_once(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, Arc::clone(&shell));
     change(cx, |st| st.expand_more_options = true);
     let more = t!("menu.more_options").into_owned();
-    everywhere(&view, cx, &BESIDE, false, |cx, what| {
+    everywhere(&view, cx, &BESIDE, false, |view, cx, what| {
         with_windows_command(cx, what);
-        wait_until(cx, &view, "the packaged command read", |v| {
+        wait_until(cx, view, "the packaged command read", |v| {
             v.context_menu
                 .open
                 .as_ref()
@@ -774,7 +770,7 @@ fn a_pinned_command_is_on_the_first_level_everywhere(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, Arc::new(FakeShell::default()));
     change(cx, |st| st.menu_pinned = vec![ZIP.into()]);
     let more = t!("menu.more_options").into_owned();
-    everywhere(&view, cx, &BESIDE, false, |cx, what| {
+    everywhere(&view, cx, &BESIDE, false, |_, cx, what| {
         let rows = with_windows_command(cx, what);
         assert!(rows.contains(&more), "{what}: {rows:?}");
     });

@@ -51,7 +51,7 @@ Arke 通过 Windows UI 自动化提供控件信息，讲述人、NVDA 和 JAWS �
 | Backspace 或 Alt+上 | 返回上级目录 |
 | Alt+左、Alt+右 · 浏览器后退键、浏览器前进键 | 后退或前进，也支持键盘或手势软件发出的浏览器导航键 |
 | F5 或 Ctrl+R | 刷新 |
-| 空格 | 快速预览所选项目。再次按空格或 Esc 可关闭 |
+| 空格 或 Shift+空格 | 快速预览所选项目。再次按预览键或 Esc 可关闭。将快速预览改为其他按键后，空格选中光标所在项目，没有光标时选中第一项 |
 | K | 预览视频时播放或暂停 |
 | 左、右 | 预览视频时后退或前进 5 秒。预览 PDF 或幻灯片时翻页 |
 | F | 切换视频全屏，也可以双击画面。第一次按 Esc 退出全屏，再按一次关闭预览 |
@@ -67,6 +67,7 @@ Arke 通过 Windows UI 自动化提供控件信息，讲述人、NVDA 和 JAWS �
 | Delete、Ctrl+D | 移到回收站 |
 | Shift+Delete | 永久删除，跳过回收站 |
 | Ctrl+C、Ctrl+X、Ctrl+V | 复制、剪切、粘贴 |
+| Ctrl+Insert、Shift+Insert | 复制、粘贴 |
 | Ctrl+Shift+C | 复制路径 |
 | Ctrl+Shift+N | 新建文件夹 |
 | Ctrl+Z | 撤销上一次文件操作 |
@@ -105,7 +106,7 @@ Arke 通过 Windows UI 自动化提供控件信息，讲述人、NVDA 和 JAWS �
 | --- | --- |
 | Ctrl+Shift+6 | 详细信息视图 |
 | Ctrl+Shift+5 | 列表视图 |
-| Ctrl+Shift+1、2、3、4 | 依次切换到超大、大、中、小图标 |
+| Ctrl+Shift+1、Ctrl+Shift+2、Ctrl+Shift+3、Ctrl+Shift+4 | 依次切换到超大、大、中、小图标 |
 | Ctrl+Shift+9 | 照片墙视图 |
 | Ctrl+=、Ctrl+-、Ctrl+0 | 放大列表、缩小列表、恢复默认比例 |
 

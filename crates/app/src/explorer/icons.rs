@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Icon size of the Icons view: any size from Explorer's small icons to 256 px, past its extra
 //! large, picked with the slider in the view options flyout (`explorer/viewopts.rs`).
 //!
@@ -16,9 +20,9 @@ use gpui::{
     AnyElement, Context, DispatchPhase, HitboxBehavior, PinchEvent, Pixels, ScrollDelta,
     ScrollEvent, TouchPhase, Window, canvas, prelude::*, px,
 };
-use rust_i18n::t;
 
 use super::{Explorer, ViewIcons, ViewIconsExtraLarge, ViewIconsMedium, ViewIconsSmall, ViewMode};
+use crate::settings::Density;
 use crate::theme;
 
 /// Icon size of the Icons view: the edge of a tile's image area in logical pixels, a multiple of
@@ -32,6 +36,39 @@ pub(crate) const PIXELS_PER_STEP: f32 = 48.;
 /// Scale change of a touchpad pinch (the sum of its `PinchEvent::delta`s, 0.2 is 20 %) that
 /// counts as one wheel notch: doubling the spread of the fingers is about three steps.
 pub(crate) const PINCH_PER_STEP: f32 = 0.2;
+
+/// How many wheel notches a scroll event is worth when zooming. A pointer wheel's `Lines` are
+/// the wheel's notches times the system's "lines per notch" (three by default, more when the user
+/// raised it), so counting lines as notches stepped three stops and Details jumped past List
+/// (#2292). Dividing by `lines_per_notch` gives back the notches, so a fast spin that Windows
+/// coalesced into two or three notches in one event is still two or three steps, and a wheel
+/// that sends fractions adds up. A touchpad's pixels are counted by [`PIXELS_PER_STEP`].
+pub(crate) fn wheel_notches(delta: ScrollDelta, lines_per_notch: f32) -> f32 {
+    match delta {
+        ScrollDelta::Lines(p) => p.y / lines_per_notch.max(1.),
+        ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
+    }
+}
+
+/// The system's lines per wheel notch. Tests send one line per notch.
+pub(crate) fn lines_per_notch() -> f32 {
+    if cfg!(test) {
+        1.
+    } else {
+        crate::platform::sys::wheel_lines_per_notch()
+    }
+}
+
+/// Adds `notches` to what `carry` holds over and takes the whole steps out of it (positive:
+/// larger), clamped to what [`zoom`] walks. The one carry every zoom input (Ctrl+wheel, pinch, in
+/// folders and in the Recycle Bin) goes through.
+pub(crate) fn take_steps(carry: &mut f32, notches: f32) -> i32 {
+    *carry += notches;
+    let whole = carry.trunc();
+    *carry -= whole;
+    // A wheel never sends anywhere near i32's range.
+    whole.clamp(-16., 16.) as i32
+}
 
 /// What one Ctrl+wheel step lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,9 +219,25 @@ impl IconSize {
         let k = theme::scale_pct() as f32 / 100.;
         theme::Tile {
             w: mix(ta.w, tb.w) * k,
-            h: mix(ta.h, tb.h) * k,
+            // Two lines of the name; the pictures keep their size.
+            h: theme::height_for_text(f32::from(mix(ta.h, tb.h)), 2., 12.),
             image: px(f32::from(self.0)) * k,
             icon: mix(ta.icon, tb.icon) * k,
+        }
+    }
+
+    /// [`Self::tile`] at `density`. Compact density draws the rows of tiles closer together, like
+    /// File Explorer's compact view (#438): the tile loses the room left under its two name lines
+    /// (they still fit).
+    pub(crate) fn tile_in(self, density: Density) -> theme::Tile {
+        let tile = self.tile();
+        if density == Density::Compact {
+            theme::Tile {
+                h: tile.h - theme::s_4(),
+                ..tile
+            }
+        } else {
+            tile
         }
     }
 
@@ -316,19 +369,9 @@ pub(crate) fn zoom(view: ViewMode, size: IconSize, steps: i32, list: bool) -> Op
 }
 
 impl Explorer {
-    /// The grid's tile metrics at the current icon size. Compact density draws the rows of tiles
-    /// closer together, like File Explorer's compact view (#438): the tile loses the room left
-    /// under its two name lines (they still fit).
+    /// The grid's tile metrics at the current icon size.
     pub(crate) fn tile(&self) -> theme::Tile {
-        let tile = self.icons.size.tile();
-        if self.display.density == crate::settings::Density::Compact {
-            theme::Tile {
-                h: tile.h - theme::s_4(),
-                ..tile
-            }
-        } else {
-            tile
-        }
+        self.icons.size.tile_in(self.display.density)
     }
 
     /// The user picked an icon size: show Icons at that size and remember it for this folder.
@@ -392,54 +435,62 @@ impl Explorer {
         self.pick_icon_size(self.icons.size, cx);
     }
 
+    /// Registers the view switching actions (Details, the icon sizes, Columns, the tree toggle).
+    pub(super) fn view_actions(
+        d: gpui::Stateful<gpui::Div>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        d.on_action(cx.listener(Self::unless_asking(Self::view_details)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_xl)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_medium)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_icons_small)))
+            .on_action(cx.listener(Self::unless_asking(Self::toggle_tree)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_columns)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_photos)))
+            .on_action(cx.listener(Self::unless_asking(Self::view_list)))
+    }
+
+    /// Decode size for grid thumbnails at the current icon size and display scale.
+    pub(crate) fn thumbnail_px(&self) -> u32 {
+        arke_core::thumbs::source_size(f32::from(self.tile().image), self.measured.ui_scale)
+    }
+}
+
+/// A list whose items are drawn larger or smaller with Ctrl+wheel and a touchpad's pinch.
+pub(crate) trait ZoomList: Sized + 'static {
+    /// What is left over of a notch, or `None` where nothing zooms now: the list scrolls.
+    fn zoom_carry(&mut self) -> Option<&mut f32>;
+
+    /// Goes `steps` larger (smaller where negative), never by none.
+    fn zoom_by(&mut self, steps: i32, cx: &mut Context<Self>);
+
     /// Ctrl+wheel over the list. Returns whether the event was used (so the list doesn't scroll).
     fn on_zoom_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
-        let notches = match event.delta {
-            ScrollDelta::Lines(p) => p.y,
-            ScrollDelta::Pixels(p) => f32::from(p.y) / PIXELS_PER_STEP,
-        };
-        self.zoom_by_notches(notches, cx)
+        self.zoom_by_notches(wheel_notches(event.delta, lines_per_notch()), cx)
     }
 
     /// A pinch on a precision touchpad (Direct Manipulation reports it as a pinch, not as a
     /// wheel): its scale changes add up to the same notches as Ctrl+wheel. Returns whether the
     /// event was used.
     fn on_zoom_pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) -> bool {
-        if event.phase == TouchPhase::Started {
+        if event.phase == TouchPhase::Started
+            && let Some(carry) = self.zoom_carry()
+        {
             // A gesture starts from nothing, whatever a wheel left over.
-            self.icons.wheel = 0.;
+            *carry = 0.;
         }
         self.zoom_by_notches(event.delta / PINCH_PER_STEP, cx)
     }
 
     /// Adds `notches` to what is carried over and steps the size by the whole ones.
     fn zoom_by_notches(&mut self, notches: f32, cx: &mut Context<Self>) -> bool {
-        // Quick Look covers the list and zooms its own preview. The column view doesn't zoom: the
-        // wheel scrolls it.
-        if self.quick_look.open || self.search.mode || self.view_mode == ViewMode::Columns {
+        let Some(carry) = self.zoom_carry() else {
             return false;
-        }
-        self.icons.wheel += notches;
-        let whole = self.icons.wheel.trunc();
-        if whole == 0. {
-            return true;
-        }
-        self.icons.wheel -= whole;
-        // Clamped by `zoom` anyway; a wheel never sends anywhere near i32's range.
-        let steps = whole.clamp(-16., 16.) as i32;
-        match zoom(self.view_mode, self.icons.size, steps, true) {
-            Some(ZoomTarget::Icons(size)) => self.pick_icon_size(size, cx),
-            Some(ZoomTarget::Photos(size)) => self.pick_photo_size(size, cx),
-            Some(layout @ (ZoomTarget::Details | ZoomTarget::List)) => {
-                let mode = if layout == ZoomTarget::List {
-                    ViewMode::List
-                } else {
-                    ViewMode::Details
-                };
-                self.set_view_mode(mode, cx);
-                self.remember_folder_view(cx);
-            }
-            None => {}
+        };
+        let steps = take_steps(carry, notches);
+        if steps != 0 {
+            self.zoom_by(steps, cx);
         }
         true
     }
@@ -448,7 +499,7 @@ impl Explorer {
     /// Only where the list is in reach of the pointer: capture listeners hear the whole window,
     /// so a card over the list (Quick Look open on the other side of a split tab) has to be
     /// told apart by its hitbox, which blocks the one behind it (#1802).
-    pub(super) fn render_zoom_capture(cx: &mut Context<Self>) -> AnyElement {
+    fn render_zoom_capture(cx: &mut Context<Self>) -> AnyElement {
         let this = cx.entity();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -487,32 +538,72 @@ impl Explorer {
         .size_full()
         .into_any_element()
     }
+}
 
-    /// Registers the view switching actions (Details, the icon sizes, Columns, the tree toggle).
-    pub(super) fn view_actions(
-        d: gpui::Stateful<gpui::Div>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        d.on_action(cx.listener(Self::unless_asking(Self::view_details)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_icons)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_icons_xl)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_icons_medium)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_icons_small)))
-            .on_action(cx.listener(Self::unless_asking(Self::toggle_tree)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_columns)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_photos)))
-            .on_action(cx.listener(Self::unless_asking(Self::view_list)))
+impl ZoomList for Explorer {
+    /// Quick Look covers the list and zooms its own preview. The column view doesn't zoom: the
+    /// wheel scrolls it.
+    fn zoom_carry(&mut self) -> Option<&mut f32> {
+        let scrolls =
+            self.quick_look.open || self.search.mode || self.view_mode == ViewMode::Columns;
+        (!scrolls).then_some(&mut self.icons.wheel)
     }
 
-    /// Decode size for grid thumbnails at the current icon size and display scale.
-    pub(crate) fn thumbnail_px(&self) -> u32 {
-        arke_core::thumbs::source_size(f32::from(self.tile().image), self.measured.ui_scale)
+    fn zoom_by(&mut self, steps: i32, cx: &mut Context<Self>) {
+        match zoom(self.view_mode, self.icons.size, steps, true) {
+            Some(ZoomTarget::Icons(size)) => self.pick_icon_size(size, cx),
+            Some(ZoomTarget::Photos(size)) => self.pick_photo_size(size, cx),
+            Some(layout @ (ZoomTarget::Details | ZoomTarget::List)) => {
+                let mode = if layout == ZoomTarget::List {
+                    ViewMode::List
+                } else {
+                    ViewMode::Details
+                };
+                self.set_view_mode(mode, cx);
+                self.remember_folder_view(cx);
+            }
+            None => {}
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pointer wheel's lines are notches times the system's lines per notch, which is divided
+    /// out (#2292): a notch is one step whatever the setting, and a coalesced fast spin of two or
+    /// three notches is two or three steps.
+    #[test]
+    fn lines_are_divided_by_the_lines_per_notch() {
+        let lines = |y: f32, per: f32| wheel_notches(ScrollDelta::Lines(gpui::point(0., y)), per);
+        assert_eq!(lines(3., 3.), 1., "default setting, one notch");
+        assert_eq!(
+            lines(9., 3.),
+            3.,
+            "a spin Windows coalesced into three notches"
+        );
+        assert_eq!(lines(-10., 5.), -2., "a raised setting");
+        assert_eq!(lines(1., 1.), 1.);
+        assert_eq!(lines(0.75, 3.), 0.25, "a high-resolution wheel");
+        let pixels = wheel_notches(
+            ScrollDelta::Pixels(gpui::point(px(0.), px(PIXELS_PER_STEP))),
+            3.,
+        );
+        assert_eq!(pixels, 1.);
+
+        let mut carry = 0.;
+        assert_eq!(take_steps(&mut carry, lines(0.5, 1.)), 0);
+        assert_eq!(take_steps(&mut carry, lines(0.5, 1.)), 1);
+        assert_eq!(take_steps(&mut carry, lines(-3., 3.)), -1);
+        assert_eq!(take_steps(&mut carry, 100.), 16, "clamped");
+        // From Details one notch is List, whatever the lines setting.
+        let steps = take_steps(&mut 0., lines(3., 3.));
+        assert_eq!(
+            zoom(ViewMode::Details, IconSize::LARGE, steps, true),
+            Some(ZoomTarget::List)
+        );
+    }
 
     #[test]
     fn wheel_walks_details_list_then_the_ladder_both_ways() {

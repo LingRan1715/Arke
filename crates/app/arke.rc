@@ -15,12 +15,12 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "LingRan1715"
-      VALUE "FileDescription", "Arke - LingRan Edition"
+      VALUE "FileDescription", "@DESCRIPTION@"
       VALUE "LegalCopyright", "Copyright (C) 2026 Koimsurai. Modified by LingRan1715."
       VALUE "FileVersion", "@VERSION@"
-      VALUE "InternalName", "arke"
-      VALUE "OriginalFilename", "arke.exe"
-      VALUE "ProductName", "Arke"
+      VALUE "InternalName", "@NAME@"
+      VALUE "OriginalFilename", "@NAME@.exe"
+      VALUE "ProductName", "Limen"
       VALUE "ProductVersion", "@VERSION@"
     END
   END

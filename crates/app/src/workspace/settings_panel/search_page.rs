@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Search: the whole-PC search and where the search box starts, the index, which drives,
 //! folders and network locations it covers, and the ranking. Everything after the first group
 //! only matters while the whole-PC search is on (`registry.rs` dims it otherwise).
@@ -9,12 +13,13 @@ use std::time::{Duration, SystemTime};
 
 use arke_core::index_service::{HOT_FOLDER_THRESHOLD, HOT_FOLDERS_MAX, IndexStatus, RootStatus};
 use gpui::{AnyElement, App, ClickEvent, Context, SharedString, div, prelude::*};
-use rust_i18n::t;
 
 use super::exclude_box::exclude;
+#[cfg(not(windows))]
+use super::rows::needs;
 use super::rows::{
-    card, card_min_h, choice, needs, row, row_control, row_desc, row_icon, row_path_text, set,
-    sub_row_with, switch, text_button, two_controls,
+    card, card_min_h, choice, readable, row, row_control, row_desc, row_icon, row_path_text, set,
+    sub_row_with, switch, text_button,
 };
 use super::{Page, SettingsPanel};
 use crate::assets::Icon;
@@ -194,15 +199,7 @@ fn root_line(root: &RootStatus, now: SystemTime) -> String {
 
 /// "Last change: 2 minutes ago"; nothing for a week or more, or for a clock that went back.
 fn changed_text(at: SystemTime, now: SystemTime) -> Option<String> {
-    use crate::home::Ago;
-    let when = match crate::home::ago(now, at) {
-        Ago::JustNow => t!("home.just_now").into_owned(),
-        Ago::Minutes(n) => tn!("home.minutes_ago", n).into_owned(),
-        Ago::Hours(n) => tn!("home.hours_ago", n).into_owned(),
-        Ago::Yesterday => t!("home.yesterday").into_owned(),
-        Ago::Days(n) => tn!("home.days_ago", n).into_owned(),
-        Ago::Date => return None,
-    };
+    let when = crate::home::relative_time(now, at)?;
     Some(t!("settings.index_status_changed", when = when).into_owned())
 }
 
@@ -264,7 +261,7 @@ fn hot_heading(newer: bool, cx: &mut Context<SettingsPanel>) -> AnyElement {
             div()
                 .text_size(theme::fs_13())
                 .font_weight(theme::FW_STRONG)
-                .child(t!("settings.index_hot").into_owned()),
+                .child(readable(t!("settings.index_hot").into_owned())),
         )
         .child(row_desc(t!(
             "settings.index_hot_desc",
@@ -283,7 +280,7 @@ fn sub_heading(text: Cow<'static, str>) -> AnyElement {
         .text_size(theme::fs_12())
         .font_weight(theme::FW_STRONG)
         .text_color(theme::text_muted())
-        .child(SharedString::from(text.into_owned()))
+        .child(readable(text.into_owned()))
         .into_any_element()
 }
 
@@ -384,14 +381,17 @@ fn hot_excluded_row(ix: usize, entry: HotEntry) -> AnyElement {
 }
 
 /// The background service, which a portable copy can't install (#345).
-pub(super) fn service(_: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+#[cfg(windows)]
+pub(super) use super::access::search_link as service;
+#[cfg(not(windows))]
+pub(super) fn service(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     needs(
         !crate::paths::is_portable(),
         card(
             Icon::Bolt,
             t!("settings.service"),
             Some(service_desc(cx)),
-            service_control(cx),
+            service_control(p, cx),
         ),
     )
 }
@@ -538,8 +538,18 @@ pub(super) fn network_places(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> A
     lines(network_search_rows(p.s, cx))
 }
 
-pub(super) fn history(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
-    search_history_card(p.s, cx)
+pub(super) fn history(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Sort,
+        t!("settings.search_history"),
+        Some(t!("settings.search_history_desc")),
+        super::rows::switch_if(
+            p.s.studio.history.recording,
+            "search-history",
+            p.s.search_history,
+            |s| s.search_history ^= true,
+        ),
+    )
 }
 
 /// "Remember folders": the path bar's list, the palette and the jump list (#977). A line of the
@@ -548,9 +558,14 @@ pub(super) fn remember_folders(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> 
     sub_row_with(
         t!("settings.remember_folders"),
         Some(t!("settings.remember_folders_desc")),
-        switch("remember-folders", p.s.remember_folders, |st| {
-            st.remember_folders = !st.remember_folders;
-        }),
+        super::rows::switch_if(
+            p.s.studio.history.recording,
+            "remember-folders",
+            p.s.remember_folders,
+            |st| {
+                st.remember_folders = !st.remember_folders;
+            },
+        ),
     )
 }
 
@@ -559,9 +574,14 @@ pub(super) fn remember_commands(p: &Page<'_>, _: &mut Context<SettingsPanel>) ->
     sub_row_with(
         t!("settings.remember_commands"),
         Some(t!("settings.remember_commands_desc")),
-        switch("remember-commands", p.s.remember_commands, |st| {
-            st.remember_commands = !st.remember_commands;
-        }),
+        super::rows::switch_if(
+            p.s.studio.history.recording,
+            "remember-commands",
+            p.s.remember_commands,
+            |st| {
+                st.remember_commands = !st.remember_commands;
+            },
+        ),
     )
 }
 
@@ -580,43 +600,18 @@ fn lines(rows: Vec<AnyElement>) -> AnyElement {
 
 /// "Rank by what you open": the switch, and a way to forget the history (only while there is
 /// one, so pressing it visibly does something).
-fn search_history_card(s: &Settings, cx: &mut App) -> AnyElement {
-    let remembered = crate::search_history::SearchHistory::global(cx)
-        .read(cx)
-        .len();
-    let clear = if remembered > 0 {
-        text_button(
-            "clear-search-history",
-            t!("settings.search_history_clear"),
-            |_: &ClickEvent, _, cx: &mut App| {
-                let store = crate::search_history::SearchHistory::global(cx);
-                store.update(cx, crate::search_history::SearchHistory::clear);
-            },
-        )
-    } else {
-        div()
-            .text_size(theme::fs_12())
-            .text_color(theme::text_subtle())
-            .child(t!("settings.search_history_none").to_string())
-            .into_any_element()
-    };
-    card(
-        Icon::Sort,
-        t!("settings.search_history"),
-        Some(t!("settings.search_history_desc")),
-        two_controls(
-            clear,
-            theme::s_12(),
-            switch("search-history", s.search_history, |st| {
-                st.search_history = !st.search_history;
-            }),
-        ),
-    )
-}
 
 /// "Live updates" button: installs or removes the background service (UAC prompt); shows text only while waiting.
 /// Same action as the lightning button in the search scope bar, placed here so it is easier to find.
-fn service_control(cx: &App) -> AnyElement {
+#[cfg(not(windows))]
+fn service_control(p: &Page<'_>, cx: &App) -> AnyElement {
+    if let Some(reason) = p.panel.access.unavailable() {
+        return div()
+            .text_size(theme::fs_12())
+            .text_color(theme::text_muted())
+            .child(readable(reason.into_owned()))
+            .into_any_element();
+    }
     let (installed, outdated, busy) = crate::global_search::GlobalSearch::global(cx)
         .map_or_default(|g| {
             let g = g.read(cx);
@@ -631,14 +626,14 @@ fn service_control(cx: &App) -> AnyElement {
         return div()
             .text_size(theme::fs_12())
             .text_color(theme::text_muted())
-            .child(t!("settings.service_by_config").to_string())
+            .child(readable(t!("settings.service_by_config").into_owned()))
             .into_any_element();
     }
     if busy {
         return div()
             .text_size(theme::fs_12())
             .text_color(theme::text_muted())
-            .child(t!("search.service_busy").to_string())
+            .child(readable(t!("search.service_busy").into_owned()))
             .into_any_element();
     }
     let toggle = text_button(
@@ -667,11 +662,12 @@ fn service_control(cx: &App) -> AnyElement {
             }
         },
     );
-    two_controls(update, theme::s_8(), toggle)
+    super::rows::two_controls(update, theme::s_8(), toggle)
 }
 
 /// The service row's description: what it does, that it's from another version of Arke, or (on
 /// NixOS, until it's on) how the system's configuration turns it on.
+#[cfg(not(windows))]
 fn service_desc(cx: &App) -> Cow<'static, str> {
     let (installed, outdated) =
         crate::global_search::GlobalSearch::global(cx).map_or_default(|g| {

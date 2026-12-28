@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Ejects removable drives, same as "Safely Remove Hardware" in the taskbar.
 //!
 //! Drive letter -> disk device (matched by `IOCTL_STORAGE_GET_DEVICE_NUMBER` against the
@@ -152,7 +156,7 @@ pub(crate) fn bus_type(handle: &Handle) -> Option<STORAGE_BUS_TYPE> {
 }
 
 /// External bus (USB, 1394, SD/MMC). Explorer offers Eject for fixed disks on these too.
-fn is_external_bus(bus: STORAGE_BUS_TYPE) -> bool {
+pub(crate) fn is_external_bus(bus: STORAGE_BUS_TYPE) -> bool {
     [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc].contains(&bus)
 }
 
@@ -525,6 +529,14 @@ pub fn eject_with_shell_verb(root: std::path::PathBuf) -> Result<(), PlatformErr
 pub fn run_shell_verb(root: std::path::PathBuf, verb: String) -> Result<(), PlatformError> {
     // The verb goes to the shell as an ANSI string; a NUL in it can't be one.
     let verb = std::ffi::CString::new(verb).map_err(|_nul| PlatformError::Unsupported)?;
+    on_verb_thread(move || invoke_verb(&root, &verb))
+}
+
+/// Runs `work` on a thread of its own, initialized for OLE and pumping messages afterwards for
+/// whatever the shell started on it, and returns its result.
+fn on_verb_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, PlatformError> + Send + 'static,
+) -> Result<T, PlatformError> {
     let (done, result) = flume::bounded(1);
     std::thread::Builder::new()
         .name("shell-verb".into())
@@ -535,7 +547,7 @@ pub fn run_shell_verb(root: std::path::PathBuf, verb: String) -> Result<(), Plat
                 let _ = done.send(Err(err.into()));
                 return;
             }
-            let _ = done.send(invoke_verb(&root, &verb));
+            let _ = done.send(work());
             pump_forever();
         })?;
     result

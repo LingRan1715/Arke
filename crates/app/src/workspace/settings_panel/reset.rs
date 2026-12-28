@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings back to their defaults: a row whose setting differs from its default has a thin
 //! accent bar at its left edge; on hover or with the keyboard on it a "↺" before its control puts
 //! it back, and its menu (right-click, Shift+F10) says what the default is. "Reset this page"
@@ -12,7 +16,6 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, KeyBinding, KeyDownEvent, MouseButton,
     MouseDownEvent, Pixels, Point, SharedString, Window, actions, canvas, div, prelude::*, svg,
 };
-use rust_i18n::t;
 
 use super::registry::{self, PAGES, PageId, Row};
 use super::rows::{self, card, set};
@@ -136,6 +139,20 @@ fn reset_button(row: &'static Row, focus: FocusHandle, back: bool) -> AnyElement
 }
 
 /// Puts `row`'s setting back to its default.
+pub(super) fn visible_reset(row: &'static Row) -> IconButton {
+    let name = t!("settings.reset_row", name = t!(row.title)).into_owned();
+    IconButton::new(
+        SharedString::from(format!("clear-{}", row.key)),
+        Icon::Restore,
+        name.clone(),
+    )
+    .selector(format!("collection-reset {}", row.key))
+    .quiet()
+    .key_stop()
+    .tooltip(crate::workspace::tooltip(name))
+    .on_click(move |_, _, cx| reset_row(row, cx))
+}
+
 fn reset_row(row: &'static Row, cx: &mut App) {
     let Some(value) = row.value() else {
         return;
@@ -211,13 +228,18 @@ pub(super) fn wrap(
 pub(super) enum Scope {
     All,
     Page(PageId),
+    MenuOrder,
 }
 
 impl Scope {
-    const fn page(self) -> Option<PageId> {
+    fn rows(self, s: &Settings) -> Vec<&'static Row> {
         match self {
-            Self::All => None,
-            Self::Page(page) => Some(page),
+            Self::All => registry::changed(s, None),
+            Self::Page(page) => registry::changed(s, Some(page)),
+            Self::MenuOrder => registry::find("menu-order")
+                .filter(|_| registry::custom_order(s))
+                .into_iter()
+                .collect(),
         }
     }
 }
@@ -374,7 +396,12 @@ impl SettingsPanel {
             .variant(ButtonVariant::Quiet)
             .icon(Icon::Restore)
             .key_stop()
-            .track_focus(&self.page_reset_focus)
+            .selector(if page.ix() == self.category {
+                "settings-reset-page".to_owned()
+            } else {
+                format!("settings-reset-section-{page:?}")
+            })
+            .track_focus(&self.page_reset_focus[page.ix()])
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.ask_reset(Scope::Page(page), window, cx);
             }))
@@ -384,7 +411,7 @@ impl SettingsPanel {
 
     /// Asks before resetting `scope`; nothing to reset asks nothing.
     pub(super) fn ask_reset(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
-        let rows = registry::changed(&SettingsStore::global(cx).read(cx).settings, scope.page());
+        let rows = scope.rows(&SettingsStore::global(cx).read(cx).settings);
         if rows.is_empty() {
             return;
         }
@@ -399,7 +426,8 @@ impl SettingsPanel {
     fn reset_opener(&self, scope: Scope) -> FocusHandle {
         match scope {
             Scope::All => self.reset_all_focus.clone(),
-            Scope::Page(_) => self.page_reset_focus.clone(),
+            Scope::Page(page) => self.page_reset_focus[page.ix()].clone(),
+            Scope::MenuOrder => self.focus.clone(),
         }
     }
 
@@ -426,12 +454,19 @@ impl SettingsPanel {
             return;
         };
         let before = SettingsStore::global(cx).read(cx).settings.clone();
-        let rows = registry::changed(&before, ask.scope.page());
+        let rows = ask.scope.rows(&before);
         registry::with_defaults(|defaults| {
             set(cx, |s| registry::copy_rows(&rows, s, defaults));
         });
+        let page = match ask.scope {
+            Scope::Page(id) => id,
+            Scope::All => PageId::General,
+            Scope::MenuOrder => PageId::ContextMenu,
+        };
+        self.category = page.ix();
+        self.flow.jump();
         self.reset_note = Some(ResetNote {
-            page: self.category,
+            page: page.ix(),
             scope: ask.scope,
             rows,
             before: Box::new(before),
@@ -452,11 +487,12 @@ impl SettingsPanel {
     }
 
     /// The line under the title after a reset on this page: how many settings, and "Undo".
-    pub(super) fn reset_note_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let note = self
-            .reset_note
-            .as_ref()
-            .filter(|note| note.page == self.category)?;
+    pub(super) fn reset_note_line(
+        &self,
+        page: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let note = self.reset_note.as_ref().filter(|note| note.page == page)?;
         let text = SharedString::from(tn!("settings.reset_done", note.rows.len()).into_owned());
         Some(
             div()
@@ -509,6 +545,14 @@ impl SettingsPanel {
             Scope::All => (
                 tn!("settings.reset_all_title", count),
                 t!("settings.reset_all_message"),
+            ),
+            Scope::MenuOrder => (
+                tn!(
+                    "settings.reset_page_title",
+                    count,
+                    page = t!("menuorder.title")
+                ),
+                t!("studio.reset_order"),
             ),
             Scope::Page(page) => (
                 tn!("settings.reset_page_title", count, page = page_name(page)),

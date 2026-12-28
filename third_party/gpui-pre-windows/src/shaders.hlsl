@@ -65,7 +65,7 @@ struct Background {
     Hsla solid;
     float gradient_angle_or_pattern_height;
     LinearColorStop colors[2];
-    uint pad;
+    uint backdrop;
 };
 
 struct PreparedBackground {
@@ -550,10 +550,36 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     output.position = device_position;
     output.position.z = quad_depth(quad_id);
     output.border_color = border_color;
-    bool simple = !is_shaped(quad) && quad.background.tag == 0u;
+    bool simple = !is_shaped(quad) && quad.background.tag == 0u && quad.background.backdrop == 0u;
     output.quad_id = quad_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u);
     output.background = prepare_background(quad.background);
     return output;
+}
+
+// A compact binomial blur on a reduced copy of just this quad and its margin. The
+// target is premultiplied, whereas the normal quad shader takes straight colors.
+float4 frosted_background(float4 tint, Bounds bounds, float2 position) {
+    uint2 extent;
+    t_sprite.GetDimensions(extent.x, extent.y);
+    if (any(extent == 0u)) {
+        return float4(tint.rgb, 1.0);
+    }
+    float2 origin = max(0.0, floor(bounds.origin) - ceil(0.5 * bounds.size.y));
+    float step_size = max(1.0, bounds.size.y * 0.235);
+    float level = log2(step_size);
+    float4 total = 0.0;
+    static const float weights[5] = { 1.0, 4.0, 6.0, 4.0, 1.0 };
+    [unroll] for (int row = 0; row < 5; ++row) {
+        [unroll] for (int col = 0; col < 5; ++col) {
+            float2 delta = (float2(col, row) - 2.0) * step_size;
+            total += (weights[row] * weights[col]) *
+                t_sprite.SampleLevel(s_sprite, (position - origin + delta) / float2(extent), level);
+        }
+    }
+    float3 rgb = total.rgb / max(total.a, 0.001);
+    float gray = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    float3 glass = saturate(lerp(gray.xxx, rgb, 1.55));
+    return float4(lerp(tint.rgb, glass, (1.0 - tint.a) * saturate(total.a / 256.0)), 1.0);
 }
 
 float4 quad_fragment(QuadFragmentInput input): SV_Target {
@@ -564,6 +590,9 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     Quad quad = quads[input.quad_id];
     float4 background =
         background_color(input.background, quad.background, quad.bounds, input.position.xy);
+    [branch] if (quad.background.tag == 0u && quad.background.backdrop == 1u && background.a < 1.0) {
+        background = frosted_background(background, quad.bounds, input.position.xy);
+    }
     bool unrounded = !has_rounded_corners(quad.corner_radii);
 
     float2 size = quad.bounds.size;

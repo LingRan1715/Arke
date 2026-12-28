@@ -14,7 +14,26 @@
 
 - `gpui-pre` 0031–0036 包含输入焦点、字体、图集、路径缓冲与无障碍调试数据的调整。
 - `gpui-pre-wgpu` 0004–0005 配合共享渲染接口，分离图片并复用路径缓冲。
-- `gpui-pre-windows` 0038–0052 沿用开发快照的输入法、标题栏、绘制和用户离开通知等修改。0053 将正式版分支独有的窗口关闭与调整大小修复放在这些补丁之后，保留两侧的事件测试。按编号依次应用。
+- `gpui-pre-windows` 0038–0052 沿用开发快照的输入法、标题栏、绘制和用户离开通知等修改。先前单独移植的窗口关闭与调整大小修复已由下列补丁接续。
+
+## Limen 1.2.0
+
+本次以 [0.14.2](https://github.com/Koimsurai/Arke/tree/a272bf9becaae11a505f73b8811899d1f848b0ef) 与 [0.15 开发快照](https://github.com/Koimsurai/Arke/tree/c80bbd879b38dbe0a1bc2a6e6d7269d19cc1cc96) 为界。Windows x64 本地适配于 2026-12-23。
+
+- `gpui-pre` 0037–0042 覆盖文本截断、SVG 局部绘制、解码组件共用、鼠标松开事件、最小窗口尺寸与触摸滑动。
+- `gpui-pre-windows` 按补丁文件名排序。同为 0053 的 `cjk-symbols-in-any-locale` 补上不同系统语言的中日韩符号。0054–0061 涵盖弹窗、边框命中、窗口资源释放、剪贴板图片、位置保留、旧系统、高缩放和触摸拖出。
+- [0053-stable-close-and-resize](patches/gpui-pre-windows/0053-stable-close-and-resize.patch) 沿用原有文件名。旧版关闭和边框改动现由 0055、0056、0059 覆盖，重复应用会导致冲突和同名测试。当前文件只含 Limen 的窗口类名与隐藏消息窗口保护。关闭程序时，隐藏窗口若先被销毁，主窗口就无法提交最后的退出通知。`WM_QUERYENDSESSION` 和 `WM_ENDSESSION` 的系统处理流程保持不变。可用 [独立关窗测试](../tools/test-limen-window-close.ps1) 分别检查主窗口单独关闭、内部窗口先收到关闭请求和最后收到关闭请求。
+
+- [0043 局部磨砂填充](patches/gpui-pre/0043-limen-frosted-fill.patch) 使用背景的预留字段，维持结构大小和旧序列化格式。仅显式请求的半透明纯色会启用磨砂。同一块圆角区域只采样一次，避免左右边缘重复叠色。
+- [0044 保留分区位置](patches/gpui-pre/0044-scroll-item-offset.patch) 为滚动定位增加相对视口的偏移量。设置页在测得上一分区实际高度后，按本帧位置对齐可见标题，再绘制内容。
+- [0063 局部背景采样](patches/gpui-pre-windows/0063-limen-local-glass.patch) 让设置底部导航直接悬浮在内容上。DirectX 只复制导航附近的可见区域，裁到窗口内，再通过缩小纹理和加权采样模糊。窗口缩放或不再绘制时释放缓存。硬件不支持时使用不透明底色，其他平台保留普通填充。
+
+在以上快照基础上，后续整合锁定到 [23a319f4](https://github.com/Koimsurai/Arke/tree/23a319f485a7814a2fe2628ea5926080d496d4bb)，保留本地材质和圆角补丁。为避免重号，以下文件按实际应用顺序编号。
+
+- [0045 整页滚动](patches/gpui-pre/0045-wheel-by-page.patch) 在系统滚轮设置为一次一屏时保留一行上下文。
+- [0046 Alt 输入](patches/gpui-pre/0046-alt-code-text.patch) 与 [0066 小键盘字符](patches/gpui-pre-windows/0066-alt-code-text.patch) 区分 Alt 数字组合生成的文本和普通按键。
+- [0064 等待拖放来源就绪](patches/gpui-pre-windows/0064-drop-may-wait.patch) 允许压缩管理器在松手后才解出文件，避免阻塞界面。
+- [0065 输入法焦点](patches/gpui-pre-windows/0065-composition-keeps-its-field.patch) 让输入法组合内容留在原输入框，避免取消组合时误删新输入框的选区。
 
 ## 补丁文件
 
@@ -135,7 +154,7 @@
 - **锚定弹窗**　`WindowKind::AnchoredPopup` 在 `WindowsWindow::new`、`popup_rect`、`activate`、`open_window` 与命中测试中建立由 `PopupOptions::parent` 拥有的 `WS_POPUP`。`WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` 使它保持在父窗之上，不抢焦点，也不进入任务栏或 Alt+Tab。根据 `anchor_rect`、`anchor`、`offset`、`gravity` 与 `window_bounds` 在目标屏幕的 DPI 下确定初始位置。应用按工作区用 `SetWindowPos` 最终定位，不额外处理 `constraint_adjustment` 和 `grab`。
 - **菜单命中区域**　弹窗只显示而不激活。`WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`。`set_popup_mouse_passthrough` 让淡出的窗口返回 `HTTRANSPARENT`。`set_popup_hit_area` 把阴影留白排除在可点击区域之外。弹窗不接收文件拖放。见问题 600。
 - **鼠标捕获被转移**　`handle_capture_changed_msg`、`button_bit`、鼠标按下、抬起、移动处理器和 `pressed_buttons` 跟踪按键。捕获中途被其他程序取得时，在窗口外远处为仍按下的按钮发送 `click_count` 为零的 `MouseUp`，表示取消。否则双击打开文件后，下一次移动可能误触发拖放。同线程菜单、OLE 拖放和移动循环之间的转移不触发此逻辑。`crates/app/src/press_guard.rs` 也会在发现按键已释放时取消。
-- **窗口类和接口**　`src/window.rs` 的 `WINDOW_CLASS_NAME`、`POPUP_CLASS_NAME`、`window_class_for`、`register_window_class` 区分 `ArkeWindow` 和 `ArkeWindow.Popup`，不再把全部窗口都登记为 `Zed::Window`。`set_copydata_handler`、`answer_copydata`、`window_procedure` 与 `src/gpui_windows.rs` 的导出支持处理带 `COPYDATA_ID` 的 `WM_COPYDATA`。普通会话在读取窗口状态前用快照回答，借助 `SendMessageTimeoutW` 返回相同标记和回复，避免访问正在借用的 GPUI。其他标记按默认方式处理。个人版管理员会话不注册此接口，详见[集成说明](../docs/integration.md)。见问题 193。
+- **窗口类和接口**　`src/window.rs` 的 `WINDOW_CLASS_NAME`、`POPUP_CLASS_NAME`、`window_class_for`、`register_window_class` 区分 `LimenWindow` 和 `LimenWindow.Popup`，不再把全部窗口都登记为 `Zed::Window`。`set_copydata_handler`、`answer_copydata`、`window_procedure` 与 `src/gpui_windows.rs` 的导出支持处理带 `COPYDATA_ID` 的 `WM_COPYDATA`。普通会话在读取窗口状态前用快照回答，借助 `SendMessageTimeoutW` 返回相同标记和回复，避免访问正在借用的 GPUI。其他标记按默认方式处理。个人版管理员会话不注册此接口，详见[集成说明](../docs/integration.md)。见问题 193。
 - **销毁通知**　`set_destroy_handler` 和 `window_procedure` 在 GPUI 处理 `WM_DESTROY` 前传出 HWND，不访问窗口状态。Arke 通过 `crates/platform/src/windows/app_id.rs` 及时移除窗口的 AppUserModel 属性。见问题 589。
 - **字体名称回退**　`src/direct_write.rs` 的 `get_name` 在字体缺少界面语言及 en-us 名称时使用第一个名称，避免仅含繁体中文名称的字体在简体环境被遗漏。见问题 343。
 - **避免输入重入**　`begin_modal_drag`、`DispatchingInput`、`on_input` 与 `handle_hit_test_msg` 避免在输入回调或 Windows 模态拖动循环期间，通过 `WM_NCHITTEST` 再次借用应用状态。`crates/app/src/platform/windows/fileops.rs` 的 `drag_out` 持有拖动保护对象，`on_input` 的回调包装维护计数。见问题 338、343。
@@ -182,7 +201,8 @@
 - **共享纹理**　`draw_surfaces`、`SharedTextures`、`SharedRing`、`SharedFrame`、`open_shared_ring`、`SHARED_TEXTURE_WAIT_MS`、`surface_sprites` 以及 `begin_frame`、`end_frame` 支持 `SurfaceSource::SharedTexture`。第一次绘制时通过 `ID3D11Device1::OpenSharedResource1` 打开环形纹理的资源视图和带键互斥量。下一帧不用时释放，设备丢失时全部清掉。颜色精灵着色器使用独立实例缓冲和边缘钳制采样器绘制整张纹理。
 - **视频同步**　绘制期间使用键 0，等待生产者超过 8 毫秒则跳过该帧。`AcquireSync` 把超时报告为成功类返回码，需要比较具体结果。提交时才读 `SharedTexture::current_index`，新帧只需 `Window::request_present`。`src/directx_devices.rs` 的 `ADAPTER_LUID` 和 `adapter_luid` 通过 `src/gpui_windows.rs` 导出，保证快速预览视频宿主和窗口使用同一适配器。见问题 37。
 - **退出全屏**　`toggle_fullscreen` 和 `WindowsWindowState::fullscreen_placement` 用 `GetWindowPlacement` 保存最大化状态及还原矩形。退出全屏时恢复样式和位置后，再用 `SetWindowPlacement` 写回完整放置状态。见问题 37。
-- **亚克力背景**　`set_background_appearance` 把 `WindowBackgroundAppearance::AcrylicBackdrop` 映射到 `DWMWA_SYSTEMBACKDROP_TYPE` 的 `DWMSBT_TRANSIENTWINDOW`（3）。通过与 Mica、Mica Alt 共用的 `dwm_set_window_composition_attribute` 应用，从 Windows 11 内部版本 22621 起生效。
+- **窗口材质（0062）**　从 Windows 11 内部版本 22621 起，`set_background_appearance` 分别为 Mica、Mica Alt 和亚克力请求系统背景 2、4、3。离开系统材质时先写入 `DWMSBT_NONE`，避免切到纯色后残留上次的背景。软件显卡、远程会话和 Hyper-V 基本会话使用同一套不透明备用底色。通过系统产品名识别来宾，主机开启 Hyper-V 不触发此判断。
+- **窗口圆角（0062）**　普通窗口和对话框优先请求 Windows 原生圆角。系统不提供圆角或处于上述兼容环境时，自绘标题栏窗口使用随 DPI 缩放的圆角区域。客户区延伸到边缘，由现有的八方向命中检测处理缩放。最大化、全屏和系统贴靠时撤去裁剪，桌面和菜单弹窗不参与。见 [Windows 圆角说明](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)。
 
 ## accesskit_windows 0.34.0
 

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: settings, the report card and the first-run card.
 
 use super::*;
@@ -55,8 +59,8 @@ fn accent_hex_field_applies_complete_codes(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     set(cx, Accent::Color(0x2e_8b3a));
     assert_eq!(input.update(cx, |i, _| i.text().to_string()), "#2E8B3A");
-    set(cx, Accent::Arke);
-    assert_eq!(input.update(cx, |i, _| i.text().to_string()), "#C2410C");
+    set(cx, Accent::Limen);
+    assert_eq!(input.update(cx, |i, _| i.text().to_string()), "#0067C0");
 }
 
 /// #772: in a narrow window the categories are icons; resting the pointer on them opens their
@@ -124,7 +128,10 @@ fn squeezed_rows(cx: &mut VisualTestContext) -> (usize, Vec<String>) {
     let screen = super::screen::Screen::read(cx);
     let width = cx.update(|window, _| window.viewport_size().width);
     // The page's padding right of the cards, then a row's right of its control.
-    let end = width - theme::paper_gap() - theme::s_32() - theme::s_16() + gpui::px(0.5);
+    // The full settings window has no outer file pane. Only measure controls inside its body.
+    let edge = cx.debug_bounds("settings-body").expect("the settings body");
+    assert!(edge.right() <= width + gpui::px(0.5));
+    let end = edge.right() - theme::s_12() + gpui::px(0.5);
     let nav = cx
         .debug_bounds("settings-nav")
         .expect("the categories are drawn");
@@ -143,7 +150,10 @@ fn squeezed_rows(cx: &mut VisualTestContext) -> (usize, Vec<String>) {
                 continue;
             };
             // The sidebar, the categories and the window's own buttons.
-            if control.left() < nav.right() || control.top() < heading.bottom() {
+            if control.left() < nav.right()
+                || control.top() < heading.bottom()
+                || control.top() >= edge.bottom()
+            {
                 continue;
             }
             let title = cx.debug_bounds(format!("row-text {name}").leak());
@@ -172,6 +182,24 @@ fn squeezed_rows(cx: &mut VisualTestContext) -> (usize, Vec<String>) {
 /// and that row's "↺" (it isn't at its default).
 #[gpui::test]
 fn settings_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
+    check_titles(cx, &[("en", 100), ("de", 100)]);
+}
+
+#[gpui::test]
+fn settings_rows_keep_their_titles_in_a_narrow_window_in_polish_and_vietnamese(
+    cx: &mut TestAppContext,
+) {
+    check_titles(cx, &[("pl", 100), ("vi", 100)]);
+}
+
+#[gpui::test]
+fn settings_rows_keep_their_titles_in_a_narrow_window_in_thai_and_scaled_german(
+    cx: &mut TestAppContext,
+) {
+    check_titles(cx, &[("th", 100), ("de", 150)]);
+}
+
+fn check_titles(cx: &mut TestAppContext, cases: &[(&str, u32)]) {
     const PAGES: [&str; 9] = [
         "settings.page_general",
         "settings.appearance",
@@ -194,14 +222,7 @@ fn settings_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
     let mut wrong = Vec::new();
-    for (locale, scale) in [
-        ("en", 100),
-        ("de", 100),
-        ("pl", 100),
-        ("vi", 100),
-        ("th", 100),
-        ("de", 150),
-    ] {
+    for &(locale, scale) in cases {
         rust_i18n::set_locale(locale);
         crate::theme::set_scale(scale);
         // As narrow as the window goes at that scale, and tall enough for a whole page.
@@ -233,15 +254,15 @@ fn the_license_line_stays_in_a_narrow_window(cx: &mut TestAppContext) {
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.licenses"));
     let mut line = |width: f32| {
         cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(2000.)));
         cx.run_until_parked();
         cx.debug_bounds("about-legal").expect("the license line")
     };
     let wide = line(1600.);
-    let narrow = line(720.);
-    assert!(narrow.right() < gpui::px(720.), "cut off: {narrow:?}");
+    let narrow = line(500.);
+    assert!(narrow.right() < gpui::px(500.), "cut off: {narrow:?}");
     assert!(narrow.size.height > wide.size.height, "{narrow:?}");
 }
 
@@ -301,7 +322,7 @@ fn takeover_setting_mentions_show_in_folder() {
             "\u{5728}\u{6587}\u{4EF6}\u{5939}\u{4E2D}\u{663E}\u{793A}",
         ),
     ] {
-        let text = rust_i18n::t!("settings.takeover_desc", locale = locale).into_owned();
+        let text = t!("settings.takeover_desc", locale = locale).into_owned();
         assert!(text.contains(phrase), "{locale}: {text}");
     }
 }
@@ -406,7 +427,7 @@ fn settings_export_import_and_undo(cx: &mut TestAppContext) {
 
 /// Picks `path` in the file dialog that the backup card's Browse opens, and waits for the dialog
 /// (which runs off the UI thread) to be done.
-fn browse_to_import(cx: &mut VisualTestContext, shell: &FakeShell, path: PathBuf) {
+pub(super) fn browse_to_import(cx: &mut VisualTestContext, shell: &FakeShell, path: PathBuf) {
     shell.picks.lock().push(Some(path));
     press_as(cx, "Button", &t!("settings.browse"));
     wait_shell_in(cx, "the file dialog", || shell.picks.lock().is_empty());
@@ -493,7 +514,7 @@ fn an_outdated_search_service_offers_an_update(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let shell = Arc::new(FakeShell::default());
-    let (_ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
+    let (ws, cx) = setup_workspace_with(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\o");
     cx.update(|_, cx| {
         crate::global_search::GlobalSearch::init(
             Arc::clone(&fs) as Arc<dyn arke_core::Fs>,
@@ -520,11 +541,132 @@ fn an_outdated_search_service_offers_an_update(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     set(cx, None);
-    assert!(cx.debug_bounds("search-service").is_some(), "Remove");
+    assert!(cx.debug_bounds("search-service").is_some());
+    #[cfg(windows)]
+    {
+        assert!(
+            cx.debug_bounds("access-remove").is_none(),
+            "one place manages the service"
+        );
+        settings_category(cx, &t!("limen.access"));
+        assert!(
+            cx.debug_bounds("access-remove").is_none(),
+            "do not guess the owner"
+        );
+        ws.read_with(cx, |ws, _| ws.settings_panel_for_test())
+            .unwrap()
+            .update(cx, crate::workspace::SettingsPanel::use_test_index_service);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("access-remove").is_some());
+    }
+    #[cfg(not(windows))]
+    let _ = ws;
     assert!(cx.debug_bounds("search-service-update").is_none());
     set(cx, Some("0.5.2"));
     assert!(cx.debug_bounds("search-service-update").is_some(), "Update");
-    assert!(cx.debug_bounds("search-service").is_some(), "Remove stays");
+    assert!(
+        cx.debug_bounds(if cfg!(windows) {
+            "access-remove"
+        } else {
+            "search-service"
+        })
+        .is_some(),
+        "Remove stays"
+    );
+}
+
+#[gpui::test]
+fn long_search_exclusions_keep_their_full_names_and_separate_actions(cx: &mut TestAppContext) {
+    check_exclusion_rows(cx, 100);
+}
+
+#[gpui::test]
+fn large_text_search_exclusions_stay_usable_in_a_narrow_window(cx: &mut TestAppContext) {
+    check_exclusion_rows(cx, 200);
+}
+
+fn check_exclusion_rows(cx: &mut TestAppContext, text_size: u32) {
+    use crate::settings::SettingsStore;
+    use gpui::{ElementId, Modifiers, px, size};
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\o"));
+    let prefix = format!(r"C:\{}", r"资料，版本（旧）\".repeat(36));
+    let folders = [
+        r"C:\x".to_owned(),
+        format!("{prefix}A"),
+        format!("{prefix}B"),
+    ];
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.sidebar_collapsed = true;
+                    st.global_search = true;
+                    st.text_size = Some(text_size);
+                    st.search_excluded = folders.iter().map(PathBuf::from).collect();
+                },
+                cx,
+            );
+        });
+    });
+    cx.simulate_resize(size(px(502.), px(720.)));
+    crate::theme::set_text_size(Some(text_size));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.search"));
+    cx.executor().advance_clock(Duration::from_millis(800));
+    cx.run_until_parked();
+    let long_id: &'static str = format!("row-text {}", folders[1]).leak();
+    let target = cx.debug_bounds(long_id).expect("first long path").top();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(240.), px(440.)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(300.) - target)),
+        ..gpui::ScrollEvent::default()
+    });
+    cx.run_until_parked();
+    let screen = super::screen::Screen::read(cx);
+    let mut titles = Vec::new();
+    let mut buttons = Vec::new();
+    for (ix, folder) in folders.iter().enumerate() {
+        let label = format!("{folder}, {}", t!("settings.search_network_readd"));
+        assert!(screen.find(&label).is_some(), "missing full path {folder}");
+        let title = cx
+            .debug_bounds(format!("row-text {folder}").leak())
+            .unwrap();
+        let id = ElementId::from(("search-excluded-readd", ix));
+        let action = cx.debug_bounds(id.to_string().leak()).unwrap();
+        assert!(title.size.width > px(0.) && title.right() <= action.left());
+        assert!(action.right() <= px(502.), "{action:?}");
+        titles.push(title);
+        buttons.push(action);
+    }
+    for pair in titles.windows(2) {
+        assert_eq!(pair[0].size.height, pair[1].size.height);
+        assert!(pair[0].bottom() <= pair[1].top());
+    }
+    // Only the first line holds the path. The second line describes its status.
+    let path = gpui::point(titles[1].center().x, titles[1].top() + px(7.));
+    cx.simulate_mouse_move(path, None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(800));
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let tip = cx.debug_bounds("tooltip-card").expect("hover the path");
+    assert_eq!(crate::theme::text_size_pct(), text_size);
+    assert!(tip.left() >= px(0.) && tip.right() <= px(502.), "{tip:?}");
+    cx.simulate_mouse_move(buttons[1].center(), None, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_click(buttons[1].center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        settings(cx).search_excluded,
+        [PathBuf::from(&folders[0]), PathBuf::from(&folders[2])]
+    );
+    crate::theme::set_text_size(None);
 }
 
 /// Settings › Search › Drives: part of a name finds folders (no files) to leave out of the search,
@@ -561,12 +703,7 @@ fn a_folder_to_exclude_is_found_by_name(cx: &mut TestAppContext) {
     cx.run_until_parked();
     settings_category(cx, &t!("settings.search"));
     let until = |cx: &mut VisualTestContext, what: &str, ok: &dyn Fn(&mut App) -> bool| {
-        let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        while !cx.update(|_, cx| ok(cx)) {
-            assert!(std::time::Instant::now() < deadline, "{what}");
-            cx.run_until_parked();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait(cx, what, |cx| cx.update(|_, cx| ok(cx)));
     };
     until(cx, "the index", &|cx| {
         crate::global_search::GlobalSearch::local_service(cx)
@@ -583,15 +720,9 @@ fn a_folder_to_exclude_is_found_by_name(cx: &mut TestAppContext) {
 
     click_drawn(cx, "exclude-folder");
     let offered = |cx: &mut VisualTestContext, folder: &str| {
-        let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        while !found(cx, folder) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{folder} isn't offered"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-            cx.run_until_parked();
-        }
+        wait(cx, &format!("{folder} isn't offered"), |cx| {
+            found(cx, folder)
+        });
     };
     cx.simulate_input("steam");
     offered(cx, r"C:\Games\steamapps\steamcache");
@@ -742,7 +873,7 @@ fn the_settings_file_is_shown_in_arke(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\o");
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.maintenance"));
     cx.run_until_parked();
     let button = cx
         .debug_bounds("reveal-settings")
@@ -766,10 +897,14 @@ fn the_settings_file_is_shown_in_arke(cx: &mut TestAppContext) {
         Some(dir.as_path()),
         "the folder is the new, last tab"
     );
+    assert!(shown_page(cx).is_none(), "the folder is visible");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
     assert!(
-        ws.update(cx, |ws, _| ws.settings_panel_for_test().is_some()),
-        "Settings stays open in its tab"
+        cx.debug_bounds("reveal-settings").is_some(),
+        "returns to maintenance"
     );
+    assert_eq!(ws.update(cx, |ws, cx| tab_paths(ws, cx)), tabs);
     assert!(
         shell.revealed.lock().is_empty(),
         "File Explorer isn't opened"
@@ -787,7 +922,7 @@ fn the_report_card_copies_the_local_report(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2400.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.support"));
     // The report is there already: written in the background, it would move the button when it
     // comes in.
     cx.update(|_, cx| Workspace::set_report_text_for_test("report".to_owned(), cx));
@@ -816,7 +951,7 @@ fn a_long_report_is_copied_as_far_as_it_fits(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2400.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.support"));
     let report_of = |lines: u32| {
         let line = |i| format!("[12:00] 第 {i} 行記錄，一段文字\n");
         let log: String = (0..lines).map(line).collect();
@@ -851,11 +986,10 @@ fn the_wheel_over_the_report_scrolls_the_report_first(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
-    // Short enough that the page itself scrolls.
-    cx.simulate_resize(gpui::size(px(1200.), px(600.)));
+    cx.simulate_resize(gpui::size(px(1200.), px(560.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.support"));
     expand_card(cx, &t!("report.title"));
     let report: Vec<String> = (0..200).map(|i| format!("- line {i}")).collect();
     cx.update(|_, cx| Workspace::set_report_text_for_test(report.join("\n"), cx));
@@ -879,14 +1013,18 @@ fn the_wheel_over_the_report_scrolls_the_report_first(cx: &mut TestAppContext) {
 
     // Above the report (still below the window's edge), the wheel scrolls the page, which brings
     // the report into view.
-    let above = point(preview(cx).origin.x, px(300.));
-    wheel(cx, above, -400.);
+    let above = point(preview(cx).center().x, preview(cx).top() - px(12.));
+    wheel(cx, above, -108.);
     let (page, text) = offsets(cx);
-    assert!(page < px(0.), "the page scrolls: {page:?}");
+    assert!(
+        page < px(0.),
+        "the page scrolls: {page:?}, wheel at {above:?}, body {:?}",
+        cx.debug_bounds("settings-body")
+    );
     assert_eq!(text, px(0.));
 
     // Over the report, the report scrolls and the page stays.
-    let over = preview(cx).center();
+    let over = point(preview(cx).center().x, preview(cx).top() + px(24.));
     wheel(cx, over, -60.);
     let (still, text) = offsets(cx);
     assert!(text < px(0.), "the report text scrolls: {text:?}");
@@ -898,7 +1036,7 @@ fn the_wheel_over_the_report_scrolls_the_report_first(cx: &mut TestAppContext) {
 
     // At the end of the text, the page scrolls instead.
     for _ in 0..100 {
-        let over = preview(cx).center();
+        let over = point(preview(cx).center().x, preview(cx).top() + px(24.));
         wheel(cx, over, -60.);
     }
     let (after, end) = offsets(cx);
@@ -958,6 +1096,123 @@ fn browse_buttons_apply_the_chosen_file(cx: &mut TestAppContext) {
     assert_eq!(request.patterns, "*.exe");
 }
 
+/// "A folder you choose" for new windows (#1841) and new tabs (#781): picking it asks for the
+/// folder, and nothing changes when none is chosen; the folder stays for the next time.
+#[gpui::test]
+fn a_folder_of_your_choice_is_asked_for(cx: &mut TestAppContext) {
+    use crate::settings::{NewTabAction, StartLocation};
+    let p = |path: &str| PathBuf::from(path);
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (_ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\o");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_tabs_windows"));
+    // The first or the last of a list's few choices: the arrows stop there.
+    let list = |cx: &mut VisualTestContext, title: &str, key: &str| {
+        press_as(cx, "ComboBox", title);
+        for _ in 0..8 {
+            cx.simulate_keystrokes(key);
+        }
+        cx.simulate_keystrokes("enter");
+        super::dialog_keys::release(cx, "enter");
+        cx.run_until_parked();
+    };
+    let dialogs = || shell.pick_requests.lock().len();
+    let wait = |cx: &mut VisualTestContext, done: &dyn Fn(&crate::settings::Settings) -> bool| {
+        super::wait(cx, "the folder never arrived", |cx| {
+            done(&settings(cx)) && shell.picks.lock().is_empty()
+        });
+        settings(cx)
+    };
+    let start = t!("settings.start").into_owned();
+    let new_tab = t!("settings.new_tab").into_owned();
+
+    let before = settings(cx);
+    shell.picks.lock().push(None);
+    list(cx, &start, "down");
+    let after = wait(cx, &|_| dialogs() == 1);
+    assert_eq!(after.start_location, before.start_location, "cancelled");
+    assert!(shell.pick_requests.lock()[0].folders, "asks for a folder");
+
+    shell.picks.lock().push(Some(p(r"C:\mine")));
+    list(cx, &start, "down");
+    let now = wait(cx, &|s| s.start_folder.is_some());
+    assert_eq!(now.start_location, StartLocation::Folder);
+    assert_eq!(now.start_folder, Some(p(r"C:\mine")));
+    assert_eq!(now.new_tab, before.new_tab, "new tabs have their own");
+
+    shell.picks.lock().push(Some(p(r"C:\tabs")));
+    list(cx, &new_tab, "down");
+    let now = wait(cx, &|s| s.new_tab_folder.is_some());
+    assert_eq!(now.new_tab, NewTabAction::Folder);
+    assert_eq!(now.start_folder, Some(p(r"C:\mine")));
+
+    // Another choice and back: the folder is known, so nothing is asked.
+    let asked = dialogs();
+    list(cx, &start, "up");
+    assert_ne!(settings(cx).start_location, StartLocation::Folder);
+    list(cx, &start, "down");
+    assert_eq!(settings(cx).start_location, StartLocation::Folder);
+    assert_eq!(settings(cx).start_folder, Some(p(r"C:\mine")));
+    assert_eq!(dialogs(), asked);
+}
+
+/// #1408: the weights the chosen font comes in are listed under it and apply at once; another
+/// font starts at its regular weight, and one with a single weight offers none.
+#[gpui::test]
+fn the_font_can_be_heavier(cx: &mut TestAppContext) {
+    use crate::theme;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.appearance"));
+    let title = t!("settings.font_weight").into_owned();
+    let offered = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        super::screen::Screen::read(cx)
+            .with_role("ComboBox")
+            .find(|n| n.label() == title)
+            .map(|n| n.value().to_owned())
+    };
+    // Read on a thread of its own.
+    wait(cx, "no weights", |cx| {
+        offered(cx).as_deref() == Some("Regular")
+    });
+    press_as(cx, "ComboBox", &title);
+    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("enter");
+    super::dialog_keys::release(cx, "enter");
+    assert_eq!(offered(cx).as_deref(), Some("Semibold"));
+    assert_eq!(settings(cx).font_weight, 600);
+    assert_eq!(theme::fw_text(), gpui::FontWeight(600.));
+    assert_eq!(
+        theme::ui_font_at(gpui::FontWeight::NORMAL).weight,
+        gpui::FontWeight(600.),
+        "text is measured as it is drawn"
+    );
+
+    let panel = ws
+        .read_with(cx, |ws, _| ws.settings_panel_for_test())
+        .expect("Settings is open");
+    panel.update(cx, |p, cx| {
+        p.set_fonts_for_test(&["Plain".to_owned()]);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    press_as(cx, "ComboBox", &t!("settings.font"));
+    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("enter");
+    super::dialog_keys::release(cx, "enter");
+    assert_eq!(offered(cx), None, "one weight is no choice");
+    let now = settings(cx);
+    assert_eq!((now.font.as_str(), now.font_weight), ("Plain", 400));
+    assert_eq!(theme::fw_text(), gpui::FontWeight::NORMAL);
+}
+
 /// Settings › About › Remove Arke: the confirmation opens over the page, "Keep my settings"
 /// toggles, and Esc closes it without removing anything.
 #[cfg(windows)]
@@ -968,16 +1223,18 @@ fn uninstall_asks_before_removing(cx: &mut TestAppContext) {
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    settings_category(cx, &t!("settings.about"));
+    settings_category(cx, &t!("studio.maintenance"));
     cx.run_until_parked();
     assert!(
         cx.debug_bounds("uninstall-open").is_some(),
         "the About page shows the remove button"
     );
+    settings_category(cx, &t!("studio.licenses"));
     assert!(
         cx.debug_bounds("about-source").is_some() && cx.debug_bounds("about-licenses").is_some(),
         "the license line links to the source code and the license texts"
     );
+    settings_category(cx, &t!("studio.maintenance"));
     press_as(cx, "Button", &t!("uninstall.button"));
     assert_eq!(uninstall_asked(cx), Some(false));
     assert!(cx.debug_bounds("uninstall-confirm").is_some());
@@ -1027,6 +1284,7 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
     let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
     cx.simulate_resize(gpui::size(gpui::px(1600.), gpui::px(1000.)));
+    crate::motion::force_for_test(true);
     cx.update(|_, cx| {
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.set_first_run_for_test(true);
@@ -1034,10 +1292,14 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
+    for _ in 0..7 {
+        let next = cx.debug_bounds("welcome-next").expect("next step");
+        cx.simulate_click(next.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
     let bounds = cx
         .debug_bounds("welcome-start")
-        .expect("a first run opens the welcome page");
-    crate::motion::force_for_test(true);
+        .expect("a first run reaches the final review");
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     for wait in [0, 50, 400] {
         cx.executor().advance_clock(Duration::from_millis(wait));
@@ -1051,6 +1313,29 @@ fn welcome_tip_stays_in_the_corner_with_motion_on(cx: &mut TestAppContext) {
         );
     }
     crate::motion::force_for_test(false);
+}
+
+/// While the settings file can't be read, a note in the corner says that nothing is saved, in
+/// place of the others there, until it is closed.
+#[gpui::test]
+fn a_note_says_that_settings_are_not_saved(cx: &mut TestAppContext) {
+    use crate::settings::SettingsStore;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (_ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    assert!(cx.debug_bounds("unsaved-note").is_none());
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.unsaved_note = true;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("unsaved-note").is_some());
+    let close = cx.debug_bounds("unsaved-note-close").expect("drawn");
+    cx.simulate_click(close.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("unsaved-note").is_none());
 }
 
 /// Settings › File operations › Copy and move: the dropdown for a drag with no key held opens on

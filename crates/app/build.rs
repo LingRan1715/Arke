@@ -1,10 +1,14 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Build info and Windows resources.
 //!
 //! - Version, channel, commit and update source come from env vars set by `cargo xtask build`;
 //!   unset means a dev build. `build_info.rs` reads them with `env!`.
 //!   - `ARKE_VERSION`: full version (`0.2.0`, `0.2.0-rc.1`, `0.2.0-nightly.20261110`), defaults to
 //!     the Cargo version
-//!   - `ARKE_CHANNEL`: `stable`, `rc`, `nightly`; defaults to `dev`
+//!   - `ARKE_CHANNEL`: `stable`, `beta`, `rc`, `nightly`; defaults to `dev`
 //!   - `ARKE_COMMIT`: short commit hash; defaults to asking git
 //!   - `ARKE_RELEASES_REPO`: GitHub repo with releases (`owner/name`); empty disables update checks
 //! - Icon and file version info (`arke.rc` template). The icon is generated from SVG by
@@ -17,6 +21,8 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+
+mod windows_resource;
 
 fn env_or(name: &str, default: impl FnOnce() -> String) -> String {
     println!("cargo:rerun-if-env-changed={name}");
@@ -84,6 +90,7 @@ fn pack_documents(root: &Path) {
         "CHANGELOG.md",
         "CHANGELOG.zh-TW.md",
         "CHANGELOG.zh-CN.md",
+        "LICENSE",
         "THIRD_PARTY_LICENSES.md",
     ] {
         let path = root.join(name);
@@ -135,67 +142,78 @@ fn pack_interface_texts(manifest: &Path) {
     }
 }
 
-/// The highlights' pictures for What's new, built into the exe: the last released version with
-/// highlights' in `assets/whats_new` (`cargo xtask version` puts them there), and for an RC or
-/// nightly build
-/// also its pending highlights' in `.changeset/media`. `OUT_DIR/whats_new_media.rs` lists them as
-/// `(name, light WebP, dark WebP)` for `whats_new.rs` (`name.webp` and `name-dark.webp`).
-fn whats_new_media(manifest: &Path, channel: &str) {
+/// A folder's pictures by name: the light theme's and the dark one's (`name.webp`,
+/// `name-dark.webp`).
+type Pictures = std::collections::BTreeMap<String, [Option<PathBuf>; 2]>;
+
+/// Adds the pictures in `dir` to `media`, over those of the same name.
+fn read_pictures(dir: &Path, media: &mut Pictures) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        let Some(stem) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".webp"))
+        else {
+            continue;
+        };
+        let (name, slot) = stem.strip_suffix("-dark").map_or((stem, 0), |n| (n, 1));
+        media.entry(name.to_owned()).or_default()[slot] = Some(path.clone());
+    }
+}
+
+/// Generate the light and dark release highlights, sharing duplicate WebP data.
+/// The highlights' are the last released version's with highlights in `assets/whats_new`
+/// (`cargo xtask version` puts them there), and for an RC or nightly build also its pending ones'
+/// in `.changeset/media`.
+fn pictures(manifest: &Path, channel: &str) {
     let released = manifest.join("assets/whats_new");
-    // A folder that doesn't exist would rerun the script on every build: then watch its parent.
     let watched = if released.is_dir() {
         released.clone()
     } else {
         manifest.join("assets")
     };
     println!("cargo:rerun-if-changed={}", watched.display());
-    let mut dirs = vec![released];
+    let mut highlights = Pictures::new();
+    read_pictures(&released, &mut highlights);
     if matches!(channel, "rc" | "nightly") {
         // Watched with the changesets (`pending_changesets`).
-        dirs.push(manifest.join("../../.changeset/media"));
+        read_pictures(&manifest.join("../../.changeset/media"), &mut highlights);
     }
-    let mut media: std::collections::BTreeMap<String, [Option<PathBuf>; 2]> =
-        std::collections::BTreeMap::new();
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for path in entries.flatten().map(|e| e.path()) {
-            let Some(stem) = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_suffix(".webp"))
-            else {
-                continue;
+    // Each picture's bytes, and the static that has them.
+    let mut kept: std::collections::HashMap<Vec<u8>, usize> = std::collections::HashMap::new();
+    let mut code = String::new();
+    let mut tables = String::from(
+        "static MEDIA: &[BuiltMedia] = &[
+",
+    );
+    for (name, paths) in highlights {
+        let [light, dark] = paths.map(|path| {
+            let Some(path) = path else {
+                return "None".to_owned();
             };
-            let (name, slot) = stem.strip_suffix("-dark").map_or((stem, 0), |n| (n, 1));
-            media.entry(name.to_owned()).or_default()[slot] = Some(path.clone());
-        }
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            let (many, size) = (kept.len(), bytes.len());
+            let at = *kept.entry(bytes).or_insert_with(|| {
+                let path = path.display().to_string();
+                let _ = writeln!(
+                    code,
+                    "static P{many}: [u8; {size}] = *include_bytes!({path:?});"
+                );
+                many
+            });
+            format!("Some(&P{at})")
+        });
+        let _ = writeln!(tables, "    ({name:?}, {light}, {dark}),");
     }
-    let bytes = |path: Option<&PathBuf>| {
-        path.map_or_else(
-            || "None".to_owned(),
-            |p| {
-                format!(
-                    "Some(include_bytes!({:?}) as &[u8])",
-                    p.display().to_string()
-                )
-            },
-        )
-    };
-    let mut code = String::from("&[\n");
-    for (name, [light, dark]) in &media {
-        let _ = writeln!(
-            code,
-            "    ({name:?}, {}, {}),",
-            bytes(light.as_ref()),
-            bytes(dark.as_ref())
-        );
-    }
-    code.push_str("]\n");
+    tables.push_str("];\n");
+    code.push_str(&tables);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
-    if let Err(e) = std::fs::write(out.join("whats_new_media.rs"), code) {
-        panic!("writing whats_new_media.rs: {e}");
+    if let Err(e) = std::fs::write(out.join("pictures.rs"), code) {
+        panic!("writing pictures.rs: {e}");
     }
 }
 
@@ -329,41 +347,10 @@ fn main() {
     }
 
     pending_changesets(&manifest, &channel);
-    whats_new_media(&manifest, &channel);
+    pictures(&manifest, &channel);
     pack_documents(&manifest.join("../.."));
     pack_interface_texts(&manifest);
     delay_load();
 
-    println!("cargo:rerun-if-changed=arke.rc");
-    println!("cargo:rerun-if-changed=assets/brand/arke.ico");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
-    // File versions are four numbers only: 0.2.0-rc.1 -> 0,2,0,0
-    let numbers: Vec<u32> = version
-        .split(['-', '+'])
-        .next()
-        .unwrap_or_default()
-        .split('.')
-        .map(|n| n.parse().unwrap_or(0))
-        .chain(std::iter::repeat(0))
-        .take(4)
-        .collect();
-    let file_version = numbers
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(",");
-    let icon = manifest.join("assets/brand/arke.ico");
-    let template = std::fs::read_to_string(manifest.join("arke.rc"))
-        .unwrap_or_else(|err| panic!("cannot read arke.rc: {err}"));
-    let rc = template
-        .replace("@ICON@", &icon.display().to_string().replace('\\', "/"))
-        .replace("@FILEVERSION@", &file_version)
-        .replace("@VERSION@", &version);
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("arke.rc");
-    std::fs::write(&out, rc).unwrap_or_else(|err| panic!("cannot write {}: {err}", out.display()));
-    embed_resource::compile(&out, embed_resource::NONE)
-        .manifest_optional()
-        .unwrap_or_else(|err| panic!("cannot compile Windows resource arke.rc: {err}"));
+    windows_resource::compile("limen", "Limen", &version);
 }

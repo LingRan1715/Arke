@@ -1,23 +1,21 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Tabs on top when there are many (#533, #541): titles stay readable, the strip scrolls with
 //! buttons at its ends, and an inactive tab's hidden close button takes no room from its title
 //! (`workspace/tabstrip.rs`).
 
 use std::sync::Arc;
 
-use gpui::{Bounds, Modifiers, MouseButton, Pixels, Point, px, size};
+use gpui::{Modifiers, Pixels, Point, px, size};
 
+use super::kit::{bounds, click_at_and_settle as press, come_to_rest, settle};
 use super::*;
 use crate::theme;
 
 /// Every tab shows this folder name, the title measured in #533.
 const NAME: &str = "Quarterly Reports 2026";
-
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..4 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
-}
 
 fn folder_named(name: &str, ix: usize) -> String {
     format!(r"C:\q{ix}\{name}")
@@ -25,11 +23,6 @@ fn folder_named(name: &str, ix: usize) -> String {
 
 fn folder(ix: usize) -> String {
     folder_named(NAME, ix)
-}
-
-fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    cx.debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} drawn"))
 }
 
 /// `debug_bounds` takes static names.
@@ -143,12 +136,6 @@ fn title_start(cx: &mut VisualTestContext, chars: usize) -> Pixels {
 
 fn offset(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Pixels {
     ws.update(cx, |ws, _| ws.strip_offset_for_test())
-}
-
-fn press(cx: &mut VisualTestContext, at: Point<Pixels>) {
-    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
-    settle(cx);
 }
 
 /// #533: twelve tabs in a 1200 px window used to shrink to "Qu…". They now stop at the minimum
@@ -319,6 +306,30 @@ fn scroll_buttons_show_when_the_tabs_overflow(cx: &mut TestAppContext) {
         "three tabs fit again: no buttons"
     );
     assert!(cx.debug_bounds("all-tabs").is_none(), "nor the list");
+}
+
+/// #2376: once enough tabs are closed, the scroll buttons and "All tabs" go by themselves, with
+/// nothing else to draw the window again, and then the window comes to rest.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn the_buttons_go_by_themselves_once_the_tabs_fit(cx: &mut TestAppContext) {
+    let (ws, cx) = strip_with_tabs(cx, 14, 14, 1100.);
+    settle(cx);
+    assert!(cx.debug_bounds("all-tabs").is_some(), "too many to fit");
+
+    ws.update_in(cx, |ws, window, cx| {
+        while ws.tab_views().count() > 3 {
+            let last = ws.tab_views().count() - 1;
+            ws.close_tab(last, window, cx);
+        }
+    });
+    come_to_rest(cx);
+    assert!(cx.debug_bounds("all-tabs").is_none(), "the list goes");
+    assert!(
+        cx.debug_bounds("strip-scroll-left").is_none()
+            && cx.debug_bounds("strip-scroll-right").is_none(),
+        "and the scroll buttons"
+    );
 }
 
 /// A tab on the strip shows its folder's full path on hover, as a tab in the sidebar does; the

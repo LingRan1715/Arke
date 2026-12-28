@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The picture tiles of the theme choice, the accent's round swatches, and the radio group they
 //! sit in; the setup guide draws the same theme tiles (`welcome.rs`).
 
@@ -5,7 +9,6 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, FocusHandle, div, prelude::*, px};
-use rust_i18n::t;
 
 use super::rows::set;
 use crate::a11y::A11yExt as _;
@@ -40,9 +43,9 @@ impl TileLook {
         }
     }
 
-    /// The light or dark theme, whatever the current one is.
-    fn mode(dark: bool, gray: bool) -> Self {
-        let look = theme::mode_preview(dark, gray);
+    /// The light theme (`None`) or a dark one, whatever the current one is.
+    pub(in crate::workspace) fn mode(dark: Option<DarkShade>) -> Self {
+        let look = theme::mode_preview(dark.map(crate::workspace::look::dark_style));
         Self {
             frame: look.frame,
             paper: look.paper,
@@ -52,9 +55,6 @@ impl TileLook {
         }
     }
 }
-
-/// Theme tiles: preview area width and height.
-pub(super) const THEME_TILE: (f32, f32) = (120., 80.);
 
 /// A mini window (frame, sidebar, paper with a selected row, text lines and an on switch),
 /// `width` wide and as tall as the tile's preview area.
@@ -123,11 +123,6 @@ pub(super) fn mini_window(look: TileLook, width: f32) -> gpui::Div {
         )
 }
 
-/// What picking a tile sets, shared by its click and the arrow keys of its group; whether it is
-/// read as focused (its group has the focus and it is the picked one); whether it shows the
-/// ring (that, by keyboard).
-pub(super) type Pick = (Apply, bool, bool);
-
 /// Sets what a tile stands for.
 pub(super) type Apply = Rc<dyn Fn(&mut Settings)>;
 
@@ -137,15 +132,6 @@ pub(in crate::workspace) type Held = (bool, bool);
 /// What picking a tile does, when it is not a setting of its own (the setup guide's choices,
 /// held until a step is confirmed).
 pub(in crate::workspace) type OnPick = Rc<dyn Fn(&mut App)>;
-
-/// [`Pick`] for a tile setting `apply`, picked or not, in a group `held` as given.
-pub(super) fn pick(
-    apply: impl Fn(&mut Settings) + 'static,
-    (focused, keys): Held,
-    selected: bool,
-) -> Pick {
-    (Rc::new(apply), focused && selected, keys && selected)
-}
 
 /// Tiles of one choice (theme, accent, tint), as a Windows radio group: one tab stop, the arrows
 /// pick the previous or next tile (round from the last to the first), Home and End the first and
@@ -205,23 +191,7 @@ pub(in crate::workspace) fn radio_group_with(
 
 /// Tile shared by the theme, accent and tint options: `preview` on top (`size` is its width and
 /// height), the label below, an accent border when selected.
-fn tile(
-    id: (&'static str, usize),
-    label: String,
-    selected: bool,
-    size: (f32, f32),
-    preview: AnyElement,
-    (apply, claim, ring): &Pick,
-) -> AnyElement {
-    let apply = Rc::clone(apply);
-    let on_pick: OnPick = Rc::new(move |cx: &mut App| {
-        let apply = Rc::clone(&apply);
-        set(cx, move |s| apply(s));
-    });
-    tile_with(id, label, selected, size, preview, (*claim, *ring), on_pick)
-}
-
-/// [`tile`] that does `on_pick` when picked; `(claim, ring)`: read as focused, and showing the
+/// Runs `on_pick` when picked; `(claim, ring)`: read as focused, and showing the
 /// keyboard ring (see [`Pick`]).
 pub(in crate::workspace) fn tile_with(
     id: (&'static str, usize),
@@ -256,7 +226,7 @@ pub(in crate::workspace) fn tile_with(
         .child(div().h(px(height)).flex().overflow_hidden().child(preview))
         .child(
             div()
-                .h(crate::theme::scaled_px(26.))
+                .h(theme::h_ctl_sm())
                 .px(theme::s_6())
                 .flex()
                 .items_center()
@@ -289,24 +259,16 @@ pub(in crate::workspace) fn tile_with(
 
 /// The theme tiles at `size` (preview width and height), which the setup guide draws smaller:
 /// Light, Dark, Dark gray and System.
+type DraftTheme = Rc<dyn Fn(ThemeMode, Option<DarkShade>, &mut App)>;
+
 pub(in crate::workspace) fn theme_tiles(
     s: &Settings,
     focus: &FocusHandle,
     held: Held,
     size: (f32, f32),
+    on_change: DraftTheme,
 ) -> AnyElement {
-    themes(s, focus, held, size, true)
-}
-
-/// Settings › Appearance's theme tiles: Light, Dark and System only. Which dark theme Dark and
-/// System use is a line of its own under them (`appearance::dark_style`), and the tiles show it.
-pub(super) fn mode_tiles(
-    s: &Settings,
-    focus: &FocusHandle,
-    held: Held,
-    size: (f32, f32),
-) -> AnyElement {
-    themes(s, focus, held, size, false)
+    themes(s, focus, held, size, Some(on_change))
 }
 
 /// The theme tiles; `shades`: Dark and Dark gray as tiles of their own (the setup guide), else
@@ -316,10 +278,9 @@ fn themes(
     focus: &FocusHandle,
     held: Held,
     (width, height): (f32, f32),
-    shades: bool,
+    draft: Option<DraftTheme>,
 ) -> AnyElement {
-    let gray = s.dark_shade == DarkShade::Gray;
-    let window = |dark: bool, gray: bool| mini_window(TileLook::mode(dark, gray), width);
+    let window = |dark: Option<DarkShade>| mini_window(TileLook::mode(dark), width);
     // The dark half shows the right side of the same window, so the two halves line up.
     let half = width / 2.;
     let system = div()
@@ -329,7 +290,7 @@ fn themes(
                 .w(px(half))
                 .h_full()
                 .overflow_hidden()
-                .child(window(false, false)),
+                .child(window(None)),
         )
         .child(
             div()
@@ -343,7 +304,7 @@ fn themes(
                         .top_0()
                         .bottom_0()
                         .left(px(-half))
-                        .child(window(true, gray)),
+                        .child(window(Some(s.dark_shade))),
                 ),
         )
         .into_any_element();
@@ -352,27 +313,30 @@ fn themes(
         ThemeMode::Light,
         None,
         t!("settings.theme_light"),
-        window(false, false).into_any_element(),
+        window(None).into_any_element(),
     )];
-    if shades {
-        options.push((
-            ThemeMode::Dark,
-            Some(DarkShade::Black),
-            t!("settings.theme_dark"),
-            window(true, false).into_any_element(),
-        ));
-        options.push((
-            ThemeMode::Dark,
-            Some(DarkShade::Gray),
-            t!("settings.theme_gray"),
-            window(true, true).into_any_element(),
-        ));
+    if draft.is_some() {
+        // Pure black is only found in Settings; the guide, opened again later, has it in Dark's
+        // place while it is the one in use.
+        let black = if s.dark_shade == DarkShade::Pure {
+            (DarkShade::Pure, t!("settings.theme_pure_black"))
+        } else {
+            (DarkShade::Black, t!("settings.theme_dark"))
+        };
+        for (shade, label) in [black, (DarkShade::Gray, t!("settings.theme_gray"))] {
+            options.push((
+                ThemeMode::Dark,
+                Some(shade),
+                label,
+                window(Some(shade)).into_any_element(),
+            ));
+        }
     } else {
         options.push((
             ThemeMode::Dark,
             None,
             t!("settings.theme_dark"),
-            window(true, gray).into_any_element(),
+            window(Some(s.dark_shade)).into_any_element(),
         ));
     }
     options.push((ThemeMode::System, None, t!("settings.theme_system"), system));
@@ -386,96 +350,26 @@ fn themes(
             if selected {
                 at = Some(ix);
             }
-            let pick = pick(
-                move |st| {
-                    st.theme = mode;
-                    if let Some(shade) = shade {
-                        st.dark_shade = shade;
-                    }
-                },
-                held,
-                selected,
-            );
-            picks.push(Rc::clone(&pick.0));
-            tile(
+            let draft = draft.clone();
+            let pick: OnPick = Rc::new(move |cx| {
+                if let Some(change) = &draft {
+                    change(mode, shade, cx);
+                } else {
+                    set(cx, |st| st.theme = mode);
+                }
+            });
+            picks.push(Rc::clone(&pick));
+            tile_with(
                 ("theme", ix),
                 label.into_owned(),
                 selected,
                 (width, height),
                 preview,
-                &pick,
+                (held.0 && selected, held.1 && selected),
+                pick,
             )
         })
         .collect();
-    radio_group("theme-tiles", t!("settings.theme"), focus, picks, at, tiles).into_any_element()
-}
-
-/// A swatch's width and height.
-pub(super) fn swatch_size() -> gpui::Pixels {
-    theme::scaled_px(26.)
-}
-
-/// The room between a swatch and the ring of the picked one, and that ring's width.
-const SWATCH_RING: f32 = 2.;
-
-/// The ring around a picked swatch, in the text color as the swatch itself is the color: always
-/// there, clear when not `picked`, so nothing moves as the choice does.
-pub(super) fn swatch_ring(picked: bool, dot: AnyElement) -> gpui::Div {
-    div()
-        .flex_none()
-        .p(px(SWATCH_RING))
-        .rounded(theme::R_FULL)
-        .border_2()
-        .border_color(if picked {
-            theme::text()
-        } else {
-            theme::clear()
-        })
-        .child(dot)
-}
-
-/// A round swatch of a color choice (the accent's): `fill` inside a hairline, the picked one
-/// ringed. Its name is its tooltip and what a screen reader reads; while its group has the
-/// keyboard the picked one is read as focused, and by keyboard it shows a second ring outside.
-pub(super) fn swatch(
-    id: (&'static str, usize),
-    label: String,
-    selected: bool,
-    fill: gpui::Background,
-    (apply, claim, ring): &Pick,
-) -> AnyElement {
-    let apply = Rc::clone(apply);
-    let dot = div()
-        .id(id)
-        .debug_selector(move || format!("{}-{}", id.0, id.1))
-        .a11y_lazy(gpui::Role::RadioButton, || label.clone())
-        .aria_toggled(crate::a11y::toggled(selected))
-        .when(
-            *claim,
-            gpui::StatefulInteractiveElement::aria_active_descendant,
-        )
-        .size(swatch_size())
-        .flex_none()
-        .rounded(theme::R_FULL)
-        .border_1()
-        .border_color(theme::line_strong())
-        .bg(fill)
-        .cursor_pointer()
-        .tooltip(crate::workspace::tooltip(label))
-        .on_click(move |_, _, cx| {
-            let apply = Rc::clone(&apply);
-            set(cx, move |s| apply(s));
-        });
-    // The keyboard's ring outside the picked one's, its room taken back with a negative margin
-    // as the tiles' is, so nothing moves.
-    let room = px(2. * SWATCH_RING);
-    div()
-        .flex_none()
-        .m(-room)
-        .p(px(SWATCH_RING))
-        .rounded(theme::R_FULL)
-        .border_2()
-        .border_color(if *ring { theme::text() } else { theme::clear() })
-        .child(swatch_ring(selected, dot.into_any_element()))
+    radio_group_with("theme-tiles", t!("settings.theme"), focus, picks, at, tiles)
         .into_any_element()
 }

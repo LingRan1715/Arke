@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: drops on a shortcut, which is the folder it leads to (#1786).
 
 use super::*;
@@ -282,15 +286,35 @@ fn a_drop_that_waited_for_a_folder_that_is_gone_says_so(cx: &mut TestAppContext)
     nothing_done(&shell);
 }
 
-/// A shortcut to a program opens the files with it, as before.
+/// A link can run a program with its own arguments. Hover does not agree to that.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn declining_a_shortcut_never_runs_its_program(cx: &mut TestAppContext) {
+    let (shell, _view, cx) = with_shortcut(cx, r"C:\tools\tool.exe", false);
+    let over = drag_x_over_shortcut(cx, Modifiers::none());
+    wait_hint(cx, Label::OpenWith);
+    assert!(shell.launch_questions.lock().is_empty());
+    cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
+    wait_shell_in(cx, "the declined confirmation", || {
+        !shell.launch_questions.lock().is_empty()
+            && crate::launch_consent::Request::reserve().is_some()
+    });
+    assert!(shell.launch_questions.lock()[0].contains(r"C:\d\go.lnk"));
+    nothing_done(&shell);
+}
+
+/// Accepting a shortcut to a program opens the files with it, as before.
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_shortcut_to_a_program_opens_the_files(cx: &mut TestAppContext) {
     let (shell, _view, cx) = with_shortcut(cx, r"C:\tools\tool.exe", false);
     let over = drag_x_over_shortcut(cx, Modifiers::none());
     wait_hint(cx, Label::OpenWith);
+    assert!(shell.launch_questions.lock().is_empty());
+    shell.launch_answers.lock().push_back(true);
     cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
     wait_shell_in(cx, "the program", || !shell.programs_run.lock().is_empty());
+    assert_eq!(shell.launch_questions.lock().len(), 1);
     assert_eq!(
         *shell.programs_run.lock(),
         [(
@@ -355,9 +379,12 @@ fn a_shortcut_counts_by_its_target_and_its_record(cx: &mut TestAppContext) {
         !fs.statted().iter().any(|p| p == server),
         "a file on a server isn't touched"
     );
-    // The last one: handed to the system, as before.
+    // The last one: handed to the system only after approval.
+    assert!(shell.launch_questions.lock().is_empty());
+    shell.launch_answers.lock().push_back(true);
     cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
     wait_shell_in(cx, "the program", || !shell.programs_run.lock().is_empty());
+    assert_eq!(shell.launch_questions.lock().len(), 1);
     assert_eq!(
         *shell.programs_run.lock(),
         [(

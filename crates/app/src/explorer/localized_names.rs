@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The localized names of the folders listed (#370), read in the background once a listing is
 //! complete: only folders Windows would read a `desktop.ini` for (`localized::may_have_name`),
 //! so most folders cost nothing and the list never waits. The names go onto the listing's
@@ -144,10 +148,9 @@ impl Explorer {
             }
             return;
         }
-        let (tx, rx) = flume::bounded(1);
         let dir = at.0.clone();
         let fs = Arc::clone(&self.services.fs);
-        super::spawn_thread("localized-names", move || {
+        let read = crate::ask::on_thread("localized-names", move || {
             let mut found = known;
             // Every folder asked and what it gave, a folder with no name of its own included.
             let mut asked: Vec<(PathBuf, Option<Arc<str>>)> = Vec::new();
@@ -166,12 +169,12 @@ impl Explorer {
                 let shown = crate::localized::read_marked(&*fs, &dir)
                     .filter(|shown| leaf.as_deref() != Some(shown.as_str()))
                     .map(Arc::from);
-                asked.push((dir.clone(), shown));
+                asked.push((dir, shown));
             }
-            let _ = tx.send((found, asked));
+            (found, asked)
         });
         cx.spawn(async move |this, cx| {
-            let Ok((found, asked)) = rx.recv_async().await else {
+            let Some((found, asked)) = read.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -259,14 +262,13 @@ impl Explorer {
         let Some(dir) = self.current_path().map(|p| p.join(&*name)) else {
             return;
         };
-        let (tx, rx) = flume::bounded(1);
         let text = shown.clone();
         let folder = dir.clone();
-        super::spawn_thread("rename-shown", move || {
-            let _ = tx.send(crate::localized::write_name(&dir, &text));
+        let written = crate::ask::on_thread("rename-shown", move || {
+            crate::localized::write_name(&dir, &text)
         });
         cx.spawn(async move |this, cx| {
-            let Ok(written) = rx.recv_async().await else {
+            let Some(written) = written.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -279,10 +281,8 @@ impl Explorer {
                         this.put_localized_names(cx);
                     }
                     Err(e) => {
-                        this.error = Some(
-                            rust_i18n::t!("props.rename_failed", error = e.to_string())
-                                .into_owned(),
-                        );
+                        this.error =
+                            Some(t!("props.rename_failed", error = e.to_string()).into_owned());
                     }
                 }
                 cx.notify();

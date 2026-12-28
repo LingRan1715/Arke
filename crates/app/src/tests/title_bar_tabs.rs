@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The 12-05 top layout: the tab strip in the title bar (tabs on top) and the navigation group
 //! at the title bar's start (`workspace/title_bar.rs`). With the tabs there the title row holds
 //! them, the strip's own row goes, and the search moves into each pane's path box
@@ -5,8 +9,9 @@
 
 use std::sync::Arc;
 
-use gpui::{Bounds, Modifiers, MouseButton, Pixels, Point, px, size};
+use gpui::{Modifiers, MouseButton, Pixels, Point, px, size};
 
+use super::kit::{bounds, drawn, searching, settle};
 use super::*;
 use crate::settings::{NavPlace, TabLayout, TabStripPlace};
 use crate::theme;
@@ -14,22 +19,6 @@ use gpui::Focusable as _;
 
 const DEEP: &str = r"C:\top1\projects\clients\acme\reports";
 const OTHER: &str = r"C:\other";
-
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..4 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
-}
-
-fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    cx.debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} drawn"))
-}
-
-fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
-    cx.debug_bounds(selector).is_some()
-}
 
 fn near(a: Pixels, b: Pixels, within: f32) -> bool {
     (a - b).abs() <= px(within)
@@ -88,17 +77,6 @@ fn open_in_title(
     (ws, view, cx)
 }
 
-/// Whether `view`'s search box has the keyboard.
-fn searching(cx: &mut VisualTestContext, view: &Entity<Explorer>) -> bool {
-    cx.update(|window, cx| {
-        view.read(cx)
-            .filter_input_for_test()
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-    })
-}
-
 /// Whether `view`'s path box is being typed in.
 fn editing_path(cx: &mut VisualTestContext, view: &Entity<Explorer>) -> bool {
     cx.update(|window, cx| {
@@ -131,9 +109,10 @@ fn open_tabs(ws: &Entity<Workspace>, cx: &mut VisualTestContext, count: usize) {
 
 // ───────────────────────── The rows of each layout ─────────────────────────
 
-/// Mockup Ⓐ: the title row holds the Workspaces button, the tabs, "+" right after them, the drag
-/// area and the window buttons; the pane row comes right under it, its path box ending in a
-/// magnifier; no search box in the title row and no row of its own for the strip.
+/// Mockup Ⓐ: the title row holds the tabs, "+" right after them, the drag area and the window
+/// buttons; the pane row comes right under it, its path box ending in a magnifier; no search box
+/// in the title row and no row of its own for the strip. The workspaces are in the sidebar's
+/// bottom row.
 #[gpui::test]
 fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
@@ -144,11 +123,7 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
         strip.top() >= title.top() - px(0.5) && strip.bottom() <= title.bottom() + px(0.5),
         "the tabs are in the title row: {strip:?} in {title:?}"
     );
-    let workspaces = bounds(cx, "open-workspaces");
-    assert!(
-        workspaces.right() <= strip.left() + px(0.5),
-        "the Workspaces button is left of the tabs"
-    );
+    assert!(!drawn(cx, "open-workspaces") && drawn(cx, "foot-save-workspace"));
     let tab = bounds(cx, "tab-0");
     let plus = bounds(cx, "strip-new-tab");
     assert!(
@@ -185,6 +160,7 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
 /// magnifier in the path box; with the tabs on top in their own row, the strip under it.
 #[gpui::test]
 fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let (_ws, _view, cx) = open(cx, 1500.);
     for strip_row in [false, true] {
         if strip_row {
@@ -389,9 +365,23 @@ fn each_pane_searches_in_its_own_path_box(cx: &mut TestAppContext) {
     );
 }
 
-/// With the tabs in the title bar the pages draw their search box under the window's title row:
-/// the Recycle Bin where a folder tab's path box is (it lists files as a folder does), Settings
-/// at the head of its own column, as wide as its cards, and Home at the end of its path row.
+/// Settings has its own title bar in both file layouts. Keep a full search field
+/// between the four section links and the actions, clear of the page below.
+fn check_settings_header(cx: &mut VisualTestContext, height: Pixels) {
+    settle(cx);
+    let search = bounds(cx, "settings-search");
+    let last = bounds(cx, "settings-hub-About");
+    let pins = bounds(cx, "settings-pins");
+    let heading = bounds(cx, "settings-page-title");
+    assert!(near(search.size.height, height, 1.) && search.size.width >= px(380.));
+    let dock = bounds(cx, "settings-dock");
+    assert!(dock.contains(&last.center()) && dock.top() > heading.bottom());
+    assert!(search.right() <= pins.left());
+    assert!(search.bottom() <= heading.top() && search.top() >= px(0.));
+}
+
+/// With tabs in the title bar, Recycle Bin uses the folder's path box and Home
+/// searches at the end of its path row. Settings keeps the title tabs above its search box.
 #[gpui::test]
 fn the_pages_search_under_the_title_row(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
@@ -411,12 +401,7 @@ fn the_pages_search_under_the_title_row(cx: &mut TestAppContext) {
         search
     };
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let search = under(cx, "settings-search", "Settings");
-    let heading = bounds(cx, "settings-page-title");
-    assert!(
-        near(search.left(), heading.left(), 2.) && search.bottom() <= heading.top(),
-        "Settings: over its own column: {heading:?}, {search:?}"
-    );
+    check_settings_header(cx, path.size.height);
     close_settings(cx);
     settle(cx);
     open_home(cx, false);
@@ -470,7 +455,7 @@ fn the_pages_search_where_the_folders_search_is(cx: &mut TestAppContext) {
         );
     };
     cx.dispatch_action(crate::workspace::OpenSettings);
-    check(cx, "settings-search", "Settings");
+    check_settings_header(cx, folder.size.height);
     close_settings(cx);
     settle(cx);
     open_home(cx, false);
@@ -625,7 +610,6 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
         "the tabs shrank first: {tab:?}"
     );
 
-    let workspaces_shown = drawn(cx, "open-workspaces");
     let at = bounds(cx, "all-tabs").center();
     click(cx, at);
     let labels = super::side_menus::labels(cx).expect("the list opens");
@@ -635,12 +619,7 @@ fn a_narrow_window_keeps_the_drag_area(cx: &mut TestAppContext) {
         "every tab is listed: {labels:?}"
     );
     assert!(labels.iter().any(|l| l == "reports"), "{labels:?}");
-    let workspaces = t!("workspaces.title").into_owned();
-    assert_eq!(
-        labels.iter().any(|l| l.starts_with(&workspaces)),
-        !workspaces_shown,
-        "the Workspaces button is in the row or in the list: {labels:?}"
-    );
+
     // A tab picked in the list becomes the active one.
     let pick = labels
         .iter()

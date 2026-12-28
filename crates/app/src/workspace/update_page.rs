@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings > About > Updates: auto-check, current state and the next action.
 //! Also the "update available" badge on the sidebar Settings entry. Logic lives in `update.rs`.
 
@@ -7,74 +11,158 @@ use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, SharedString, Window, div, prelude::*,
     svg,
 };
-use rust_i18n::t;
 
 use super::Workspace;
-use super::settings_panel::{
-    SettingsEvent, SettingsPanel, expander_spoken, row_control, row_text, set,
-};
+use super::settings_panel::{SettingsEvent, SettingsPanel, row_control, row_text};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::build_info;
 use crate::keynav::KeyStop as _;
 use crate::settings::Settings;
 use crate::theme;
-use crate::update::{self, UpdateState};
+use crate::update::{self, Stopped, UpdateState};
 
-/// Summary text on the right side of the card: the update status. The version itself is shown
-/// once, in the About header.
-fn summary(state: &UpdateState) -> String {
-    match state {
-        UpdateState::Idle => t!("update.never_checked").into_owned(),
-        UpdateState::Checking => t!("update.checking").into_owned(),
-        UpdateState::UpToDate => t!("update.up_to_date").into_owned(),
-        UpdateState::Available(r) => t!("update.available", version = r.version).into_owned(),
-        UpdateState::Downloading(..) => t!("update.downloading_short").into_owned(),
-        UpdateState::Ready(..) => t!("update.ready_short").into_owned(),
-        UpdateState::Canceled(..) => t!("update.canceled_short").into_owned(),
-        UpdateState::Failed(_) => t!("update.failed_short").into_owned(),
+/// Why an update isn't installed.
+pub(super) fn stopped_text(stopped: Stopped) -> Cow<'static, str> {
+    match stopped {
+        Stopped::Declined => t!("update.declined"),
+        Stopped::Midway => t!("update.setup_stopped"),
     }
 }
 
+pub(super) const ADMIN_INFO: &str = "update-admin-info";
+
 pub(super) fn update_card(
     s: &Settings,
-    open: bool,
+    admin_info: bool,
     shell: &dyn crate::shell::Shell,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let state = UpdateState::get(cx);
-    let spoken = summary(&state);
-    let summary = div()
-        .text_size(theme::fs_12())
-        .text_color(if UpdateState::has_news(cx) {
-            theme::signal()
-        } else {
-            theme::text_muted()
-        })
-        .child(summary(&state))
-        .into_any_element();
-    let mut desc = t!("update.desc_short");
-    if !build_info::RELEASES_REPO.is_empty() {
-        desc.to_mut().push_str(" · ");
-        desc.to_mut().push_str(build_info::RELEASES_REPO);
-    }
-    expander_spoken(
-        "update",
-        Icon::Update,
-        t!("update.title"),
-        (desc, Some(spoken)),
-        summary,
-        open,
-        body(
-            s,
-            &state,
-            crate::update_quiet::hidden(cx),
-            crate::update_quiet::host(cx).has_source(),
-            shell,
-            cx.weak_entity(),
-        ),
-        cx,
+    let admin = needs_admin(&state, cx);
+    body(
+        s,
+        &state,
+        Facts {
+            quiet: crate::update_quiet::hidden(cx),
+            source: crate::update_quiet::host(cx).has_source(),
+            admin_info: admin.then_some(admin_info),
+        },
+        shell,
+        cx.weak_entity(),
     )
+}
+
+/// What the update card shows besides the state.
+struct Facts {
+    /// The background download's: found and downloading, no buttons.
+    quiet: bool,
+    /// This build has a releases repository to update from.
+    source: bool,
+    /// The downloaded installer needs "Update as administrator" ([`update::needs_admin`]).
+    admin_info: Option<bool>,
+}
+
+/// Whether the update shown in `state` needs "Update as administrator" (#2165).
+fn needs_admin(state: &UpdateState, cx: &App) -> bool {
+    match state {
+        UpdateState::Ready(_, file) | UpdateState::Canceled(_, file, _) => {
+            update::needs_admin(file, cx)
+        }
+        _ => false,
+    }
+}
+
+/// The label of the button that puts a downloaded update in: "Restart now", or "Update" when
+/// Windows asks for approval first (#2165).
+pub(super) fn restart_label(admin: bool) -> Cow<'static, str> {
+    if admin {
+        t!("update.now")
+    } else {
+        t!("update.restart")
+    }
+}
+
+/// The id of the card's button that puts a downloaded update in: the same for "Restart now" (or
+/// "Update as administrator") and for the "Try again" that takes its place when it didn't go in,
+/// so the keyboard stays on it instead of going nowhere.
+const fn put_in_id(admin: bool) -> &'static str {
+    if admin {
+        "update-as-admin"
+    } else {
+        "update-restart"
+    }
+}
+
+/// The installed edition keeps its original directory. Approval applies
+/// to the installer only; the file manager continues as the current user.
+fn admin_note(how_open: bool, panel: gpui::WeakEntity<SettingsPanel>) -> AnyElement {
+    let how = crate::components::Link::new(ADMIN_INFO, t!("update.admin_how").into_owned())
+        .key_stop()
+        .on_click(move |_, _, cx| {
+            let _ = panel.update(cx, |panel, cx| panel.toggle_card(ADMIN_INFO, cx));
+        });
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(theme::s_8())
+        .text_size(theme::fs_12())
+        .text_color(theme::text_subtle())
+        .child(
+            div()
+                .min_w_0()
+                .child(t!("update.admin_needed").into_owned()),
+        )
+        .child(how)
+        .when(how_open, |d| {
+            let text = t!("update.admin_reinstall").into_owned();
+            d.child(
+                div()
+                    .id("update-admin-reinstall")
+                    .debug_selector(|| "update-admin-reinstall".to_owned())
+                    .a11y_live(gpui::Role::Status, text.clone())
+                    .w_full()
+                    .text_color(theme::text_muted())
+                    .child(text),
+            )
+        })
+        .into_any_element()
+}
+
+/// What a downloaded update waits for: a restart, or for the user to press [`restart_label`] and
+/// tell Windows yes (#2165).
+fn ready_text(version: &str, admin: bool) -> String {
+    if admin {
+        t!("update.admin_ready").into_owned()
+    } else {
+        t!("update.ready", version = version).into_owned()
+    }
+}
+
+fn with_notes(
+    panel: gpui::WeakEntity<SettingsPanel>,
+    notes: update::Release,
+    action: Option<AnyElement>,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(theme::s_8())
+        .child(button(
+            "update-notes",
+            t!("update.notes"),
+            false,
+            move |_, _, cx| {
+                let notes = notes.clone();
+                let _ = panel.update(cx, |_, cx| {
+                    cx.emit(SettingsEvent::WhatsNew(
+                        super::whats_new_page::Mode::Available(notes),
+                    ));
+                });
+            },
+        ))
+        .children(action)
+        .into_any_element()
 }
 
 #[expect(
@@ -84,12 +172,17 @@ pub(super) fn update_card(
 fn body(
     s: &Settings,
     state: &UpdateState,
-    quiet: bool,
-    source: bool,
+    facts: Facts,
     shell: &dyn crate::shell::Shell,
     panel: gpui::WeakEntity<SettingsPanel>,
 ) -> AnyElement {
-    // Scoop or winget owns the exe: point at its update command.
+    let Facts {
+        quiet,
+        source,
+        admin_info,
+    } = facts;
+    let admin = admin_info.is_some();
+    // Scoop or winget owns the exe: channels and checks don't apply, point at its command instead.
     if let Some(manager) = update::package_manager() {
         // Installed from a release's package with no repository to update it from: say how to
         // add one, or the command above finds nothing new.
@@ -153,19 +246,7 @@ fn body(
             .into_any_element();
     }
     let no_source = !source;
-    // Turning it on looks for an update right away, not at the next hourly round.
-    let auto = crate::components::Switch::new("update-auto", s.update_auto)
-        .key_stop()
-        .on_toggle(|_, _, cx| {
-            set(cx, |st| st.update_auto = !st.update_auto);
-            update::auto_changed(cx);
-        })
-        .into_any_element();
-    let mut out = div().flex().flex_col().gap(theme::s_12()).child(row(
-        t!("update.auto"),
-        Some(t!("update.auto_desc")),
-        auto,
-    ));
+    let mut out = div().flex().flex_col().gap(theme::s_4());
     if no_source {
         return out
             .child(status_line(
@@ -176,27 +257,30 @@ fn body(
             ))
             .into_any_element();
     }
+    let note = admin_info.map(|expanded| admin_note(expanded, panel.clone()));
     let line = match state.clone() {
         UpdateState::Idle | UpdateState::UpToDate | UpdateState::Failed(_) => {
             let (icon, color, text) = match state {
                 // A test version ahead of the stable release has nothing to update to, and no
                 // downgrade is offered: say when it moves over by itself.
-                UpdateState::UpToDate => update::ahead_of_stable(build_info::VERSION).map_or_else(
-                    || {
-                        (
-                            Icon::Check,
-                            theme::signal(),
-                            t!("update.up_to_date").into_owned(),
-                        )
-                    },
-                    |version| {
-                        (
-                            Icon::Info,
-                            theme::text_muted(),
-                            t!("update.ahead_of_stable", version = version).into_owned(),
-                        )
-                    },
-                ),
+                UpdateState::UpToDate => update::ahead_of_stable(build_info::VERSION)
+                    .filter(|_| !s.limen_beta_updates)
+                    .map_or_else(
+                        || {
+                            (
+                                Icon::Check,
+                                theme::signal(),
+                                t!("update.up_to_date").into_owned(),
+                            )
+                        },
+                        |version| {
+                            (
+                                Icon::Info,
+                                theme::text_muted(),
+                                t!("update.ahead_of_stable", version = version).into_owned(),
+                            )
+                        },
+                    ),
                 UpdateState::Failed(e) => (
                     Icon::Close,
                     theme::danger(),
@@ -226,35 +310,24 @@ fn body(
             Icon::Refresh,
             theme::text_muted(),
             t!("update.checking").into_owned(),
-            None,
+            Some(
+                crate::components::Button::new("update-check", t!("update.check").into_owned())
+                    .variant(crate::components::ButtonVariant::Primary)
+                    .disabled(true)
+                    .into_any_element(),
+            ),
         ),
         UpdateState::Available(release) => {
-            let notes = release.clone();
-            let actions = div()
-                .flex()
-                .gap(theme::s_8())
-                .child(button(
-                    "update-notes",
-                    t!("update.notes"),
-                    false,
-                    move |_, _, cx| {
-                        let notes = notes.clone();
-                        let _ = panel.update(cx, |_, cx| {
-                            cx.emit(SettingsEvent::WhatsNew(
-                                super::whats_new_page::Mode::Available(notes),
-                            ));
-                        });
-                    },
-                ))
-                .child(button(
+            let actions = with_notes(
+                panel,
+                release.clone(),
+                Some(button(
                     "update-install",
                     t!("update.install"),
                     true,
-                    move |_, _, cx| {
-                        update::start_download(release.clone(), cx);
-                    },
-                ))
-                .into_any_element();
+                    move |_, _, cx| update::start_download(release.clone(), cx),
+                )),
+            );
             status_line(
                 Icon::Bolt,
                 theme::signal(),
@@ -272,40 +345,72 @@ fn body(
             } else {
                 downloading_text(&release.version, got, total)
             },
-            None,
+            Some(with_notes(panel, release, None)),
         ),
         UpdateState::Ready(release, exe) => status_line(
             Icon::Check,
             theme::signal(),
-            t!("update.ready", version = release.version).into_owned(),
-            Some(button(
-                "update-restart",
-                t!("update.restart"),
-                true,
-                move |_, _, cx| {
-                    update::restart(&exe, cx);
-                },
+            format!(
+                "{}
+{}",
+                t!("update.available", version = release.version),
+                ready_text(&release.version, admin)
+            ),
+            Some(with_notes(
+                panel,
+                release,
+                Some(button(
+                    put_in_id(admin),
+                    restart_label(admin),
+                    true,
+                    move |_, _, cx| {
+                        update::restart(&exe, cx);
+                    },
+                )),
             )),
         ),
-        UpdateState::Canceled(release, exe) => status_line(
+        UpdateState::Canceled(release, exe, why) => status_line(
             Icon::Close,
             theme::danger(),
-            t!("update.canceled", version = release.version).into_owned(),
-            Some(button(
-                "update-retry",
-                t!("update.retry"),
-                true,
-                move |_, _, cx| {
-                    update::restart(&exe, cx);
-                },
+            format!(
+                "{}
+{}",
+                t!("update.canceled", version = release.version),
+                t!(
+                    "update.stays",
+                    why = stopped_text(why),
+                    version = build_info::VERSION
+                )
+            ),
+            Some(with_notes(
+                panel,
+                release,
+                Some(button(
+                    put_in_id(admin),
+                    t!("update.retry"),
+                    true,
+                    move |_, _, cx| {
+                        update::restart(&exe, cx);
+                    },
+                )),
             )),
         ),
     };
     out = out
         .child(line)
-        .children(
-            s.update_checked
-                .map(|checked| last_checked_line(checked, shell)),
+        .children(note)
+        .child(
+            div()
+                .pl(theme::s_16() + theme::icon())
+                .flex()
+                .flex_wrap()
+                .gap_x(theme::s_12())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_subtle())
+                .children(s.update_checked.map(|at| last_checked_line(at, shell)))
+                .when(!build_info::RELEASES_REPO.is_empty(), |d| {
+                    d.child(build_info::RELEASES_REPO)
+                }),
         )
         .children(route_used());
     out.into_any_element()
@@ -370,7 +475,7 @@ fn route_used() -> Option<AnyElement> {
     };
     Some(
         div()
-            .px(theme::s_12())
+            .pl(theme::s_16() + theme::icon())
             .text_size(theme::fs_12())
             .text_color(color)
             .child(text)
@@ -412,9 +517,6 @@ fn last_checked_line(checked: u64, shell: &dyn crate::shell::Shell) -> AnyElemen
     div()
         .id("update-last-checked")
         .debug_selector(|| "update-last-checked".to_owned())
-        .px(theme::s_12())
-        .text_size(theme::fs_12())
-        .text_color(theme::text_subtle())
         .child(last_checked_text(checked, now, |at| {
             shell.format_time_short(at)
         }))
@@ -448,7 +550,7 @@ fn release_version(state: &UpdateState) -> String {
         UpdateState::Available(r)
         | UpdateState::Downloading(r, ..)
         | UpdateState::Ready(r, _)
-        | UpdateState::Canceled(r, _) => r.version.clone(),
+        | UpdateState::Canceled(r, ..) => r.version.clone(),
         _ => String::new(),
     }
 }
@@ -490,76 +592,57 @@ pub(crate) fn opened_urls_for_test(cx: &App) -> Vec<String> {
         .map_or_default(|o| o.0.clone())
 }
 
-fn row(
-    title: Cow<'static, str>,
-    desc: Option<Cow<'static, str>>,
-    control: AnyElement,
-) -> AnyElement {
-    // The control on the right is named after the row for screen readers (#322).
-    let a11y = crate::a11y::active();
-    let spoken = desc.as_ref().map(|d| SharedString::from(d.to_string()));
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::s_12())
-        .when(a11y, |d| {
-            d.child(crate::a11y::described_scope(
-                SharedString::from(title.to_string()),
-                spoken,
-            ))
-        })
-        .child(
-            row_text(
-                title.into_owned().into(),
-                desc.map(|d| {
-                    div()
-                        .text_size(theme::fs_12())
-                        .text_color(theme::text_subtle())
-                        .child(d.into_owned())
-                        .into_any_element()
-                }),
-            )
-            .text_size(theme::fs_14()),
-        )
-        .child(row_control(control))
-        .when(a11y, |d| d.child(crate::a11y::end_label_scope()))
-        .into_any_element()
-}
-
 fn status_line(
     icon: Icon,
     color: gpui::Rgba,
     text: String,
     action: Option<AnyElement>,
 ) -> AnyElement {
-    // A status a screen reader reads when it changes ("Checking", then "Arke is up to date"), and
-    // a Tab stop, so it can be read again (#322). Only one shows at a time.
+    // Keep exactly one status in the accessibility tree, including when the
+    // selected channel has no upgrade for a newer build.
     div()
-        .id("update-status")
-        .debug_selector(|| "update-status".to_owned())
-        .a11y_live(gpui::Role::Status, text.clone())
-        .key_stop()
-        .min_h(crate::theme::scaled_px(40.))
-        .px(theme::s_12())
-        .py(theme::s_8())
         .flex()
         .items_center()
-        .gap(theme::s_8())
-        .rounded(theme::r_8())
-        .bg(theme::wash())
-        .child(
-            svg()
-                .path(icon.path())
-                .flex_none()
-                .size(theme::icon_sm())
-                .text_color(color),
-        )
+        .flex_wrap()
+        .gap(theme::s_12())
         .child(
             div()
                 .flex_1()
-                .min_w_0()
-                .text_size(theme::fs_12())
-                .child(SharedString::from(text)),
+                .min_w(theme::width_for_text(190.))
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(theme::s_16())
+                .child(
+                    svg()
+                        .path(icon.path())
+                        .flex_none()
+                        .size(theme::icon())
+                        .text_color(color),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(theme::s_4())
+                        .child(
+                            div()
+                                .text_size(theme::fs_14())
+                                .child(t!("update.title").into_owned()),
+                        )
+                        .child(
+                            div()
+                                .id("update-status")
+                                .debug_selector(|| "update-status".to_owned())
+                                .a11y_live(gpui::Role::Status, text.clone())
+                                .key_stop()
+                                .text_size(theme::fs_12())
+                                .text_color(theme::text_muted())
+                                .child(SharedString::from(text)),
+                        ),
+                ),
         )
         .children(action)
         .into_any_element()
@@ -587,16 +670,14 @@ pub(super) fn button(
         .into_any_element()
 }
 
-/// "Update available" badge next to the sidebar Settings entry. For an update downloaded in the
-/// background it is the one place that says so: "Restart to update", which restarts on click.
-pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
-    if !UpdateState::has_news(cx) {
+/// "Restart to update" over the sidebar's bottom row, for an update downloaded in the background:
+/// the one place that says so, and restarts on click. (Any other news is a dot on Settings.)
+pub(super) fn restart_badge(cx: &App) -> Option<AnyElement> {
+    if !UpdateState::has_news(cx) || !crate::update_quiet::ready_quietly(cx) {
         return None;
     }
     let badge = div()
-        .ml_auto()
-        .mr(theme::s_8())
-        .px(theme::s_6())
+        .px(theme::s_8())
         .h(theme::s_20())
         .flex()
         .items_center()
@@ -604,15 +685,11 @@ pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
         .bg(theme::signal_wash())
         .text_size(theme::fs_12())
         .text_color(theme::text());
-    if !crate::update_quiet::ready_quietly(cx) {
-        return Some(
-            badge
-                .child(t!("update.badge").to_string())
-                .into_any_element(),
-        );
-    }
     let label = if crate::update_quiet::restart_waiting(cx) {
         t!("update.restart_after_ops")
+    } else if needs_admin(&UpdateState::get(cx), cx) {
+        // Its click runs the installer as administrator (`update_quiet::restart_now`, #2165).
+        t!("update.as_admin")
     } else {
         t!("update.ready_short")
     };
@@ -635,10 +712,20 @@ pub(super) fn sidebar_badge(cx: &App) -> Option<AnyElement> {
     )
 }
 
+impl Workspace {
+    /// [`update_notice`], unless the update card is on screen, which says the same.
+    pub(super) fn render_update_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.update_card_shown(cx) {
+            return None;
+        }
+        update_notice(cx)
+    }
+}
+
 /// Corner card for a new version found by the check (automatic or by hand), with What's new
 /// and Download; then the download's progress and Restart. Closing it hides it until a newer
 /// version comes (`update_dismissed`); the sidebar badge and Settings › About stay.
-pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
+fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
     // A background download says nothing while it runs, and once ready only the sidebar badge.
     if update::package_manager().is_some()
         || crate::update_quiet::hidden(cx)
@@ -651,7 +738,7 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
         UpdateState::Available(r)
         | UpdateState::Downloading(r, ..)
         | UpdateState::Ready(r, _)
-        | UpdateState::Canceled(r, _) => r.clone(),
+        | UpdateState::Canceled(r, ..) => r.clone(),
         _ => return None,
     };
     let dismissed = crate::settings::SettingsStore::global(cx)
@@ -662,60 +749,67 @@ pub(super) fn update_notice(cx: &mut Context<Workspace>) -> Option<AnyElement> {
     if dismissed.as_deref() == Some(release.version.as_str()) {
         return None;
     }
+    let admin = needs_admin(&state, cx);
     let body = match &state {
         UpdateState::Downloading(r, got, total) => downloading_text(&r.version, *got, *total),
-        UpdateState::Ready(r, _) => t!("update.ready", version = r.version).into_owned(),
-        UpdateState::Canceled(r, _) => t!("update.canceled", version = r.version).into_owned(),
+        UpdateState::Ready(r, _) => ready_text(&r.version, admin),
+        UpdateState::Canceled(.., stopped) => stopped_text(*stopped).into_owned(),
         _ => t!("update.notice_body").into_owned(),
     };
+    let (icon, title) = if matches!(state, UpdateState::Canceled(..)) {
+        let title = t!("update.canceled", version = release.version);
+        (Icon::Warning, title.into_owned())
+    } else {
+        let title = t!("update.available", version = release.version);
+        (Icon::Bolt, title.into_owned())
+    };
     let workspace = cx.weak_entity();
-    let actions = match state {
-        UpdateState::Available(release) => {
-            let notes = release.clone();
-            vec![
-                button(
-                    "update-notice-notes",
-                    t!("update.notes"),
-                    false,
-                    move |_, window, cx| {
-                        let notes = notes.clone();
-                        let _ = workspace.update(cx, |ws, cx| {
-                            ws.open_whats_new(
-                                super::whats_new_page::Mode::Available(notes),
-                                window,
-                                cx,
-                            );
-                        });
-                    },
-                ),
-                button(
-                    "update-notice-install",
-                    t!("update.install"),
-                    true,
-                    move |_, _, cx| update::start_download(release.clone(), cx),
-                ),
-            ]
-        }
-        UpdateState::Ready(_, exe) => vec![button(
+    let notes = release.clone();
+    let mut actions = vec![button(
+        "update-notice-notes",
+        t!("update.notes"),
+        false,
+        move |_, window, cx| {
+            let _ = workspace.update(cx, |ws, cx| {
+                ws.open_whats_new(
+                    super::whats_new_page::Mode::Available(notes.clone()),
+                    window,
+                    cx,
+                );
+            });
+        },
+    )];
+    match state {
+        UpdateState::Available(release) => actions.push(button(
+            "update-notice-install",
+            t!("update.install"),
+            true,
+            move |_, _, cx| update::start_download(release.clone(), cx),
+        )),
+        UpdateState::Ready(_, exe) => actions.push(button(
             "update-notice-restart",
-            t!("update.restart"),
+            restart_label(admin),
             true,
             move |_, _, cx| update::restart(&exe, cx),
-        )],
-        UpdateState::Canceled(_, exe) => vec![button(
+        )),
+        UpdateState::Canceled(_, exe, _) => actions.push(button(
             "update-notice-retry",
             t!("update.retry"),
             true,
             move |_, _, cx| update::restart(&exe, cx),
-        )],
-        _ => Vec::new(),
-    };
-    Some(notice_card(&release.version, body, actions))
+        )),
+        _ => {}
+    }
+    Some(notice_card(&release.version, (icon, title), body, actions))
 }
 
 /// The notice's card: icon, title and text, a close button, and the actions underneath.
-fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElement {
-    let title = t!("update.available", version = version).into_owned();
+fn notice_card(
+    version: &str,
+    (icon, title): (Icon, String),
+    body: String,
+    actions: Vec<AnyElement>,
+) -> AnyElement {
     let dismiss = version.to_string();
     let close = crate::components::IconButton::new(
         "update-notice-close",
@@ -753,7 +847,7 @@ fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElem
                     .gap(theme::s_12())
                     .child(
                         svg()
-                            .path(Icon::Bolt.path())
+                            .path(icon.path())
                             .flex_none()
                             .mt(theme::s_2())
                             .size(theme::icon())
@@ -780,6 +874,7 @@ fn notice_card(version: &str, body: String, actions: Vec<AnyElement>) -> AnyElem
                 d.child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .justify_end()
                         .gap(theme::s_8())
                         .children(actions),

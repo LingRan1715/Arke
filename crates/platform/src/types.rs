@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The plain data the platform layer and the rest of Arke hand each other: file operations and
 //! their progress, undo records, Recycle Bin items, the system's context menu, failures and
 //! system errors. No behavior of its own beyond small helpers; the user-facing text for these
@@ -116,6 +120,11 @@ impl Access {
     /// Whether typing `typed` picks this key.
     pub fn matches(self, typed: char) -> bool {
         self.key.to_lowercase().eq(typed.to_lowercase())
+    }
+
+    /// Whether it can be `label`'s: a key read back from a file may be of another text.
+    pub fn fits(self, label: &str) -> bool {
+        (self.at).is_none_or(|at| at < label.len() && label.is_char_boundary(at))
     }
 }
 
@@ -570,6 +579,16 @@ impl Seen {
             .unwrap_or_else(|later| later.duration());
         !found.is_dir && found.size == self.size && gap <= SEEN_SLACK
     }
+
+    /// Whether `found` is still the file the user saw where neither reading has a date: some
+    /// devices, servers and zip programs give none, so a size that is still the same has to do.
+    /// Never for a disk, whose files always have one ([`Seen::is`]).
+    pub const fn is_undated(&self, found: &Found) -> bool {
+        self.modified.is_none()
+            && found.modified.is_none()
+            && !found.is_dir
+            && found.size == self.size
+    }
 }
 
 /// A file operation whose name conflicts Arke has settled with the user before it runs, so the
@@ -786,6 +805,8 @@ pub struct RecycleIds {
 /// Written by the background thread, read by the UI thread.
 #[derive(Default)]
 pub struct OpProgress {
+    /// A copy or move to or from a server. Presentation only, never used for routing.
+    pub network_transfer: std::sync::atomic::AtomicBool,
     /// Cancel requested; stops before the next item starts.
     pub cancel: std::sync::atomic::AtomicBool,
     /// Items completed.
@@ -1075,6 +1096,17 @@ pub struct DragImageRequest {
     pub badge: [u8; 3],
 }
 
+/// What a program or library says of itself. A text it doesn't have is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProgramVersion {
+    /// The file's version, "10.0.26100.1".
+    pub version: String,
+    /// What it is, "Notepad".
+    pub description: String,
+    /// Who made it.
+    pub company: String,
+}
+
 /// What a Properties window shows that a folder listing does not have.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FileDetails {
@@ -1333,8 +1365,10 @@ pub struct CloudScan {
 }
 
 /// What a file dialog asks for (Settings' Browse buttons).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PickRequest {
+    /// Asks for a folder; the filter says nothing then.
+    pub folders: bool,
     /// Dialog title.
     pub title: String,
     /// Name of the file type filter ("Images").

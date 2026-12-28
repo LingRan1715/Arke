@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Arke's side: connects to the background service and implements [`arke_core::journal::Journal`].
 //!
 //! - If the service isn't running, asks the system to start it (install granted this user that
@@ -58,21 +62,62 @@ fn dev_pipe() -> Option<String> {
 /// A service or service control manager handle, closed on drop.
 struct Service(Owned<SC_HANDLE>);
 
-fn open_service(access: u32) -> Option<Service> {
-    // SAFETY: asks for connect access only.
-    let manager = unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT) }.ok()?;
-    // SAFETY: OpenSCManagerW returned a new handle that only this function holds.
+/// Inspect a registration without requesting service startup or connecting a pipe.
+fn registration(access: u32) -> Result<(Service, usize), ServiceState> {
+    use windows::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
+    use windows::Win32::System::Services::SERVICE_QUERY_CONFIG;
+
+    // SAFETY: connect-only access to the local service manager.
+    let manager = unsafe { OpenSCManagerW(None, None, SC_MANAGER_CONNECT) }
+        .map_err(|_error| ServiceState::Unknown)?;
+    // SAFETY: the newly opened handle belongs to us.
     let manager = unsafe { Owned::new(manager) };
     let name = wide(proto::SERVICE_NAME);
-    // SAFETY: name is NUL-terminated and valid for the call; manager is a valid handle.
-    let service = unsafe { OpenServiceW(*manager, PCWSTR(name.as_ptr()), access) }.ok()?;
-    // SAFETY: OpenServiceW returned a new handle that only the returned Service holds.
-    Some(Service(unsafe { Owned::new(service) }))
+    // SAFETY: the manager and name live through this read-only query.
+    let result = unsafe {
+        OpenServiceW(
+            *manager,
+            PCWSTR(name.as_ptr()),
+            SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG | access,
+        )
+    };
+    let handle = result.map_err(|e| {
+        if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() {
+            ServiceState::Missing
+        } else {
+            ServiceState::Unknown
+        }
+    })?;
+    // SAFETY: we own the successful OpenServiceW result.
+    let service = Service(unsafe { Owned::new(handle) });
+    let users = crate::install::owned_users(*service.0).ok_or(ServiceState::Unverified)?;
+    let count = current_access(&users, crate::sec::current_user_sid().as_deref())?;
+    Ok((service, count))
 }
 
-/// Whether the background service is installed (asks the system, doesn't connect).
+fn current_access(users: &[String], current: Option<&str>) -> Result<usize, ServiceState> {
+    let user = current.ok_or(ServiceState::Unknown)?;
+    if users.iter().any(|owner| owner == user) {
+        Ok(users.len())
+    } else {
+        Err(ServiceState::OtherAccount)
+    }
+}
+
+/// Read-only state for the install/remove switch. Other users' and shared
+/// installations remain unchanged. An unavailable service never disables browsing.
+#[must_use]
+pub fn installation_control() -> Option<bool> {
+    match registration(0) {
+        Ok((_, 1)) => Some(true),
+        Err(ServiceState::Missing) => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether this account can use the installed service.
 pub fn installed() -> bool {
-    open_service(SERVICE_QUERY_STATUS).is_some()
+    registration(0).is_ok()
 }
 
 /// Version of the installed service's program (`ProductVersion` of the copy in Program Files);
@@ -150,6 +195,12 @@ pub fn product_version(path: &Path) -> Option<String> {
 
 /// The service's PID, if it's running.
 fn service_pid(service: &Service) -> Option<u32> {
+    let status = service_status(service)?;
+    (status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId != 0)
+        .then_some(status.dwProcessId)
+}
+
+fn service_status(service: &Service) -> Option<SERVICE_STATUS_PROCESS> {
     let mut status = SERVICE_STATUS_PROCESS::default();
     let mut needed = 0u32;
     // SAFETY: the bytes of `status`, a plain struct that any bytes are valid for.
@@ -169,8 +220,61 @@ fn service_pid(service: &Service) -> Option<u32> {
         )
     }
     .ok()?;
-    (status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId != 0)
-        .then_some(status.dwProcessId)
+    Some(status)
+}
+
+/// Status of this product's service. Checking it never starts or reconfigures a service.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServiceState {
+    /// The caller cannot establish the current state.
+    #[default]
+    Unknown,
+    /// The service manager confirmed that this name is absent.
+    Missing,
+    /// There is a record but ownership could not be established.
+    Unverified,
+    /// The registered copy belongs to Limen but does not authorize this account.
+    OtherAccount,
+    /// Installed but not running.
+    Stopped,
+    /// A transition is in progress.
+    Pending,
+    /// Running. The protocol number is present only after a successful handshake.
+    Running(Option<u32>),
+}
+
+/// The state, version and number of authorized accounts, without names or identifiers.
+#[must_use]
+pub fn observe() -> (ServiceState, Option<String>, usize) {
+    use windows::Win32::System::Services::SERVICE_STOPPED;
+
+    let unknown = (ServiceState::Unknown, None, 0);
+    let (service, accounts) = match registration(0) {
+        Ok(value) => value,
+        Err(state) => return (state, None, 0),
+    };
+    let Some(status) = service_status(&service) else {
+        return unknown;
+    };
+    let state = if status.dwCurrentState == SERVICE_RUNNING {
+        let pid = status.dwProcessId;
+        let protocol = with_timeout(Duration::from_secs(2), move || {
+            let pipe = try_open(&wide(proto::PIPE_NAME)).ok()?;
+            let mut server = 0;
+            // SAFETY: valid pipe and writable pid. Do not send a byte to any other server.
+            unsafe { GetNamedPipeServerProcessId(pipe.0, &raw mut server) }.ok()?;
+            if server != pid || pid == 0 {
+                return None;
+            }
+            hello_on(pipe, false).ok().map(|(_, agreed)| agreed.version)
+        });
+        ServiceState::Running(protocol)
+    } else if status.dwCurrentState == SERVICE_STOPPED {
+        ServiceState::Stopped
+    } else {
+        ServiceState::Pending
+    };
+    (state, installed_version(), accounts)
 }
 
 #[derive(Debug)]
@@ -198,11 +302,24 @@ fn try_open(name: &[u16]) -> windows::core::Result<OwnedHandle> {
 }
 
 /// Connects. `custom` is a development or test pipe name (no service, server not verified).
+/// A user-initiated stop must not be undone by the next background query.
+static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Suspend automatic restarts for this client until an explicit start or the next launch.
+pub fn pause_reconnect(paused: bool) {
+    PAUSED.store(paused, Ordering::Release);
+}
+
 fn connect(custom: Option<&str>) -> Result<OwnedHandle, ConnectError> {
+    if custom.is_none() && PAUSED.load(Ordering::Acquire) {
+        return Err(ConnectError::NotInstalled);
+    }
     let service = match custom {
         Some(_) => None,
         None => Some(
-            open_service(SERVICE_QUERY_STATUS | SERVICE_START).ok_or(ConnectError::NotInstalled)?,
+            registration(SERVICE_START)
+                .map_err(|_state| ConnectError::NotInstalled)?
+                .0,
         ),
     };
     let name = wide(custom.unwrap_or(proto::PIPE_NAME));
@@ -230,20 +347,20 @@ fn connect(custom: Option<&str>) -> Result<OwnedHandle, ConnectError> {
                     if let Err(err) = unsafe { StartServiceW(*service.0, None) }
                         && err.code() != ERROR_SERVICE_ALREADY_RUNNING.to_hresult()
                     {
-                        log::warn!("could not start the Arke index service: {err}");
+                        log::warn!("could not start the Limen index service: {err}");
                         return Err(ConnectError::Failed);
                     }
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
             Err(err) => {
-                log::warn!("could not connect to the Arke index service: {err}");
+                log::warn!("could not connect to the Limen index service: {err}");
                 return Err(ConnectError::Failed);
             }
         }
         if started.elapsed() > CONNECT_TIMEOUT {
             log::warn!(
-                "Arke index service: gave up after {} s waiting for {waiting}",
+                "Limen index service: gave up after {} s waiting for {waiting}",
                 CONNECT_TIMEOUT.as_secs()
             );
             return Err(ConnectError::Failed);
@@ -255,7 +372,7 @@ fn connect(custom: Option<&str>) -> Result<OwnedHandle, ConnectError> {
         // SAFETY: pipe is a valid pipe handle; server is a valid out pointer.
         let ok = unsafe { GetNamedPipeServerProcessId(pipe.0, &raw mut server) }.is_ok();
         if !ok || service_pid(service) != Some(server) {
-            log::warn!("Arke index service pipe was not created by the service; not using it");
+            log::warn!("Limen index service pipe was not created by the service; not using it");
             return Err(ConnectError::Failed);
         }
     }
@@ -317,14 +434,14 @@ fn session(custom: Option<&str>) -> Option<(OwnedHandle, Agreed)> {
         Err(err) if !legacy => {
             log::debug!("index service: no answer to the newer Hello ({err}), asking in version 1");
             let session = hello_on(connect(custom).ok()?, true)
-                .inspect_err(|err| log::warn!("Arke index service didn't answer: {err}"))
+                .inspect_err(|err| log::warn!("Limen index service didn't answer: {err}"))
                 .ok()?;
-            log::info!("Arke index service speaks version 1 only: {err}");
+            log::info!("Limen index service speaks version 1 only: {err}");
             LEGACY_SERVICE.store(true, Ordering::Relaxed);
             Some(session)
         }
         Err(err) => {
-            log::warn!("Arke index service didn't answer: {err}");
+            log::warn!("Limen index service didn't answer: {err}");
             None
         }
     }
@@ -469,7 +586,7 @@ impl Journal for ServiceJournal {
             send(&pipe, &Request::List { root, background }).ok()?;
             Some(pipe)
         })?
-        .ok_or_else(|| io::Error::other("Arke index service unavailable"))?;
+        .ok_or_else(|| io::Error::other("Limen index service unavailable"))?;
         // Receive on another thread so a stuck service times out here (falling back to a walk)
         // instead of stalling the index build.
         let pipe = Arc::new(pipe);
@@ -549,7 +666,7 @@ impl Journal for ServiceJournal {
             send(&pipe, &Request::Follow { root, from }).ok()?;
             Some(pipe)
         })
-        .ok_or_else(|| io::Error::other("Arke index service unavailable"))?;
+        .ok_or_else(|| io::Error::other("Limen index service unavailable"))?;
         let follow = Arc::new(Follow {
             pipe,
             stopped: AtomicBool::new(false),
@@ -629,11 +746,33 @@ impl Drop for FollowGuard {
 mod list_tests {
     use super::*;
 
+    #[test]
+    fn only_listed_accounts_can_use_the_registered_service() {
+        let mine = "S-1-5-21-1001";
+        let other = "S-1-5-21-1002";
+        assert_eq!(
+            current_access(&[other.into()], Some(mine)),
+            Err(ServiceState::OtherAccount)
+        );
+        assert_eq!(
+            current_access(&[mine.into()], None),
+            Err(ServiceState::Unknown)
+        );
+        assert_eq!(current_access(&[mine.into()], Some(mine)), Ok(1));
+        assert_eq!(
+            current_access(&[mine.into(), other.into()], Some(mine)),
+            Ok(2)
+        );
+    }
+
     /// A listing given up while still connecting (no service answers on the pipe) ends at once,
     /// not after the connect timeout.
     #[test]
     fn giving_up_while_connecting_ends_the_listing() {
-        let pipe = format!(r"\\.\pipe\arke-indexd-test.nobody.{}", std::process::id());
+        let pipe = format!(
+            r"\\.\pipe\LingRan1715.Limen.Index-test.nobody.{}",
+            std::process::id()
+        );
         let journal = ServiceJournal::at(&pipe);
         let started = Instant::now();
         let listed = journal.list(Path::new(r"C:\"), &mut |_| false);

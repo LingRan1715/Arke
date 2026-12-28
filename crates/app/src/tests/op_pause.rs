@@ -1,25 +1,19 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for pausing a running file operation from its card: the toast's Pause beside
 //! Cancel, the same button on its row in the operation center, Resume, and Cancel on a paused job.
 
 use std::time::Duration;
 
-use gpui::{Bounds, Pixels, px};
+use gpui::px;
 
+use super::click_drawn as click;
+use super::kit::bounds;
 use super::*;
 use crate::op_center::{OpCenter, TOAST_DELAY};
 use crate::shell::OpProgress;
-
-fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
-    let selector: &'static str = selector.to_owned().leak();
-    cx.debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} should be drawn"))
-}
-
-fn click(cx: &mut VisualTestContext, selector: &str) {
-    let at = bounds(cx, selector).center();
-    cx.simulate_click(at, gpui::Modifiers::none());
-    cx.run_until_parked();
-}
 
 /// The running paste's progress.
 fn running(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Arc<OpProgress> {

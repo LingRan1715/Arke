@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What the window says about the items, worked out from what was read and counted: the
 //! lines under the name, the facts of the General and Time cards, where the space goes.
 
@@ -6,7 +10,6 @@ use std::path::PathBuf;
 use arke_core::dirsize::{Category, Usage};
 use arke_core::format::{format_count, format_size, type_label};
 use arke_core::path::{folder_of, shown_text};
-use rust_i18n::t;
 
 use super::{Counting, InfoRow, Properties, Row, SpaceView, count_usize, leaf, on_disk_of};
 
@@ -199,6 +202,12 @@ impl Properties {
                     t!("preview.dimensions"),
                     format!("{} × {}", photo.width, photo.height),
                 ));
+            }
+            if let Some(program) = loaded.program.as_ref() {
+                out.extend(
+                    crate::explorer::program_rows(program)
+                        .map(|(key, value)| InfoRow::plain(key, t!(key), value.to_owned())),
+                );
             }
         }
         if let Some(row) = single {

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! A search of an index with changes since its build (the delta) finds just what a search of a
 //! fresh build of the same files finds: every kind of query, and words typed letter by letter
 //! (each narrowing the one before).
@@ -252,6 +256,8 @@ fn the_delta_finds_what_a_fresh_build_finds() {
         journal_opts(&cache, &journal),
         || {},
     );
+    // Live as soon as the journal has said what it holds; what it brings again from the saved
+    // positions is put in a moment later, so wait for the changes themselves too.
     wait("started again", || {
         ready(&again) && again.status().live && applied(&again)
     });

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The rows and controls every settings page is built from: cards, groups, switches, dropdowns
 //! and expanders, drawn with `arke_ui::components`. Each row notes itself for the search as it is
 //! built (`search.rs`), and a row whose setting differs from its default puts its "↺" before its
@@ -8,14 +12,13 @@ use std::rc::Rc;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Entity, SharedString,
-    UniformListScrollHandle, WeakEntity, Window, anchored, canvas, deferred, div, point,
-    prelude::*, px, svg, uniform_list,
+    UniformListScrollHandle, WeakEntity, Window, canvas, div, prelude::*, px, svg, uniform_list,
 };
-use rust_i18n::t;
 
 use super::{SettingsPanel, reset, search};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::click_away;
 pub(super) use crate::components::dropdown::{max_h as dropdown_max_h, min_w as dropdown_min_w};
 use crate::keynav::KeyStop as _;
 use crate::settings::{Settings, SettingsStore};
@@ -25,7 +28,15 @@ use crate::theme;
 /// Minimum row height on every settings page (one or two lines of text), matching Windows 11
 /// Settings.
 pub(in crate::workspace) fn card_min_h() -> gpui::Pixels {
-    crate::theme::scaled_px(64.)
+    theme::scaled_px(if theme::compact_settings() { 48. } else { 60. })
+}
+
+fn card_padding() -> gpui::Pixels {
+    if theme::compact_settings() {
+        theme::s_8()
+    } else {
+        theme::s_12()
+    }
 }
 /// Width of the icon column at the start of each row, so titles line up whatever the icon.
 pub(in crate::workspace) fn icon_col() -> gpui::Pixels {
@@ -69,7 +80,7 @@ pub(super) fn anim() -> Animation {
 pub(super) const LONG_LIST: usize = 12;
 /// Width of the font list, which shows a sample next to each name.
 pub(super) fn font_list_w() -> gpui::Pixels {
-    crate::theme::scaled_px(380.)
+    crate::theme::width_for_text(380.)
 }
 
 /// Context for drawing controls: the open dropdown, who to update, and the viewport size
@@ -119,25 +130,37 @@ pub(super) fn sub_row_with(
     desc: Option<Cow<'static, str>>,
     control: AnyElement,
 ) -> AnyElement {
-    let a11y = crate::a11y::active();
+    sub_row_from(under_title(), title, desc, control)
+}
+
+/// Where a row under a card's title starts: below the title, past the icon.
+pub(super) fn under_title() -> gpui::Pixels {
+    theme::s_16() + icon_col() + theme::s_16()
+}
+
+/// [`sub_row_with`] starting at `left`, to line up with what is above it.
+pub(super) fn sub_row_from(
+    left: gpui::Pixels,
+    title: Cow<'static, str>,
+    desc: Option<Cow<'static, str>>,
+    control: AnyElement,
+) -> AnyElement {
     let title = SharedString::from(title.into_owned());
     let spoken = desc.as_ref().map(|d| SharedString::from(d.to_string()));
     let lit = search::note(&title, spoken.as_deref());
     let reset = reset::take_reset(false);
     let row = div()
-        .pl(theme::s_16() + icon_col() + theme::s_16())
+        .pl(left)
         .pr(theme::s_16())
-        .pb(theme::s_12())
+        .pb(card_padding())
         .flex()
         .items_center()
-        .gap(theme::s_16())
-        .when(a11y, |d| {
-            d.child(crate::a11y::described_scope(title.clone(), spoken))
-        })
-        .child(row_text(title, desc.map(row_desc)))
-        .children(reset)
-        .child(row_control(control))
-        .when(a11y, |d| d.child(crate::a11y::end_label_scope()));
+        .gap(theme::s_16());
+    let row = read_row(row, &title, spoken, |row| {
+        row.child(text_column(title.clone(), desc.map(plain_desc)))
+            .children(reset)
+            .child(row_control(control))
+    });
     search::light(row, lit)
 }
 
@@ -145,32 +168,54 @@ pub(super) fn sub_row_with(
 /// less room.
 pub(super) fn command_field((input, focused): (&Entity<TextInput>, bool)) -> AnyElement {
     crate::components::field_frame(focused)
-        .w(theme::scaled_px(240.))
+        .w(theme::width_for_text(240.))
         .max_w_full()
         .child(input.clone())
         .into_any_element()
 }
 
-/// A settings group: small heading, one box, hairlines between rows, as in Windows 11 Settings.
+/// Space between the settings navigation and the left edge of a card.
+pub(super) fn pin_gutter() -> gpui::Pixels {
+    theme::s_32()
+}
+
+pub(super) fn pin_slot(sub: bool) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(pin_gutter())
+        .h_full()
+        // Expanded editors keep the pin beside their header. Sub-rows only pad the bottom.
+        .max_h(card_min_h() + theme::s_8())
+        .when(sub, |d| d.pb(card_padding()))
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+/// A heading and a stack of individually framed rows.
 pub(in crate::workspace) fn group(
     title: Option<Cow<'static, str>>,
     rows: Vec<AnyElement>,
 ) -> AnyElement {
-    group_with(title, None, rows)
+    group_with(title, None, rows.into_iter().map(surface).collect())
 }
 
-/// [`group`] with a one-line note under the heading (outside the box, so every row in the box
-/// keeps the same row format).
-pub(in crate::workspace) fn group_with(
+pub(super) fn surface(child: AnyElement) -> AnyElement {
+    crate::components::Card::frame()
+        .flex_none()
+        .overflow_hidden()
+        .child(child)
+        .into_any_element()
+}
+
+/// The caller supplies framed cards, with an optional note below the heading.
+pub(super) fn group_with(
     title: Option<Cow<'static, str>>,
     note: Option<Cow<'static, str>>,
     rows: Vec<AnyElement>,
 ) -> AnyElement {
-    let rows = rows.into_iter().enumerate().map(|(ix, row)| {
-        div()
-            .when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
-            .child(row)
-    });
     let title = title.map(|t| SharedString::from(t.into_owned()));
     let lit = title
         .as_ref()
@@ -195,7 +240,10 @@ pub(in crate::workspace) fn group_with(
                     .child(t)
             }))
             .children(note.map(|n| {
+                let spoken = n.to_string();
                 div()
+                    .id(SharedString::from(format!("group-note-{n}")))
+                    .a11y_text_only(move || spoken)
                     .text_size(theme::fs_12())
                     .text_color(theme::text_subtle())
                     .child(SharedString::from(n.into_owned()))
@@ -206,17 +254,8 @@ pub(in crate::workspace) fn group_with(
         .flex()
         .flex_col()
         .children(heading)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .rounded(theme::r_8())
-                .bg(theme::card())
-                .border_1()
-                .border_color(theme::line())
-                .overflow_hidden()
-                .children(rows),
-        )
+        .gap(theme::scaled_px(6.))
+        .children(rows)
         .into_any_element()
 }
 
@@ -228,7 +267,7 @@ pub(in crate::workspace) fn card(
     control: AnyElement,
 ) -> AnyElement {
     let spoken = desc.as_ref().map(|d| SharedString::from(d.to_string()));
-    row_with(icon, title.into(), desc.map(row_desc), spoken, control)
+    row_with(icon, title.into(), desc.map(plain_desc), spoken, control)
 }
 
 /// The one row layout every settings page uses: icon column, title over an optional second line,
@@ -242,7 +281,8 @@ pub(in crate::workspace) fn row(
     row_with(icon, title, desc, None, control)
 }
 
-/// [`row`] with the second line as text too, which screen readers read with the control.
+/// [`row`] with the second line as text too, which screen readers read with the control and with
+/// the title ([`read_row`]).
 pub(super) fn row_with(
     icon: Icon,
     title: SharedString,
@@ -250,25 +290,21 @@ pub(super) fn row_with(
     spoken: Option<SharedString>,
     control: AnyElement,
 ) -> AnyElement {
-    // The switch or dropdown on the right is named after the row for screen readers.
-    let a11y = crate::a11y::active();
     let lit = search::note(&title, spoken.as_deref());
     let reset = reset::take_reset(false);
     let row = div()
         .min_h(card_min_h())
         .px(theme::s_16())
-        .py(theme::s_12())
+        .py(card_padding())
         .flex()
         .items_center()
-        .gap(theme::s_16())
-        .when(a11y, |d| {
-            d.child(crate::a11y::described_scope(title.clone(), spoken))
-        })
-        .child(row_icon(icon, theme::text_muted()))
-        .child(row_text(title, desc))
-        .children(reset)
-        .child(row_control(control))
-        .when(a11y, |d| d.child(crate::a11y::end_label_scope()));
+        .gap(theme::s_16());
+    let row = read_row(row, &title, spoken, |row| {
+        row.child(row_icon(icon, theme::text_muted()))
+            .child(text_column(title.clone(), desc))
+            .children(reset)
+            .child(row_control(control))
+    });
     search::light(row, lit)
 }
 
@@ -285,7 +321,7 @@ pub(super) fn row_over(
     let chosen = div()
         .text_size(theme::fs_12())
         .text_color(theme::text_muted())
-        .children(chosen)
+        .children(chosen.map(readable))
         .into_any_element();
     div()
         .flex()
@@ -293,7 +329,7 @@ pub(super) fn row_over(
         .child(card(icon, title, desc, chosen))
         .child(
             div()
-                .pl(theme::s_16() + icon_col() + theme::s_16())
+                .pl(under_title())
                 .pr(theme::s_16())
                 .pb(theme::s_16())
                 .child(body),
@@ -348,6 +384,18 @@ pub(in crate::workspace) fn row_icon(icon: Icon, color: gpui::Rgba) -> gpui::Div
 /// ([`row_control`]): squeezed, the words broke to a letter a line (#313, #1825).
 pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElement>) -> gpui::Div {
     let name = title.clone();
+    text_column_of(name, readable(title), desc)
+}
+
+/// [`row_text`] in a row whose words are read from all over it ([`read_row`]).
+pub(in crate::workspace) fn text_column(
+    title: SharedString,
+    desc: Option<AnyElement>,
+) -> gpui::Div {
+    text_column_of(title.clone(), title.into_any_element(), desc)
+}
+
+fn text_column_of(name: SharedString, title: AnyElement, desc: Option<AnyElement>) -> gpui::Div {
     div()
         .debug_selector(move || format!("row-text {name}"))
         .flex_1()
@@ -355,7 +403,7 @@ pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElemen
         .flex()
         .flex_col()
         .gap(theme::s_2())
-        .child(readable(title))
+        .child(title)
         .children(desc)
 }
 
@@ -387,10 +435,19 @@ pub(in crate::workspace) fn row_path_text(
 
 /// Second line of a row: a short description or status.
 pub(in crate::workspace) fn row_desc(text: Cow<'static, str>) -> AnyElement {
+    desc_line(readable(text.into_owned()))
+}
+
+/// [`row_desc`] in a row whose words are read from all over it ([`read_row`]).
+fn plain_desc(text: Cow<'static, str>) -> AnyElement {
+    desc_line(SharedString::from(text.into_owned()).into_any_element())
+}
+
+fn desc_line(text: AnyElement) -> AnyElement {
     div()
         .text_size(theme::fs_12())
         .text_color(theme::text_subtle())
-        .child(readable(SharedString::from(text.into_owned())))
+        .child(text)
         .into_any_element()
 }
 
@@ -401,8 +458,8 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// The registry row with `key` is about to be drawn: its title and description become text nodes
-/// (see [`readable`]).
+/// The registry row with `key` is about to be drawn: its texts become text nodes (see
+/// [`readable`]).
 pub(super) fn begin_texts(key: &'static str) {
     ROW_TEXTS.set(Some((key, 0)));
 }
@@ -412,23 +469,36 @@ pub(super) fn end_texts() {
     ROW_TEXTS.set(None);
 }
 
-/// A row's title or description as text a screen reader reaches: with the pointer on it or moving
-/// by text it is read, as the control's own name only comes with the control (#2190). The control
-/// next to it is named after the same text (`a11y::label_scope`). Only for rows drawn through the
-/// registry, whose key makes the node's id unique, and only while a screen reader is attached;
-/// otherwise the text is drawn as it was.
-fn readable(text: SharedString) -> AnyElement {
-    let Some((key, n)) = crate::a11y::active().then(|| ROW_TEXTS.get()).flatten() else {
-        return text.into_any_element();
-    };
+/// The id of the next text node of the registry row being drawn: its key makes it unique. `None`
+/// outside one, and while no screen reader is attached.
+fn next_text_id() -> Option<SharedString> {
+    let (key, n) = crate::a11y::active().then(|| ROW_TEXTS.get()).flatten()?;
     ROW_TEXTS.set(Some((key, n + 1)));
-    let spoken = text.clone();
-    div()
-        .id(SharedString::from(format!("row-text-{key}-{n}")))
-        // Value only: a name would be the control's name twice (the switch, the dropdown).
-        .a11y_text_only(move || spoken.to_string())
-        .child(text)
-        .into_any_element()
+    Some(SharedString::from(format!("row-text-{key}-{n}")))
+}
+
+/// Text on a settings page a screen reader reaches: with the pointer on it or moving by text it
+/// is read. For what a control's name doesn't say: a heading in an open card, a state, a note.
+/// Only in rows drawn through the registry ([`next_text_id`]); elsewhere the text is drawn as it
+/// is.
+pub(in crate::workspace) fn readable(text: impl Into<SharedString>) -> AnyElement {
+    let text = text.into();
+    match next_text_id() {
+        Some(id) => crate::a11y::readable(id, text),
+        None => text.into_any_element(),
+    }
+}
+
+/// A settings row holding what `fill` puts in it, read as one whole (`a11y::read_row`): its title
+/// and second line anywhere on it, its control named after them. Its title is drawn with
+/// [`text_column`].
+pub(in crate::workspace) fn read_row(
+    row: gpui::Div,
+    title: &SharedString,
+    desc: Option<SharedString>,
+    fill: impl FnOnce(gpui::Div) -> gpui::Div,
+) -> gpui::Div {
+    crate::a11y::read_row(row, next_text_id(), title, desc, fill)
 }
 
 /// Dropdown for picking one of a few options. The button shows the current value; the list checks the selected one.
@@ -524,7 +594,13 @@ fn choice_core<T: Copy + PartialEq + 'static>(
     let label_font = fonts.as_ref().and_then(|font| font(at));
     let view = ui.view.clone();
     let long = options.len() > LONG_LIST;
-    let button = crate::components::dropdown_button(id, label, label_font, open);
+    // A screen reader reads the option the keys are on, which is in another window.
+    let on = cursor
+        .filter(|_| crate::a11y::active())
+        .and_then(|ix| options.get(ix))
+        .map(|(_, label)| label.to_string());
+    let button = crate::components::dropdown_button(id, label, label_font, open)
+        .when_some(on, gpui::StatefulInteractiveElement::aria_value);
     // Hand the per-option actions to the keyboard handling: the open list's, and the closed
     // button's, whose arrow keys pick the neighbouring option as a Windows combo box does (#322).
     let appliers: std::rc::Rc<[Applier]> = options
@@ -613,6 +689,7 @@ fn choice_core<T: Copy + PartialEq + 'static>(
         .relative()
         // The least a button is wide, held open by an empty line rather than its own minimum: in
         // a row with less room than that the button gives way too, its text cut.
+        .max_w(ui.viewport.width * 0.39)
         .child(div().w(dropdown_min_w()).max_w_full())
         .child(button.min_w_0())
         .child(
@@ -748,19 +825,9 @@ pub(super) fn scrim(
     viewport: gpui::Size<gpui::Pixels>,
     view: WeakEntity<SettingsPanel>,
 ) -> AnyElement {
-    deferred(
-        anchored().position(point(px(0.), px(0.))).child(
-            div()
-                .id((id, usize::MAX))
-                .w(viewport.width)
-                .h(viewport.height)
-                .occlude()
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    set_dropdown(&view, None, cx);
-                }),
-        ),
-    )
+    click_away((id, usize::MAX), viewport, move |_, _, cx| {
+        set_dropdown(&view, None, cx);
+    })
     .with_priority(1)
     .into_any_element()
 }
@@ -777,25 +844,13 @@ pub(in crate::workspace) fn expander(
     body: AnyElement,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
-    expander_spoken(id, icon, title, (desc, None), summary, open, body, cx)
-}
-
-/// [`expander`] whose current value a screen reader reads with the header, before the
-/// description: a state, such as Updates' "Arke is up to date" (#322).
-pub(in crate::workspace) fn expander_spoken(
-    id: &'static str,
-    icon: Icon,
-    title: impl Into<SharedString>,
-    (desc, spoken): (Cow<'static, str>, Option<String>),
-    summary: AnyElement,
-    open: bool,
-    body: AnyElement,
-    cx: &mut Context<SettingsPanel>,
-) -> AnyElement {
     let title: SharedString = title.into();
     let lit = search::note(&title, Some(&*desc));
     // The header is the control: after a reset the keyboard goes back to it.
     let reset = reset::take_reset(true);
+    let said = desc.to_string();
+    // Read from all over the header, as every row's words.
+    let words = next_text_id().map(|id| crate::a11y::row_words(id, &title, Some(&said)));
     let card = div()
         .flex()
         .flex_col()
@@ -804,27 +859,23 @@ pub(in crate::workspace) fn expander_spoken(
                 .id(id)
                 .debug_selector(move || id.to_owned())
                 .a11y_lazy(gpui::Role::Button, || title.to_string())
-                .a11y_node({
-                    let desc = match spoken {
-                        Some(value) => format!("{value}. {desc}"),
-                        None => desc.to_string(),
-                    };
-                    move |node| node.set_description(desc)
-                })
+                .a11y_node(move |node| node.set_description(said))
                 .a11y_open_close(open, cx.entity().downgrade(), move |this, _, cx| {
                     this.toggle_card(id, cx);
                 })
                 .key_stop()
+                .relative()
                 .min_h(card_min_h())
                 .px(theme::s_16())
-                .py(theme::s_12())
+                .py(card_padding())
                 .flex()
                 .items_center()
                 .gap(theme::s_16())
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::wash()))
+                .children(words)
                 .child(row_icon(icon, theme::text_muted()))
-                .child(row_text(title, Some(row_desc(desc))))
+                .child(text_column(title, Some(plain_desc(desc))))
                 .children(reset)
                 .child(row_control(summary))
                 .child(
@@ -867,19 +918,20 @@ pub(crate) fn switch(
     switch_with(id, on, toggle, (true, false))
 }
 
-/// [`switch`] that is greyed and does nothing while `usable` is false (not a Tab stop, read as
-/// unavailable). `on` is still what was chosen: the choice is kept for when it can be used again.
-pub(crate) fn switch_usable(
+/// A blocked parent must also disable the child for keyboard and accessibility activation.
+pub(super) fn switch_if(
+    enabled: bool,
     id: &'static str,
     on: bool,
-    usable: bool,
     toggle: impl Fn(&mut Settings) + 'static,
 ) -> AnyElement {
-    crate::components::Switch::new(id, on)
-        .disabled(!usable)
-        .key_stop()
-        .on_toggle(move |_, _, cx| set(cx, &toggle))
-        .into_any_element()
+    if enabled {
+        switch(id, on, toggle)
+    } else {
+        crate::components::Switch::new(id, on)
+            .disabled(true)
+            .into_any_element()
+    }
 }
 
 /// [`switch`] that Tab doesn't stop at and a click doesn't focus, for a flyout over the folder:

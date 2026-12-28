@@ -1,5 +1,9 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Saved passwords: Windows Credential Manager, generic credential
-//! `Arke:<scheme>://<user>@<host>:<port>`, written only when the user ticks "Remember". Never in
+//! `Limen:<scheme>://<user>@<host>:<port>`, written only when the user ticks "Remember". Never in
 //! settings or any file of Arke's.
 
 use arke_core::remote::RemoteUrl;
@@ -31,7 +35,7 @@ impl SecretStore for NoSecrets {
     fn forget(&self, _: &RemoteUrl) {}
 }
 
-/// Credential Manager target name: `Arke:<scheme>://<user>@<host>:<port>`, so a password is only
+/// Credential Manager target name: `Limen:<scheme>://<user>@<host>:<port>`, so a password is only
 /// read back for the location it was saved for.
 pub fn target_name(url: &RemoteUrl) -> String {
     let host = if url.host.contains(':') {
@@ -84,8 +88,8 @@ pub fn owners_of_host_passwords(places: &[RemoteUrl]) -> Vec<&RemoteUrl> {
     owners
 }
 
-/// Prefix of every target name Arke writes (`Arke:...`).
-pub const TARGET_PREFIX: &str = "Arke:";
+/// Prefix of every target name Arke writes (`Limen:...`).
+pub const TARGET_PREFIX: &str = "Limen:";
 
 /// Whether a Credential Manager target name is one of Arke's (case as Windows compares them).
 #[must_use]
@@ -322,7 +326,7 @@ mod tests {
     fn a_password_is_saved_for_its_location() {
         assert_eq!(
             target_name(&url("sftp://bob@NAS.local/home")),
-            "Arke:sftp://bob@nas.local:22"
+            "Limen:sftp://bob@nas.local:22"
         );
         let names = [
             target_name(&url("sftp://bob@nas.local")),
@@ -338,7 +342,7 @@ mod tests {
         }
         assert_eq!(
             target_name(&url("sftp://bob@[::1]:2222")),
-            "Arke:sftp://bob@[::1]:2222"
+            "Limen:sftp://bob@[::1]:2222"
         );
     }
 
@@ -358,7 +362,7 @@ mod tests {
             .into_iter()
             .map(target_name)
             .collect();
-        assert_eq!(owners, ["Arke:sftp://bob@solo.local:22"]);
+        assert_eq!(owners, ["Limen:sftp://bob@solo.local:22"]);
     }
 
     #[cfg(windows)]
@@ -379,10 +383,11 @@ mod tests {
 
     #[test]
     fn only_arke_targets_are_forgotten() {
-        assert!(is_arke_target("Arke:nas.local"));
-        assert!(is_arke_target("arke:files.example.com"));
-        assert!(!is_arke_target("Arke:"));
-        assert!(!is_arke_target("Arkey:host"));
+        assert!(is_arke_target("Limen:nas.local"));
+        assert!(is_arke_target("limen:files.example.com"));
+        assert!(!is_arke_target("Limen:"));
+        assert!(!is_arke_target("Arke:nas.local"));
+        assert!(!is_arke_target("LimenX:host"));
         assert!(!is_arke_target("git:https://github.com"));
         assert!(!is_arke_target("Ark"));
     }

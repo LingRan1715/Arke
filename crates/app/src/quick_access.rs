@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Folders pinned to Quick Access in Windows' File Explorer also become Arke favorites (#45).
 //!
 //! One way only: Arke reads Explorer's pins and never changes them. A pin that appears in
@@ -96,7 +100,7 @@ pub(crate) fn sync(settings: &mut Settings, windows_pinned: &[PathBuf], places: 
         if seen.contains(&key(path)) || is_favorite(settings, path, places) {
             continue;
         }
-        settings.pinned.push(path.clone());
+        settings.add_row(path);
         changed = true;
     }
     if settings.quick_access_seen.as_deref() != Some(windows_pinned) {
@@ -135,13 +139,10 @@ pub(crate) fn refresh(shell: &Arc<dyn Shell>, places: Vec<Place>, cx: &mut App) 
     state.running = true;
     // A change of the pins from here on is new to this read (`recent_watch.rs`).
     crate::recent_watch::pins_reading(cx);
-    let (tx, rx) = flume::bounded::<Option<Vec<PathBuf>>>(1);
     let shell = Arc::clone(shell);
-    crate::explorer::spawn_thread("quick-access", move || {
-        let _ = tx.send(shell.quick_access_pinned());
-    });
+    let read = crate::ask::on_thread("quick-access", move || shell.quick_access_pinned());
     cx.spawn(async move |cx| {
-        let pinned = rx.recv_async().await.ok().flatten();
+        let pinned = read.await.flatten();
         cx.update(|cx| {
             let state = cx.default_global::<State>();
             state.running = false;

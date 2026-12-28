@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Protocol between Arke and `arke-indexd`.
 //!
 //! A byte stream (Windows: a byte-mode named pipe; Linux: a Unix socket); each message is
@@ -115,10 +119,10 @@ pub fn agreed(sent: &Request, reply: &Reply) -> Option<Agreed> {
 }
 /// Pipe the installed service listens on.
 #[cfg(windows)]
-pub const PIPE_NAME: &str = r"\\.\pipe\arke-indexd";
+pub const PIPE_NAME: &str = r"\\.\pipe\LingRan1715.Limen.Index";
 /// Windows service name (SCM).
 #[cfg(windows)]
-pub const SERVICE_NAME: &str = "ArkeIndex";
+pub const SERVICE_NAME: &str = "LimenIndex";
 /// Socket the installed service listens on (systemd's `RuntimeDirectory`).
 #[cfg(target_os = "linux")]
 pub const SOCKET_PATH: &str = "/run/arke-indexd/socket";

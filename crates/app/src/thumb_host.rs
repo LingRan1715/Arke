@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Video thumbnails and audio files' cover art come from Windows (`IShellItemImageFactory`, the
 //! thumbnails File Explorer shows) and are asked for in a separate process, `arke.exe
 //! --thumb-host`, as are their details (frame size, length, bitrate) from the property system.
@@ -389,11 +393,32 @@ fn ask(
     let picture = reply
         .and_then(|reply| reply.picture)
         .and_then(|hex| picture_of(&hex));
-    if picture.is_none() {
+    let case = gave_up_note(kind, path, None).0;
+    if picture.is_some() {
+        MADE_PICTURES.first(&case);
+    } else {
         note_gave_up(kind, path, why.as_deref());
+        // A type that gave pictures earlier in this run and now gives none: the host or the
+        // component it loaded may have stopped working (an extension updated under it), which
+        // only a new host cures. Said once per type, so the next report can tell it from a file
+        // that simply has no picture.
+        if MADE_PICTURES.has(&case) && NO_LONGER_MADE.first(&case) {
+            log::info!(
+                "thumbnail: {case} made pictures earlier in this run but none for {} now; \
+                 the thumbnail host may need restarting (gave up: {})",
+                path.display(),
+                why.as_deref()
+                    .unwrap_or("it gave no answer (stalled or crashed)")
+            );
+        }
     }
     Ok(picture)
 }
+
+/// Cases ([`gave_up_note`]) that made a picture in this run.
+static MADE_PICTURES: arke_core::once::Seen = arke_core::once::Seen::new();
+/// Cases that made pictures and then none, already logged in this run.
+static NO_LONGER_MADE: arke_core::once::Seen = arke_core::once::Seen::new();
 
 /// Whether Windows is known to have no PDF component in this run: it is asked for no more PDFs.
 static PDF_MISSING: AtomicBool = AtomicBool::new(false);
@@ -402,7 +427,10 @@ static PDF_MISSING: AtomicBool = AtomicBool::new(false);
 /// the one line about it is logged here, not once per file (#1729).
 pub(crate) fn note_pdf_missing() {
     if !PDF_MISSING.swap(true, Ordering::Relaxed) {
-        log::info!("Windows has no PDF component: PDFs get no thumbnail and no preview");
+        log::info!(
+            "Windows has no PDF component: PDFs show only what another program's thumbnail \
+             provider makes of them"
+        );
     }
 }
 
@@ -547,7 +575,7 @@ fn spawn() -> std::io::Result<Host> {
         return Err(std::io::Error::other("blocked (test)"));
     }
     let mut command = host_command()?;
-    let mut child = crate::platform::sys::as_background_helper(&mut command).spawn()?;
+    let mut child = crate::platform::sys::start_background_helper(&mut command)?;
     crate::platform::sys::end_with_arke(&child);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

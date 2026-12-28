@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! What a screen reader is given (#322): the window's accessibility tree, as AccessKit builds it
 //! once a screen reader connects (`simulate_a11y_activation`, from Arke's patch of gpui-pre's test
 //! platform, see third_party/README.md).
@@ -6,6 +10,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::kit::press;
 use super::*;
 
 /// Roles a screen reader user moves to and acts on: each needs a name.
@@ -169,17 +174,11 @@ fn every_control_is_named(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let first = tree(cx);
-    let pages: Vec<String> = nodes(&first)
-        .filter(|n| role(n) == "Tab" && n["aria"]["selected"].is_boolean())
-        .map(|n| label(n).to_owned())
-        .filter(|l| l != "w" && l != "Settings")
-        .collect();
+    let pages = super::settings_search::PAGES.map(|label| t!(label).into_owned());
     assert!(pages.len() > 5, "settings pages {pages:?}");
     let mut opened = Vec::new();
     for page in &pages {
-        let t = tree(cx);
-        cx.simulate_a11y_action(node_id(&t, page), gpui::AccessibleAction::Click);
+        settings_category(cx, page);
         let mut seen = std::collections::HashSet::new();
         for _ in 0..30 {
             let settings = tree(cx);
@@ -200,8 +199,10 @@ fn every_control_is_named(cx: &mut TestAppContext) {
             seen.insert(name.clone());
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
             let after = tree(cx);
+            // What it opened may have its name (the Shelf's card).
+            let button = nodes(&after).find(|n| role(n) == "Button" && label(n) == name);
             assert_eq!(
-                named(&after, &name)["aria"]["expanded"],
+                button.expect("the button stays")["aria"]["expanded"],
                 Value::Bool(true),
                 "{page} › {name} opens with Expand"
             );
@@ -220,7 +221,7 @@ fn f6_names_each_area(cx: &mut TestAppContext) {
     // only the drive to start on.
     tree_with_here(cx);
     let mut stops = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..6 {
         stops.push(focused(&tree(cx)));
         cx.simulate_keystrokes("f6");
     }
@@ -233,6 +234,7 @@ fn f6_names_each_area(cx: &mut TestAppContext) {
             "TreeItem",
             "TextInput",
             "Button",
+            "TextInput",
             "TextInput",
             "ListBox"
         ],
@@ -471,6 +473,7 @@ fn tab_passes_the_search_panel_and_crosses_the_pane_row(cx: &mut TestAppContext)
 /// reports itself open), and the context menu it opens is named.
 #[gpui::test]
 fn a_screen_reader_can_press_and_open(cx: &mut TestAppContext) {
+    use_vertical_tabs(cx);
     let (ws, cx) = window(cx);
     let t = tree(cx);
     cx.simulate_a11y_action(
@@ -800,13 +803,18 @@ const KEYED: &[&str] = &[
 
 /// The controls on the Settings page as "Role label": what Tab must reach. The categories are one
 /// stop of their own; the window's caption buttons and tabs aren't the page's.
-fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
+fn settings_controls(tree: &Value, active: &str) -> std::collections::BTreeSet<String> {
     let page = nodes(tree)
         .find(|n| role(n) == "Group" && label(n) == "Settings")
         .expect("the settings page");
     let mut out = std::collections::BTreeSet::new();
     let mut stack: Vec<&Value> = vec![page];
     while let Some(node) = stack.pop() {
+        // Continuous scrolling can also draw the previous and following sections.
+        // Each one gets its own full Tab pass when selected in the loop below.
+        if role(node) == "TabPanel" && label(node) != active {
+            continue;
+        }
         if matches!(role(node), "TabList") {
             continue;
         }
@@ -847,18 +855,22 @@ fn settings_controls(tree: &Value) -> std::collections::BTreeSet<String> {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
+    check_tab_order(cx, &super::settings_search::PAGES[..14]);
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn tab_reaches_every_settings_control_in_components_and_about(cx: &mut TestAppContext) {
+    check_tab_order(cx, &super::settings_search::PAGES[14..]);
+}
+
+fn check_tab_order(cx: &mut TestAppContext, pages: &[&str]) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let first = tree(cx);
-    let pages: Vec<String> = nodes(&first)
-        .filter(|n| role(n) == "Tab" && n["aria"]["selected"].is_boolean())
-        .map(|n| label(n).to_owned())
-        .filter(|l| l != "w" && l != "Settings")
-        .collect();
     let mut missed = Vec::new();
-    for page in &pages {
-        let t = tree(cx);
-        cx.simulate_a11y_action(node_id(&t, page), gpui::AccessibleAction::Click);
+    for key in pages {
+        let page = &t!(*key).into_owned();
+        settings_category(cx, page);
         let mut seen = std::collections::HashSet::new();
         loop {
             let t = tree(cx);
@@ -866,6 +878,8 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
                 role(n) == "Button"
                     && n["aria"]["expanded"] == Value::Bool(false)
                     && !seen.contains(label(n))
+                    // The sidebar's "+" opens a card that takes the keyboard.
+                    && label(n) != t!("workspaces.save_these")
             });
             let Some(next) = next else { break };
             seen.insert(label(next).to_owned());
@@ -873,7 +887,7 @@ fn tab_reaches_every_settings_control(cx: &mut TestAppContext) {
             cx.simulate_a11y_action(id, gpui::AccessibleAction::Expand);
         }
         let t = tree(cx);
-        let want = settings_controls(&t);
+        let want = settings_controls(&t, page);
         // From the categories round to them again.
         if !on_categories(&tree(cx)) {
             cx.simulate_keystrokes("f6");
@@ -915,20 +929,6 @@ fn settings_now(cx: &mut VisualTestContext) -> crate::settings::Settings {
     })
 }
 
-/// Presses and releases `key`, as a person does: GPUI presses the focused control on the release
-/// of Space or Enter, which `simulate_keystrokes` doesn't send.
-fn press(cx: &mut VisualTestContext, key: &'static str) {
-    cx.simulate_keystrokes(key);
-    let keystroke = gpui::Keystroke::parse(key).unwrap();
-    cx.update(|window, cx| {
-        window.dispatch_event(
-            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-            cx,
-        );
-    });
-    cx.run_until_parked();
-}
-
 /// Opens Settings on the category `down` steps below the first, with the focus on the categories.
 fn settings_at(cx: &mut VisualTestContext, down: usize) {
     cx.dispatch_action(crate::workspace::OpenSettings);
@@ -937,6 +937,19 @@ fn settings_at(cx: &mut VisualTestContext, down: usize) {
     for _ in 0..down {
         cx.simulate_keystrokes("down");
     }
+}
+
+fn tab_to_control(cx: &mut VisualTestContext, label: &str) {
+    let mut path = Vec::new();
+    for _ in 0..48 {
+        cx.simulate_keystrokes("tab");
+        let current = focus_desc(&tree(cx)).unwrap_or_default();
+        if current == label {
+            return;
+        }
+        path.push(current);
+    }
+    panic!("could not reach {label} in {path:?}");
 }
 
 /// Up and Down on the categories show each page; Space presses a switch; Enter opens a dropdown,
@@ -1042,6 +1055,16 @@ fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
         Value::Bool(true),
         "Alt+Down opens the list"
     );
+    let chosen = combo(&tree(cx));
+    cx.simulate_keystrokes("down");
+    assert_ne!(
+        combo(&tree(cx)),
+        chosen,
+        "the option the keys are on is read, as the list is in another window"
+    );
+    assert_eq!(settings_now(cx).drag_default, first, "and not picked yet");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(combo(&tree(cx)), chosen, "Esc: the choice as it was");
 }
 
 /// The theme tiles are one stop: the arrows pick the next or previous tile, and the picked one is
@@ -1049,9 +1072,9 @@ fn arrows_change_a_closed_dropdown(cx: &mut TestAppContext) {
 #[gpui::test]
 fn arrows_pick_a_theme(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
-    settings_at(cx, 1);
-    // The theme's tiles are the page's first stop.
-    cx.simulate_keystrokes("tab");
+    settings_at(cx, 0);
+    // Tab through the profile actions and presets to the theme mode.
+    tab_to_control(cx, &format!("RadioButton {}", t!("settings.theme_system")));
     let first = focus_desc(&tree(cx)).expect("a tile has the focus");
     assert!(first.starts_with("RadioButton "), "{first}");
     let before = settings_now(cx).theme;
@@ -1091,7 +1114,7 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
             );
         });
     });
-    settings_at(cx, 1);
+    settings_at(cx, 0);
     let dark = t!("settings.theme_dark").into_owned();
     let gray = t!("settings.theme_gray").into_owned();
     let style = t!("settings.dark_style").into_owned();
@@ -1154,12 +1177,12 @@ fn the_theme_is_a_mode_and_a_dark_style(cx: &mut TestAppContext) {
 fn accent_swatches_and_custom(cx: &mut TestAppContext) {
     use crate::settings::Accent;
     let (_ws, cx) = window(cx);
-    settings_at(cx, 1);
-    let arke = t!("accent.arke").into_owned();
+    settings_at(cx, 0);
+    let default_accent = t!("accent.limen").into_owned();
     let custom = t!("settings.custom").into_owned();
     let t = tree(cx);
     assert_eq!(
-        named_as(&t, "RadioButton", &arke)["aria"]["toggled"],
+        named_as(&t, "RadioButton", &default_accent)["aria"]["toggled"],
         Value::String("True".into())
     );
     assert_eq!(
@@ -1170,18 +1193,34 @@ fn accent_swatches_and_custom(cx: &mut TestAppContext) {
         cx.debug_bounds("accent-code").is_none(),
         "the code waits for Custom"
     );
-    // The theme's tiles, the dark style, then the swatches.
-    cx.simulate_keystrokes("tab tab tab");
-    assert_eq!(focus_desc(&tree(cx)), Some(format!("RadioButton {arke}")));
+    // The entire grid is one tab stop.
+    tab_to_control(cx, &format!("RadioButton {default_accent}"));
+    assert_eq!(
+        focus_desc(&tree(cx)),
+        Some(format!("RadioButton {default_accent}"))
+    );
     cx.simulate_keystrokes("right");
     assert_eq!(
         settings_now(cx).accent,
-        Accent::Color(crate::theme::ACCENT_PRESETS[0].1),
+        Accent::Color(crate::theme::ACCENT_GRID[4][6]),
         "Right picks the next swatch"
     );
     assert_eq!(
         focus_desc(&tree(cx)),
-        Some(format!("RadioButton {}", t!("accent.blue")))
+        Some(format!(
+            "RadioButton {}",
+            Accent::hex(crate::theme::ACCENT_GRID[4][6])
+        ))
+    );
+    cx.simulate_keystrokes("up");
+    assert_eq!(
+        settings_now(cx).accent,
+        Accent::Color(crate::theme::ACCENT_GRID[3][6])
+    );
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        settings_now(cx).accent,
+        Accent::Color(crate::theme::ACCENT_GRID[4][6])
     );
     cx.simulate_keystrokes("tab");
     assert_eq!(focus_desc(&tree(cx)), Some(format!("Button {custom}")));
@@ -1191,11 +1230,13 @@ fn accent_swatches_and_custom(cx: &mut TestAppContext) {
         Value::Bool(true)
     );
     assert!(cx.debug_bounds("accent-code").is_some(), "Custom opens it");
-    cx.simulate_keystrokes("tab");
-    assert!(
-        focus_desc(&tree(cx)).is_some_and(|d| d.starts_with("TextInput ")),
-        "the code comes next"
-    );
+    for _ in 0..16 {
+        cx.simulate_keystrokes("tab");
+        if focus_desc(&tree(cx)).is_some_and(|d| d.starts_with("TextInput ")) {
+            return;
+        }
+    }
+    panic!("Tab did not reach the custom color editor");
 }
 
 /// A control Tab moves to below the end of the view comes into view (#322).
@@ -1215,7 +1256,7 @@ fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
     );
     let last = "Switch Expand folders in the list";
     let mut path = Vec::new();
-    while path.len() < 60 {
+    while path.len() < 96 {
         cx.simulate_keystrokes("tab");
         let at = focus_desc(&tree(cx)).unwrap_or_default();
         path.push(at.clone());
@@ -1239,11 +1280,7 @@ fn tab_brings_the_control_into_view(cx: &mut TestAppContext) {
 fn tab_stays_in_the_remove_dialog(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let t = tree(cx);
-    cx.simulate_a11y_action(
-        node_id(&t, "About and updates"),
-        gpui::AccessibleAction::Click,
-    );
+    settings_category(cx, &t!("studio.maintenance"));
     let t = tree(cx);
     cx.simulate_a11y_action(node_id(&t, "Remove…"), gpui::AccessibleAction::Click);
     let t = tree(cx);
@@ -1301,7 +1338,7 @@ fn tab_brings_a_text_field_into_view(cx: &mut TestAppContext) {
         });
     });
     cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(420.)));
-    settings_at(cx, 1);
+    settings_at(cx, 0);
     let view = cx.update(|window, _| window.viewport_size());
     let out = cx.debug_bounds("accent-code").expect("the field is drawn");
     assert!(
@@ -1309,7 +1346,7 @@ fn tab_brings_a_text_field_into_view(cx: &mut TestAppContext) {
         "it starts below the view: {out:?}"
     );
     let mut path = Vec::new();
-    while path.len() < 20 {
+    while path.len() < 48 {
         cx.simulate_keystrokes("tab");
         let at = focus_desc(&tree(cx)).unwrap_or_default();
         path.push(at.clone());
@@ -1418,6 +1455,27 @@ fn the_settings_search_is_named(cx: &mut TestAppContext) {
     );
 }
 
+/// Another language chosen in Settings: the boxes already there say what they are for in it, like
+/// the rest of the page.
+#[gpui::test]
+fn the_settings_search_follows_the_language(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.run_until_parked();
+    let language = crate::settings::Language::of("ja").expect("Arke speaks it");
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(|st| st.language = language, cx));
+    });
+    cx.run_until_parked();
+    let page = tree(cx);
+    let find = t!("settings.find_setting", locale = "ja");
+    assert!(
+        nodes(&page).any(|n| role(n) == "TextInput" && label(n) == find),
+        "the box is named in the new language"
+    );
+}
+
 /// Home's cards are links named like the places they open (#322), and the card under the
 /// keyboard's ring is what a screen reader reads as focused as the arrow keys move it.
 #[gpui::test]
@@ -1485,9 +1543,9 @@ fn tab_from_the_first_home_card_walks_on(cx: &mut TestAppContext) {
     assert!(went[1..].contains(&start), "and comes back: {went:?}");
 }
 
-/// #2233: turning off "Keep running" leaves "Open folders in Arke" and Win+E as they were, greyed
-/// and unclickable with a note of what they need, which its row says before it happens. Turned on
-/// again, both are usable, with the values they had.
+/// #2233: turning off "Keep running" stops "Open folders in Arke" and Win+E, which its row says
+/// before it happens: they show off and keep the user's choice, which is back with it. #2542: they
+/// can be turned on while it is off, which turns it on too, and say so.
 #[gpui::test]
 #[cfg_attr(
     not(windows),
@@ -1511,7 +1569,7 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     });
     cx.dispatch_action(crate::workspace::OpenSettings);
     let warning = t!("settings.keep_running_takeover");
-    let needs = t!("settings.needs_keep_running");
+    let also = t!("settings.also_keeps_running");
     let press = |cx: &mut VisualTestContext, page: &str, id: &'static str| {
         settings_category(cx, page);
         cx.run_until_parked();
@@ -1521,33 +1579,47 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
         cx.run_until_parked();
         said
     };
-    // The integration page's two switches: each one's value and whether it is greyed, and
-    // whether the page says what they need.
+    // The integration page's two switches, and whether the page says what they turn on too.
     let integration = |cx: &mut VisualTestContext| {
         settings_category(cx, &t!("settings.page_integration"));
         cx.run_until_parked();
         let tree = tree(cx);
         let state = |title: &str| {
             let node = named_as(&tree, "Switch", title);
-            (
-                node["aria"]["toggled"].clone(),
-                node["aria"]["disabled"] == Value::Bool(true),
-            )
+            assert_ne!(
+                node["aria"]["disabled"],
+                Value::Bool(true),
+                "{title}: always there to be turned on"
+            );
+            node["aria"]["toggled"] == Value::String("True".into())
         };
         (
             state(&t!("settings.takeover")),
             state(&t!("settings.win_e")),
-            tree.to_string().contains(&*needs),
+            tree.to_string().contains(&*also),
         )
     };
-    let on = Value::String("True".into());
-    assert_eq!(
-        integration(cx),
-        ((on.clone(), false), (on.clone(), false), false)
-    );
+    assert_eq!(integration(cx), (true, true, false));
 
-    let general = t!("settings.page_general").into_owned();
+    let general = t!("settings.group_startup").into_owned();
+    let decide = |cx: &mut VisualTestContext, yes: bool| {
+        assert!(cx.has_pending_prompt());
+        assert!(settings(cx).keep_running);
+        cx.simulate_prompt_answer(&if yes {
+            t!("limen.pause_action")
+        } else {
+            t!("confirm.cancel")
+        });
+        cx.run_until_parked();
+    };
     assert!(press(cx, &general, "keep-running"), "said before it's off");
+    decide(cx, false);
+    assert!(
+        settings(cx).keep_running,
+        "declining keeps all entries active"
+    );
+    assert!(press(cx, &general, "keep-running"));
+    decide(cx, true);
     let s = settings(cx);
     assert!(!s.keep_running);
     assert!(
@@ -1556,25 +1628,34 @@ fn integration_switches_wait_for_keep_running_and_keep_their_values(cx: &mut Tes
     );
     assert_eq!(
         integration(cx),
-        ((on.clone(), true), (on.clone(), true), true),
-        "greyed, as chosen, with the note"
+        (false, false, true),
+        "they do nothing now, and the note is there"
     );
-    // Clicked, nothing changes.
-    for id in ["takeover", "win-e"] {
-        let at = cx.debug_bounds(id).expect(id).center();
-        cx.simulate_click(at, gpui::Modifiers::none());
-        cx.run_until_parked();
-    }
-    let s = settings(cx);
-    assert!(!s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
-
-    press(cx, &general, "keep-running");
+    assert!(
+        !press(cx, &general, "keep-running"),
+        "nothing left to warn of"
+    );
     assert!(settings(cx).keep_running);
-    assert_eq!(
-        integration(cx),
-        ((on.clone(), false), (on, false), false),
-        "usable again, with the values they had"
-    );
+    assert_eq!(integration(cx), (true, true, false), "as they were");
+
+    // Off once more, and each turned on from its own switch.
+    let integrated = t!("settings.page_integration").into_owned();
+    press(cx, &general, "keep-running");
+    decide(cx, true);
+    press(cx, &integrated, "takeover");
+    assert!(settings(cx).keep_running);
+    assert_eq!(integration(cx), (true, true, false));
+    press(cx, &integrated, "win-e");
+    assert_eq!(integration(cx), (true, false, false), "off on its own");
+    press(cx, &general, "keep-running");
+    decide(cx, true);
+    press(cx, &integrated, "win-e");
+    let s = settings(cx);
+    assert!(s.keep_running && s.open_folders_in_arke && s.win_e_opens_arke);
+    // Turned off, it leaves Arke in the background.
+    press(cx, &integrated, "takeover");
+    let s = settings(cx);
+    assert!(s.keep_running && !s.open_folders_in_arke);
 }
 
 /// The node with role `role` named `name`.
@@ -1603,9 +1684,11 @@ fn whats_new_versions_open_from_the_keyboard(cx: &mut TestAppContext) {
     });
     let t = tree(cx);
     let title = format!(" · {}", t!("whats_new.title"));
+    // The last personal release before grouped notes.
     let folded = nodes(&t)
         .find(|n| {
             role(n) == "Button"
+                && label(n).starts_with("1.1.6")
                 && label(n).contains(&title)
                 && n["aria"]["expanded"] == Value::Bool(false)
         })
@@ -1678,11 +1761,7 @@ fn whats_new_versions_open_from_the_keyboard(cx: &mut TestAppContext) {
 fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.dispatch_action(crate::workspace::OpenSettings);
-    let t = tree(cx);
-    cx.simulate_a11y_action(
-        node_id(&t, "About and updates"),
-        gpui::AccessibleAction::Click,
-    );
+    settings_category(cx, &t!("studio.maintenance"));
     if !on_categories(&tree(cx)) {
         cx.simulate_keystrokes("f6");
     }
@@ -1710,19 +1789,18 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
         "Tab reaches the button; went {path:#?}"
     );
     press(cx, "enter");
-    let get_started = format!("Button {}", t!("welcome.start"));
+    let get_started = format!("Button {}", t!("limen.next"));
     assert_eq!(
         focus_desc(&tree(cx)).as_deref(),
         Some(get_started.as_str()),
-        "the page opens with the keyboard on Get started"
+        "the page opens with the keyboard on Next"
     );
     let t = tree(cx);
     assert!(
         nodes(&t).any(|n| role(n) == "Heading" && label(n) == t!("onboarding.welcome")),
         "its title is a heading"
     );
-    // The line under the title and what Get started will change are text a reader reaches, after
-    // the heading (#2188).
+    // The line under the title is text a reader reaches, after the heading (#2188).
     let screen = screen::Screen::read(cx);
     let order = screen.in_order();
     let at = |role_is: &str, text: &str| {
@@ -1731,20 +1809,29 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
             .position(|n| n.role() == role_is && n.label() == text)
     };
     let heading = at("Heading", &t!("onboarding.welcome")).expect("the heading");
-    let lead = at("Label", &t!("welcome.lead")).expect("the line under the title is a Label");
+    let lead = at("Label", &t!("limen.draft")).expect("the line under the title is a Label");
     assert!(heading < lead, "read after the heading");
+    assert!(at("Button", &t!("limen.skip")).is_some());
+    for _ in 0..7 {
+        press(cx, "enter");
+    }
+    let review_screen = screen::Screen::read(cx);
     assert!(
-        at("Label", &t!("welcome.will_nothing")).is_some()
-            || at("Label", &t!("welcome.will_title")).is_some(),
-        "what Get started changes is text too"
+        review_screen
+            .in_order()
+            .iter()
+            .any(|node| node.role() == "Label"
+                && (node.label() == t!("welcome.will_nothing")
+                    || node.label() == t!("welcome.will_title")))
     );
-    cx.simulate_keystrokes("tab");
+    let get_started = format!("Button {}", t!("welcome.start"));
+    assert_eq!(focus_desc(&tree(cx)), Some(get_started.clone()));
+    cx.simulate_keystrokes("shift-tab");
     assert_eq!(
         focus_desc(&tree(cx)),
-        Some(format!("Button {}", t!("welcome.customize"))),
-        "Tab goes down the page"
+        Some(format!("Button {}", t!("limen.back")))
     );
-    cx.simulate_keystrokes("shift-tab");
+    cx.simulate_keystrokes("tab");
     assert_eq!(focus_desc(&tree(cx)).as_deref(), Some(get_started.as_str()));
     cx.simulate_keystrokes("escape");
     let t = tree(cx);
@@ -1754,7 +1841,7 @@ fn the_welcome_page_takes_the_focus_and_gives_it_back(cx: &mut TestAppContext) {
     );
     assert!(
         nodes(&t).any(|n| format!("{} {}", role(n), label(n)) == opener),
-        "the Settings tab is back, with the button that opened it"
+        "the Settings bookmark is back, with the button that opened it"
     );
     assert!(focus_desc(&t).is_some(), "with the keyboard in it");
 }
@@ -1767,28 +1854,159 @@ fn a_settings_rows_text_is_read_with_its_switch(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
     cx.dispatch_action(crate::workspace::OpenSettings);
-    settings_category(cx, &t!("settings.page_general"));
+    settings_category(cx, &t!("settings.group_startup"));
     cx.run_until_parked();
     let t = tree(cx);
     let title = t!("settings.keep_running");
     let switch = named_as(&t, "Switch", &title);
+    let desc = switch["aria"]["description"]
+        .as_str()
+        .expect("the row has a second line");
     assert!(
-        nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&*title)),
-        "the row's title is text of its own"
+        texts(&t).contains(&&*format!("{title}\n{desc}")),
+        "the row's title and the line the switch is told are text of their own"
     );
     assert!(
         !nodes(&t).any(|n| role(n) == "Label" && label(n) == title),
-        "and doesn't take the switch's name a second time"
+        "which doesn't take the switch's name a second time"
     );
-    let desc = switch["aria"]["description"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    assert!(
-        desc.is_empty()
-            || nodes(&t).any(|n| role(n) == "Label" && n["aria"]["value"].as_str() == Some(&desc)),
-        "the line the switch is told is text of its own too: {desc:?}"
-    );
+}
+
+/// The texts a screen reader reaches that aren't a control's name.
+fn texts(tree: &Value) -> Vec<&str> {
+    nodes(tree)
+        .filter(|n| role(n) == "Label")
+        .filter_map(|n| n["aria"]["value"].as_str())
+        .collect()
+}
+
+/// On every settings page, the row of each switch, dropdown and slider is text a screen reader
+/// reaches, and so is what an open card holds: exporting and importing the settings, whose path
+/// box reads its placeholder too (#2190).
+#[gpui::test]
+fn every_settings_page_is_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(6000.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    let mut unread = Vec::new();
+    for page in [
+        "settings.page_general",
+        "settings.appearance",
+        "settings.page_browsing",
+        "settings.page_tabs_windows",
+        "settings.page_sidebar_home",
+        "settings.page_file_ops",
+        "settings.search",
+        "settings.context_menu",
+        "settings.page_integration",
+    ] {
+        settings_category(cx, &t!(page));
+        let t = tree(cx);
+        let texts = texts(&t);
+        let page_node = nodes(&t)
+            .find(|n| role(n) == "Group" && label(n) == "Settings")
+            .expect("the settings page");
+        let mut stack = vec![page_node];
+        while let Some(node) = stack.pop() {
+            if matches!(role(node), "Switch" | "ComboBox" | "Slider")
+                && !texts.iter().any(|x| x.lines().next() == Some(label(node)))
+            {
+                unread.push(format!("{page}: {} {}", role(node), label(node)));
+            }
+            if let Some(children) = node["children"].as_array() {
+                stack.extend(children.iter().map(|id| &t["nodes"][id.as_str().unwrap()]));
+            }
+        }
+    }
+    assert!(unread.is_empty(), "\n{}", unread.join("\n"));
+
+    settings_category(cx, &t!("settings.page_general"));
+    click_drawn_with(cx, "backup", gpui::Modifiers::none());
+    let t = tree(cx);
+    let texts = texts(&t);
+    for text in [
+        "backup.export_title",
+        "backup.export_desc",
+        "backup.import_title",
+        "backup.import_desc",
+    ] {
+        assert!(texts.contains(&&*t!(text)), "{text} isn't read");
+    }
+    let path = nodes(&t)
+        .filter(|n| role(n) == "TextInput")
+        .find(|n| texts.contains(&label(n)))
+        .expect("the empty path box says what goes in it");
+    assert!(!label(path).is_empty());
+}
+
+/// What the cards of About and updates hold is text a reader reaches as well: each setting of the
+/// updates as one with the line under it, the lines about the report, and the report (#2190).
+#[gpui::test]
+fn the_about_cards_are_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(6000.)));
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    settings_category(cx, &t!("settings.about"));
+    let report = "- Arke: 1\n- a line of the log";
+    cx.update(|_, cx| Workspace::set_report_text_for_test(report.to_owned(), cx));
+    assert!(cx.debug_bounds("update-status").is_some());
+    expand_card(cx, &t!("report.title"));
+    let t = tree(cx);
+    let texts = texts(&t);
+    for (title, desc) in [
+        ("update.desc_short", "channel.help"),
+        ("report.title", "report.desc"),
+    ] {
+        let whole = format!("{}\n{}", t!(title), t!(desc));
+        assert!(texts.contains(&&*whole), "{whole:?} isn't in {texts:?}");
+    }
+    let auto = t!("update.auto");
+    assert!(texts.iter().any(|x| x.lines().next() == Some(&*auto)));
+    assert!(texts.contains(&&*t!("report.what")), "{texts:?}");
+    assert!(texts.contains(&report), "{texts:?}");
+}
+
+/// The switches of the View options flyout and the key beside one are text a reader reaches, like
+/// a settings row's (#2507).
+#[gpui::test]
+fn the_view_options_are_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    click_drawn(cx, "view-options");
+    let t = tree(cx);
+    let texts = texts(&t);
+    let switches: Vec<&str> = nodes(&t)
+        .filter(|n| role(n) == "Switch")
+        .map(label)
+        .collect();
+    assert!(!switches.is_empty(), "the flyout is open");
+    for switch in switches {
+        assert!(
+            texts.iter().any(|x| x.lines().next() == Some(switch)),
+            "{switch} isn't in {texts:?}"
+        );
+    }
+    let key = cx
+        .update(|_, cx| crate::commands::key_now("toggle_hidden", cx))
+        .expect("it has a key");
+    assert!(texts.contains(&key.as_str()), "{key} isn't in {texts:?}");
+}
+
+/// The keys under the search panel's scopes, and what the chosen one does, are text a reader
+/// reaches (#2507).
+#[gpui::test]
+fn the_search_panel_is_text_a_reader_reaches(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.dispatch_action(FocusFilter);
+    cx.simulate_keystrokes("alt-down");
+    let t = tree(cx);
+    let texts = texts(&t);
+    for id in ["focus_filter", "focus_search", "focus_computer_search"] {
+        let key = cx
+            .update(|_, cx| crate::commands::key_now(id, cx))
+            .expect("it has a key");
+        assert!(texts.contains(&key.as_str()), "{key} isn't in {texts:?}");
+    }
+    assert!(texts.contains(&&*t!("scope.here_hint")), "{texts:?}");
 }
 
 /// From the pane row, the keyboard goes to `name` (Right from the first button).
@@ -1820,8 +2038,8 @@ fn choice(cx: &mut VisualTestContext) -> (String, String, String) {
 }
 
 /// The Sort flyout from the keyboard: Enter on Sort opens it with the focus on the column sorted
-/// by, read as a checked radio button; Down moves to the next column, Enter sorts by it, and Esc
-/// closes the flyout and goes back to the Sort button (#322).
+/// by, read as a checked radio button; the arrows go to the columns below and beside it, Enter
+/// sorts by the one they are on, and Esc closes the flyout and goes back to the Sort button (#322).
 #[gpui::test]
 fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
@@ -1845,6 +2063,10 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the focus is on the column sorted by"
     );
     cx.simulate_keystrokes("down");
+    assert_eq!(choice(cx).1, t!("col.type"), "Down: the one below");
+    cx.simulate_keystrokes("right");
+    assert_eq!(choice(cx).1, t!("col.size"), "Right: the one beside it");
+    cx.simulate_keystrokes("up");
     assert_eq!(
         choice(cx),
         (
@@ -1852,7 +2074,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
             modified.clone(),
             "False".to_owned()
         ),
-        "Down moves to the next one"
+        "Up: straight above"
     );
     press(cx, "enter");
     assert_eq!(
@@ -1866,8 +2088,7 @@ fn the_sort_flyout_works_from_the_keyboard(cx: &mut TestAppContext) {
         "the flyout stays, the focus too"
     );
     cx.simulate_keystrokes("end");
-    // The row that opens where folders go.
-    assert_eq!(choice(cx).1, t!("settings.folders"), "End: the last");
+    assert_eq!(choice(cx).1, t!("sort.subfolders"), "End: the last");
     cx.simulate_keystrokes("escape");
     assert!(
         !view.update(cx, |v, _| v.sort_options.is_open()),
@@ -1908,29 +2129,26 @@ fn read_focused(cx: &mut VisualTestContext) -> (String, String, String) {
     )
 }
 
-/// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row, Down
-/// comes to the one in use and Left and Right go between them. "Group by" and "Folders" are read
-/// with their current choice and as opening something; Right (or Enter) opens the submenu on that
-/// choice, a pick there leaves it open, and Esc or Left go back to the row, which reads the new
-/// choice. Esc again closes the flyout and goes back to the Sort button.
+/// The Sort flyout's rows from the keyboard (#322): Ascending and Descending are one row above the
+/// columns, Up comes to the one in use and Left and Right go between them; so are the groupings
+/// and where folders go. "Other" is read as opening something; Right (or Enter) opens its submenu,
+/// a pick there leaves it open, and Esc or Left go back to it, read as the column picked by then. Space
+/// checks the box for subfolders. Esc again closes the flyout and goes back to the Sort button.
 #[gpui::test]
-fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
+fn the_sort_flyouts_rows_and_submenu_work_from_the_keyboard(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
     let sort = t!("view.sort").into_owned();
     row_to(cx, &sort);
     press(cx, "enter");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     let columns = view.update(cx, |v, _| v.sort_columns().len());
-    for _ in 1..columns {
-        cx.simulate_keystrokes("down");
-    }
     let radio = |name: &str, on: bool| {
         let on = if on { "True" } else { "False" };
         ("RadioButton".to_owned(), name.to_owned(), on.to_owned())
     };
     let ascending = t!("settings.ascending").into_owned();
     let descending = t!("settings.descending").into_owned();
-    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("up");
     assert_eq!(read_focused(cx), radio(&ascending, true), "the one in use");
     cx.simulate_keystrokes("right");
     assert_eq!(
@@ -1941,31 +2159,35 @@ fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
     press(cx, "space");
     assert!(!view.update(cx, |v, _| v.sort.ascending), "Space picks it");
 
-    let group_by = t!("menu.group_by").into_owned();
     let none = t!("menu.group_none").into_owned();
-    let combo =
-        |name: &str, value: &str| ("ComboBox".to_owned(), name.to_owned(), value.to_owned());
+    for _ in 0..columns.div_ceil(2) {
+        cx.simulate_keystrokes("down");
+    }
+    assert_eq!(read_focused(cx).1, t!("preview.duration"), "the last row");
     cx.simulate_keystrokes("down");
-    assert_eq!(
-        read_focused(cx),
-        combo(&group_by, &none),
-        "Down: the next row"
-    );
+    assert_eq!(read_focused(cx), radio(&none, true), "Down: the next row");
+    cx.simulate_keystrokes("right right");
+    let other = t!("menu.group_other").into_owned();
+    assert_eq!(read_focused(cx), radio(&other, false));
     assert_eq!(focused_node(cx)["aria"]["expanded"], Value::Bool(false));
     cx.simulate_keystrokes("right");
-    assert_eq!(read_focused(cx), radio(&none, true), "on the choice in use");
+    let name = t!("col.name").into_owned();
+    assert_eq!(read_focused(cx), radio(&name, false), "into the submenu");
     assert_eq!(
-        named_as(&tree(cx), "ComboBox", &group_by)["aria"]["expanded"],
+        named_as(&tree(cx), "RadioButton", &other)["aria"]["expanded"],
         Value::Bool(true),
         "read as open"
     );
-    // None, Same as sort, Name.
-    cx.simulate_keystrokes("down down");
-    let name = t!("col.name").into_owned();
+    cx.simulate_keystrokes("right");
+    let modified = t!("col.modified").into_owned();
     press(cx, "enter");
     let grouping = view.update(cx, |v, _| v.group_choice());
-    assert!(grouping.on && grouping.by == Some(arke_core::SortColumn::Name));
-    assert_eq!(read_focused(cx), radio(&name, true), "the submenu stays");
+    assert!(grouping.on && grouping.by == Some(arke_core::SortColumn::Modified));
+    assert_eq!(
+        read_focused(cx),
+        radio(&modified, true),
+        "the submenu stays"
+    );
     cx.simulate_keystrokes("end");
     assert_eq!(read_focused(cx).1, t!("menu.folders_own_group"));
     cx.simulate_keystrokes("escape");
@@ -1973,16 +2195,37 @@ fn the_sort_flyouts_submenus_work_from_the_keyboard(cx: &mut TestAppContext) {
         view.update(cx, |v, _| v.sort_options.is_open()),
         "Esc: one level"
     );
-    assert_eq!(read_focused(cx), combo(&group_by, &name), "back on the row");
-
-    let folders = t!("settings.folders").into_owned();
-    cx.simulate_keystrokes("down");
-    let first = t!("settings.folders_first").into_owned();
-    assert_eq!(read_focused(cx), combo(&folders, &first));
+    assert_eq!(read_focused(cx), radio(&modified, true), "back on it");
+    assert_eq!(focused_node(cx)["aria"]["expanded"], Value::Bool(false));
     press(cx, "enter");
-    assert_eq!(read_focused(cx), radio(&first, true), "Enter opens it too");
+    assert_eq!(
+        read_focused(cx),
+        radio(&modified, true),
+        "Enter opens it too, on the column in use"
+    );
     cx.simulate_keystrokes("left");
-    assert_eq!(read_focused(cx).1, folders, "Left: back");
+    assert_eq!(read_focused(cx).1, name, "Left: the column beside it");
+    cx.simulate_keystrokes("left");
+    assert_eq!(
+        focused_node(cx)["aria"]["expanded"],
+        Value::Bool(false),
+        "Left again: back"
+    );
+
+    cx.simulate_keystrokes("down");
+    let follow = t!("sort.folders_follow").into_owned();
+    assert_eq!(read_focused(cx), radio(&follow, true), "where folders go");
+    cx.simulate_keystrokes("down");
+    let subfolders = t!("sort.subfolders").into_owned();
+    let check = |on: &str| ("CheckBox".to_owned(), subfolders.clone(), on.to_owned());
+    assert_eq!(read_focused(cx), check("False"));
+    press(cx, "space");
+    assert_eq!(read_focused(cx), check("True"));
+    assert_eq!(
+        view.update(cx, |v, cx| v.for_subfolders(cx)),
+        Some(true),
+        "Space checks it"
+    );
     cx.simulate_keystrokes("escape");
     assert!(!view.update(cx, |v, _| v.sort_options.is_open()));
     assert_eq!(focused(&tree(cx)), ("Button".to_owned(), sort));
@@ -2009,13 +2252,14 @@ fn the_sort_flyout_scrolls_in_a_low_window(cx: &mut TestAppContext) {
     };
     check(cx, "sort-flyout");
     cx.simulate_keystrokes("end");
-    check(cx, "sort-submenu-folders");
-    cx.simulate_keystrokes("up right");
+    check(cx, "for-subfolders");
+    // Where folders go, the groupings on the one in use, then "Other" and into its submenu.
+    cx.simulate_keystrokes("up up right right right");
     check(cx, "sort-submenu");
     cx.simulate_keystrokes("end");
     check(cx, "folders-own-group");
     cx.simulate_keystrokes("home");
-    check(cx, "group-off");
+    check(cx, "group-by-name");
     assert!(outside.is_empty(), "\n{}", outside.join("\n"));
 }
 
@@ -2166,6 +2410,7 @@ fn ws_menu(cx: &mut VisualTestContext) -> Option<Vec<String>> {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn the_home_menu_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
+    use_vertical_tabs(cx);
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
 
@@ -2422,9 +2667,18 @@ fn a_text_box_edit_menu_opened_with_the_mouse_is_read_as_focused(cx: &mut TestAp
         first.0, "MenuItem",
         "a row of the edit menu is focused: {first:?}"
     );
+    // Each row is read with its keys (#1842).
+    let keys = |cx: &mut VisualTestContext| focused_node(cx)["aria"]["keyboard_shortcut"].clone();
+    let first_keys = keys(cx);
+    assert!(first_keys.is_string(), "{first_keys}");
     cx.simulate_keystrokes("down");
     let next = focused(&tree(cx));
     assert_eq!(next.0, "MenuItem", "{next:?}");
+    let next_keys = keys(cx);
+    assert!(
+        next_keys.is_string() && next_keys != first_keys,
+        "{next_keys}"
+    );
     cx.simulate_keystrokes("escape");
     assert!(input.read_with(cx, |i, _| i.menu_rows().is_none()));
     assert_eq!(
@@ -2690,6 +2944,7 @@ fn the_tab_menu_rows_tell_their_access_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_letter_runs_its_row_of_the_home_menu(cx: &mut TestAppContext) {
+    use_vertical_tabs(cx);
     let (ws, cx) = window(cx);
     home_on_the_first_card(cx);
     cx.simulate_keystrokes("shift-f10");

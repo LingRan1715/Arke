@@ -1,5 +1,10 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: the sidebar and the Home page.
 
+use super::kit::change as change_settings;
 use super::*;
 
 #[gpui::test]
@@ -211,15 +216,7 @@ fn home_lists_the_ten_most_recent_files(cx: &mut TestAppContext) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn activation_reads_the_recent_items_only_when_they_changed(cx: &mut TestAppContext) {
     fn wait(cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&mut VisualTestContext) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            cx.run_until_parked();
-            if done(cx) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{what}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        super::wait(cx, what, done);
     }
     /// Another program in front, then Arke again; what that started on threads is done.
     fn come_back(cx: &mut VisualTestContext) {
@@ -347,6 +344,88 @@ fn a_drive_plugged_in_shows_in_the_sidebar(cx: &mut TestAppContext) {
     wait_until(cx, &view, "the drive gone", |v| !has_usb(v));
 }
 
+/// Places are named as they are read, so another language reads them again.
+#[gpui::test]
+fn places_are_named_in_the_new_language(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\d");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    let store = cx.cx.update(crate::settings::SettingsStore::global);
+    cx.cx
+        .update(|cx| crate::follow_settings::follow_language_setting(&store, cx));
+    cx.run_until_parked();
+
+    // What the system calls it now.
+    shell.extra_places.lock().push(Place {
+        label: "Bureau".into(),
+        path: PathBuf::from(r"C:\Users\me\Desktop"),
+        kind: PlaceKind::Folder(KnownFolder::Desktop),
+    });
+    store.update(cx, |s, cx| {
+        s.update(
+            |st| st.language = crate::settings::Language::of("fr").unwrap(),
+            cx,
+        );
+    });
+    wait_until(cx, &view, "the name in the new language", |v| {
+        v.places.iter().any(|p| p.label == "Bureau")
+    });
+}
+
+/// #1667: Home's network cards tell how full a mapped drive is, as the sidebar does; one whose
+/// server hasn't told has its name only.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn home_tells_how_full_a_network_drive_is(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (free, total) = (3 << 30, 8 << 30);
+    for (letter, space) in [("P", Some((free, total))), ("S", None)] {
+        shell.extra_places.lock().push(Place {
+            label: format!("share ({letter}:)"),
+            path: PathBuf::from(format!(r"{letter}:\")),
+            kind: PlaceKind::Drive {
+                remote: true,
+                space,
+            },
+        });
+    }
+    let (_ws, cx) = setup_workspace_with(cx, fs, shell, r"C:\t");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1600.)));
+    screen::connect(cx);
+    open_home(cx, false);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let cards = loop {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let cards: Vec<String> = screen::Screen::read(cx)
+            .in_order()
+            .into_iter()
+            .filter(|n| n.role() == "Button" && n.element().contains("\"home-net\""))
+            .map(|n| n.label().to_owned())
+            .collect();
+        if cards.len() == 2 {
+            break cards;
+        }
+        assert!(Instant::now() < deadline, "Home lists {cards:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let told = t!(
+        "home.space",
+        free = arke_core::format::format_size(free),
+        total = arke_core::format::format_size(total)
+    )
+    .into_owned();
+    assert!(cards[0].contains(&told), "{cards:?}, {told}");
+    assert!(
+        cards[1].contains("(S:)") && !cards[1].contains(','),
+        "{cards:?}"
+    );
+}
+
 /// #1713: Home's drives list the phones too, after the drives as This PC does, and a phone
 /// plugged in or pulled out while Home is open comes and goes with the same reload the sidebar
 /// takes (no polling).
@@ -416,16 +495,6 @@ fn home_lists_phones_with_the_drives_and_follows_them(cx: &mut TestAppContext) {
     wait(cx, "the phone gone", &|now| {
         !now.iter().any(|n| n == "Pixel 9")
     });
-}
-
-fn change_settings(
-    cx: &mut VisualTestContext,
-    f: impl FnOnce(&mut crate::settings::Settings) + 'static,
-) {
-    cx.update(|_, cx| {
-        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx));
-    });
-    cx.run_until_parked();
 }
 
 /// What the sidebar's tree lists under `dir` now, once it was listed.
@@ -519,15 +588,11 @@ fn a_pinned_folder_without_subfolders_has_no_arrow_from_the_start(cx: &mut TestA
     let (a, b) = (PathBuf::from(r"C:\p\a"), PathBuf::from(r"C:\p\b"));
     let pins = vec![a.clone(), b.clone()];
     change_settings(cx, move |st| st.pinned = pins);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !ws.update(cx, |ws, cx| ws.sidebar().read(cx).tree().is_leaf(&a)) {
-        assert!(
-            Instant::now() < deadline,
-            "the pinned folder with only a file in it still has its arrow"
-        );
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait(
+        cx,
+        "the pinned folder with only a file in it still has its arrow",
+        |cx| ws.update(cx, |ws, cx| ws.sidebar().read(cx).tree().is_leaf(&a)),
+    );
     assert!(
         !ws.update(cx, |ws, cx| ws.sidebar().read(cx).tree().is_leaf(&b)),
         "a folder with a subfolder keeps it"
@@ -540,6 +605,7 @@ fn a_pinned_folder_without_subfolders_has_no_arrow_from_the_start(cx: &mut TestA
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_opened_from_home_selects_nothing(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\w", vec![dir("a"), dir("b")]);
     fs.insert_dir(r"C:\w\a", vec![file("f.txt", 1)]);
@@ -563,6 +629,7 @@ fn a_folder_opened_from_home_selects_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_that_fails_to_open_from_home_leaves_home(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\w", vec![dir("a")]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\w");
@@ -587,4 +654,71 @@ fn a_folder_that_fails_to_open_from_home_leaves_home(cx: &mut TestAppContext) {
             [arke_core::Location::Folder(PathBuf::from(r"C:\w"))]
         );
     });
+}
+
+/// A disc is a browse target, including media that offer to run setup.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "Windows drive letters")]
+fn opening_an_autorun_disc_only_browses_its_files(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\w", vec![file("a.txt", 1)]);
+    fs.insert_dir(r"E:\", vec![file("autorun.inf", 1)]);
+    fs.insert_dir(r"F:\", vec![file("song.mp3", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    shell.optical_drives.lock().push(PathBuf::from(r"E:\"));
+    // The fake shell lists no drive of its own.
+    for (label, root) in [("Setup (E:)", r"E:\"), ("Songs (F:)", r"F:\")] {
+        shell.extra_places.lock().push(Place {
+            label: label.into(),
+            path: PathBuf::from(root),
+            kind: PlaceKind::Drive {
+                remote: false,
+                space: None,
+            },
+        });
+    }
+    let (ws, cx) = setup_workspace_with(cx, fs, Arc::clone(&shell), r"C:\w");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\w"));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1600.)));
+    screen::connect(cx);
+    open_home(cx, false);
+    // Presses the drive card `label` on Home, once Home lists it.
+    let press = |cx: &mut VisualTestContext, label: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let id = screen::Screen::read(cx)
+                .in_order()
+                .into_iter()
+                .find(|n| n.element().contains("\"home-drive\"") && n.label() == label)
+                .map(|n| n.id());
+            if let Some(id) = id {
+                cx.simulate_a11y_action(id, gpui::AccessibleAction::Click);
+                cx.run_until_parked();
+                return;
+            }
+            assert!(Instant::now() < deadline, "Home doesn't list {label}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    press(cx, "Setup (E:)");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(
+        cx,
+        &view,
+        "AutoRun media opens as a directory",
+        loaded(r"E:\"),
+    );
+    assert!(shell.programs_run.lock().is_empty());
+    assert!(shell.program_runs.lock().is_empty());
+    open_home(cx, false);
+    shell.optical_drives.lock().push(PathBuf::from(r"F:\"));
+    press(cx, "Songs (F:)");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "the disc opens", loaded(r"F:\"));
+    assert!(shell.programs_run.lock().is_empty());
+    assert!(shell.program_runs.lock().is_empty());
 }

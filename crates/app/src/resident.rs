@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Running in the background with no window (tray only, or autostart at sign-in): Arke gives back
 //! what it doesn't need until a window opens again.
 //!
@@ -49,7 +53,11 @@ pub(crate) fn watch(cx: &mut App) {
         }
     })
     .detach();
-    cx.observe_new(|_: &mut Workspace, _, _| leave()).detach();
+    cx.observe_new(|_: &mut Workspace, _, cx| {
+        cx.default_global::<GpuRelease>().cache_timer = None;
+        leave();
+    })
+    .detach();
 }
 
 /// No window is open: free caches and lower the process's priority.
@@ -60,11 +68,15 @@ pub(crate) fn enter(cx: &mut App) {
     // What changed of the session goes into its file (`session_state.rs`): Arke may stay in the
     // background for days.
     crate::session_state::save_soon(cx);
-    crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow);
+    let delay = crate::settings::SettingsStore::try_global(cx)
+        .map_or_else(crate::settings::studio::CacheRelease::default, |s| {
+            s.read(cx).settings.studio.release
+        });
+    schedule_cache_release(delay, cx);
     crate::platform::sys::set_background_priority(true);
     // What Arke put on the clipboard stops depending on it (#1888).
     crate::platform::sys::before_background();
-    log::info!("no window open: freed caches, lowered memory priority, EcoQoS on");
+    log::info!("no window open: cache policy {delay:?}, lowered memory priority, EcoQoS on");
     release_gpu_when_idle(cx);
 }
 
@@ -99,12 +111,37 @@ pub(crate) fn is_resident() -> bool {
 struct GpuRelease {
     /// Follows the file operations that still run with no window, to tell it once they are done.
     waiting: Option<Subscription>,
+    cache_timer: Option<gpui::Task<()>>,
     /// Tests: how many times the renderer was told.
     #[cfg(test)]
     released: usize,
 }
 
 impl Global for GpuRelease {}
+
+/// The timer belongs to a single spell in the background. Memory pressure and GPU release
+/// are independent: a pending timer must never keep graphics resources or operations alive.
+fn schedule_cache_release(policy: crate::settings::studio::CacheRelease, cx: &mut App) {
+    cx.default_global::<GpuRelease>().cache_timer = None;
+    match policy.minutes() {
+        None => {}
+        Some(0) => crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow),
+        Some(minutes) => {
+            let delay = cx
+                .background_executor()
+                .timer(std::time::Duration::from_secs(minutes * 60));
+            let timer = cx.spawn(async move |cx| {
+                delay.await;
+                cx.update(|cx| {
+                    if RESIDENT.load(Ordering::Acquire) && cx.windows().is_empty() {
+                        crate::droppable::drop_all(cx, crate::droppable::Reason::NoWindow);
+                    }
+                });
+            });
+            cx.default_global::<GpuRelease>().cache_timer = Some(timer);
+        }
+    }
+}
 
 /// No window is open: once no file operation runs either, the renderer is told the GPU isn't
 /// needed. One that needs the user (a conflict, a failure) opens a window, which finds the device

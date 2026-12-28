@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Quick Look's video player (#37). A video Quick Look shows is played in a video host
 //! (`video_host.rs`, through [`crate::shell::Shell::open_video`]); its frames come back as a ring
 //! of shared textures GPUI draws as a surface, letterboxed in black.
@@ -37,7 +41,6 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Stateful, WeakEntity, Window, canvas, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, size, svg,
 };
-use rust_i18n::t;
 
 use super::Preview;
 use super::pane::PreviewPane;

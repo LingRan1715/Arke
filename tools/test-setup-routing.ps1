@@ -11,13 +11,22 @@ $folder = Join-Path $parent "setup-check-$id"
 New-Item -ItemType Directory -Path $folder | Out-Null
 try {
     $begin = $source.IndexOf('function MachineInstalled:')
-    $end = $source.IndexOf('function NextButtonClick(')
+    $end = $source.IndexOf('#include "setup-version.iss"')
     if ($begin -lt 0 -or $end -le $begin) { throw 'Setup routing functions missing' }
     $routing = $source.Substring($begin, $end - $begin)
     $routing = $routing.Replace('RegKeyExists(', 'TestKey(').Replace('RegQueryStringValue(', 'TestValue(')
     $routing = $routing.Replace('ExecAsOriginalUser(', 'TestOriginal(').Replace('ShellTestOriginal(', 'TestShell(')
     $routing = $routing.Replace('TaskDialogMsgBox(', 'TestDialog(').Replace('MsgBox(', 'TestError(')
     $routing = $routing.Replace('InitializeSetup:', 'StartAllowed:').Replace('not IsAdminInstallMode', 'False')
+    $first = $source.IndexOf('function RemovalAllowed:')
+    $last = $source.IndexOf('procedure CurUninstallStepChanged(')
+    if ($first -lt 0 -or $last -le $first) { throw 'Uninstall guard missing' }
+    $removal = $source.Substring($first, $last - $first)
+    $removal = $removal.Replace('InitializeUninstall:', 'CanRemove:').Replace('{app}', '{src}')
+    $removal = $removal.Replace('ProtectedInstall', 'Trusted').Replace('NormalPath(Tool)', 'HasHelper')
+    $removal = $removal.Replace('Exec(Tool,', 'TestRemoval(Tool,').Replace('UninstallSilent', 'SilentRemoval').Replace('MsgBox(', 'TestError(')
+    $removal = $removal.Replace("HasParam('/FROMAPP')", 'FromApplication')
+    if ($removal -match '\b(?:Exec|ShellExec|ExecAsOriginalUser|MsgBox)\(') { throw 'Unstubbed operation in removal test' }
     $messages = ($source -split '\[CustomMessages\]')[1].Split('[Tasks]')[0]
     $messages = ($messages -split '\r?\n' | Where-Object { $_ -like 'en.*' }) -join [Environment]::NewLine
     $script = @'
@@ -43,6 +52,8 @@ var
   Personal, Original, Machine, ErrorShown, OriginalFailed, Upgrading: Boolean;
   CheckExe, Notice, Opened: String;
   Button: Integer;
+  Trusted, HasHelper, CanLaunch, SilentRemoval, FromApplication: Boolean;
+  CheckResult, Checks: Integer;
 
 function TestKey(Root: Integer; Key: String): Boolean;
 begin
@@ -71,7 +82,15 @@ procedure TestShell(Verb, Target, Params, Dir: String; Show: Integer; Wait: TExe
 begin
   Opened := Target;
 end;
+function TestRemoval(FileName, Params, Dir: String; Show: Integer; Wait: TExecWait; var Code: Integer): Boolean;
+begin
+  Checks := Checks + 1;
+  Code := CheckResult;
+  Result := CanLaunch and (CompareText(FileName, AddBackslash(Dir) + 'limen-recovery.exe') = 0)
+            and (Params = '--check-removal') and (Show = SW_HIDE) and (Wait = ewWaitUntilTerminated);
+end;
 @ROUTING@
+@REMOVAL@
 procedure Expect(Condition: Boolean; LabelText: String);
 begin
   if not Condition then RaiseException(LabelText);
@@ -88,10 +107,10 @@ begin
     Expect(CheckDirectory(TestDir, False) = '', 'bundled directory check');
     Expect(not DirExists(TestDir), 'preview must not create files');
     Expect(CheckDirectory(ExpandConstant('{tmp}'), False) <> '', 'unsafe directory');
-    Expect(IsFirstInstall and not ShouldSkipPage(wpSelectTasks), 'first install offers shortcut');
+    Expect(IsFirstInstall and not ShouldSkipPage(wpSelectDir) and ShouldSkipPage(wpSelectTasks), 'one installation page');
     Machine := True;
     Upgrading := MachineInstalled;
-    Expect(not IsFirstInstall and ShouldSkipPage(wpSelectTasks), 'upgrade leaves shortcuts alone');
+    Expect(not IsFirstInstall and not ShouldSkipPage(wpSelectDir) and ShouldSkipPage(wpSelectTasks), 'one upgrade page');
     Expect(StartAllowed and (Notice = ''), 'machine-only update');
     Expect(RegisteredDir('D:\Apps\Arke'), 'reuse custom location');
     Expect(CheckDirectory('C:\Other', False) = CustomMessage('WrongDir'), 'reject redirect');
@@ -109,6 +128,21 @@ begin
     Expect(not StartAllowed and (Pos('https://github.com/', Opened) = 1), 'original account');
     OriginalFailed := True;
     Expect(not StartAllowed and ErrorShown, 'failed scope check');
+    ErrorShown := False;
+    Expect(not CanRemove and ErrorShown and (Checks = 0), 'untrusted uninstall directory');
+    Trusted := True;
+    Expect(not CanRemove and (Checks = 0), 'missing recovery helper');
+    HasHelper := True;
+    Expect(not CanRemove and (Checks = 1), 'failed account check launch');
+    CanLaunch := True;
+    CheckResult := 1;
+    ErrorShown := False;
+    SilentRemoval := True;
+    Expect(not CanRemove and not ErrorShown and (Checks = 2), 'silent uninstall with dependencies');
+    FromApplication := True;
+    Expect(not CanRemove and ErrorShown and (Checks = 3), 'show a reason when started by a user');
+    CheckResult := 0;
+    Expect(CanRemove and (Checks = 4), 'account check complete');
     SaveStringToFile(Report, 'ok', False);
   except
     SaveStringToFile(Report, GetExceptionMessage, False);
@@ -116,6 +150,7 @@ begin
 end;
 '@
     $script = $script.Replace('@MESSAGES@', $messages).Replace('@ROUTING@', $routing)
+    $script = $script.Replace('@REMOVAL@', $removal)
     $script = $script.Replace('@BINARY@', $binary).Replace('@ID@', $id)
     $file = Join-Path $folder 'probe.iss'
     Set-Content -LiteralPath $file -Value $script -Encoding UTF8
@@ -124,7 +159,7 @@ end;
     $proc = Start-Process -FilePath (Join-Path $folder 'probe.exe') -WindowStyle Hidden -PassThru -Wait -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LAUNCH'
     $result = Get-Content -LiteralPath (Join-Path $folder 'result.txt') -Raw
     if ($result -ne 'ok') { throw "Setup probe failed at $result" }
-    'Setup routing passed, including the bundled read-only path check and silent migration dialog dispatch.'
+    'Setup routing passed, including read-only path, silent migration and simulated uninstall dependencies.'
 } finally {
     $resolved = (Resolve-Path -LiteralPath $folder).ProviderPath
     if ($resolved -eq (Join-Path $parent "setup-check-$id")) {

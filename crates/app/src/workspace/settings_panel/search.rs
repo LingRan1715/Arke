@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings search (#400): the box in the Settings title bar finds settings on every page.
 //!
 //! The index is not a list of its own: while a query is typed, every settings row the pages build
@@ -20,9 +24,9 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Entity, Focusable as _, SharedString,
     Subscription, Window, canvas, div, point, prelude::*, px, svg,
 };
-use rust_i18n::t;
 
 use super::SettingsPanel;
+use super::registry::{PAGES, PageId};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::text_input::{InputEvent, TextInput};
@@ -56,8 +60,37 @@ struct Flash {
     serial: usize,
 }
 
+/// Cache just the text of static settings for the current search. Keeping the
+/// elements themselves would retain popup callbacks, input controls and focus.
+struct Catalog {
+    locale: String,
+    rows: Vec<Row>,
+}
+
+fn stable(page: PageId) -> bool {
+    use PageId as P;
+    matches!(
+        page,
+        P::Appearance
+            | P::Startup
+            | P::Browsing
+            | P::TabsWindows
+            | P::SidebarHome
+            | P::FileOps
+            | P::General
+            | P::ContextMenu
+            | P::Tray
+            | P::Transfers
+            | P::Performance
+            | P::Thresholds
+            | P::QuickPreview
+            | P::License
+    )
+}
+
 /// The search box and what it found.
 pub(super) struct Search {
+    catalog: RefCell<Option<Catalog>>,
     pub(super) input: Entity<TextInput>,
     _input: Subscription,
     /// The hit Enter goes to.
@@ -79,6 +112,7 @@ impl Search {
         Self {
             input,
             _input: subscription,
+            catalog: RefCell::default(),
             cursor: 0,
             hits: Rc::default(),
             flash: None,
@@ -89,12 +123,47 @@ impl Search {
 
     /// The typed query, trimmed; empty shows the pages.
     pub(super) fn query(&self, cx: &App) -> String {
-        self.input.read(cx).committed_text().trim().to_owned()
+        self.input.read(cx).query_text().trim().to_owned()
     }
 
     /// Starts noting rows for this frame: all of them while `query` is typed, and the row to
     /// light while `category` (the page shown) is the one a hit went to.
+    pub(super) fn invalidate(&self) {
+        self.catalog.take();
+    }
+
+    /// Changes to services, downloads, recent items and other runtime status
+    /// can happen without a preference change. Rebuild those rows every time.
+    pub(super) fn collect(&self, mut draw: impl FnMut(PageId)) -> Vec<Row> {
+        let locale = rust_i18n::locale();
+        let mut catalog = self.catalog.borrow_mut();
+        let cached = catalog.as_ref().filter(|c| c.locale == *locale);
+        for (ix, def) in PAGES.iter().enumerate() {
+            if cached.is_none() || !stable(def.id) {
+                page(ix);
+                draw(def.id);
+            }
+        }
+        let mut rows = finish();
+        if let Some(cached) = cached {
+            rows.extend_from_slice(&cached.rows);
+        } else {
+            *catalog = Some(Catalog {
+                locale: locale.to_string(),
+                rows: rows
+                    .iter()
+                    .filter(|row| stable(PAGES[row.page].id))
+                    .cloned()
+                    .collect(),
+            });
+        }
+        rows
+    }
+
     pub(super) fn begin(&self, query: &str, category: usize) {
+        if query.is_empty() {
+            self.invalidate();
+        }
         let target = self
             .flash
             .as_ref()
@@ -247,9 +316,9 @@ where
                 .size_full()
                 .child(
                     canvas(
-                        |bounds, window, _| {
+                        |bounds, window, cx| {
                             if REVEAL.replace(false) {
-                                crate::keynav::show(bounds, window);
+                                super::performance::reveal(bounds, window, cx);
                             }
                         },
                         |_, (), _, _| {},
@@ -315,9 +384,9 @@ fn matches(rows: &[Row], query: &str, english: &dyn Fn(&str) -> Vec<String>) -> 
             all.push('\n');
             // A locale key: its words in the UI language, and in English (#1118).
             if word.starts_with("settings.") {
-                all.push_str(&rust_i18n::t!(*word).to_lowercase());
+                all.push_str(&t!(*word).to_lowercase());
                 all.push('\n');
-                all.push_str(&rust_i18n::t!(*word, locale = "en").to_lowercase());
+                all.push_str(&t!(*word, locale = "en").to_lowercase());
             } else {
                 all.push_str(word);
             }
@@ -573,6 +642,7 @@ impl SettingsPanel {
                 self.search.cursor = 0;
                 self.search.flash = None;
                 // The hits start at the top, whatever the page was scrolled to.
+                self.flow.wheel.stop();
                 self.scroll.set_offset(point(px(0.), px(0.)));
             }
             InputEvent::Confirm => {
@@ -650,9 +720,20 @@ impl SettingsPanel {
         let Some(hit) = self.search.hits.borrow().get(ix).cloned() else {
             return;
         };
-        self.category = hit.page;
+        self.show_category(hit.page, cx);
+        if hit.page == PageId::Appearance.ix() {
+            if hit.title.as_ref() == t!("settings.accent") {
+                self.expanded.remove("accent-fold");
+            }
+            #[cfg(windows)]
+            if hit.title.as_ref() == t!("studio.eyedropper") {
+                self.expanded.remove("accent-fold");
+                self.expanded.insert(super::appearance::CUSTOM);
+            }
+        }
         self.dropdown = None;
         crate::components::Switch::settle();
+        self.flow.wheel.stop();
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.search.jumps += 1;
         self.search.flash = (!hit.whole_page).then(|| Flash {

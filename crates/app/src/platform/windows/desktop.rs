@@ -1,12 +1,21 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Defer right presses on the shell desktop only. The hook records coordinates;
 //! the selection worker resolves them against the Explorer desktop view.
 mod gesture;
+mod health;
 use crate::shell::WindowRef;
 use arke_platform::windows::desktop_view as view;
 use gesture::Press;
 use std::{
     cell::{Cell, OnceCell},
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -22,14 +31,16 @@ use windows::Win32::{
             SORTCOLUMN, SVGIO_SELECTION, SVSI_EDIT, ShellExecuteW,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, DispatchMessageW, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-            GetCursorPos, GetMessageW, GetParent, GetShellWindow, GetWindow, GetWindowLongW,
-            GetWindowRect, GetWindowThreadProcessId, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
-            MSG, MSLLHOOKSTRUCT, MessageBoxW, PM_NOREMOVE, PeekMessageW, PostMessageW,
-            PostThreadMessageW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-            SetForegroundWindow, SetWindowLongW, SetWindowPos, SetWindowsHookExW,
-            UnhookWindowsHookEx, WH_MOUSE_LL, WM_APP, WM_CONTEXTMENU, WM_MOUSEMOVE, WM_QUIT,
-            WM_RBUTTONDOWN, WM_RBUTTONUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WindowFromPoint,
+            CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CallNextHookEx, ChildWindowFromPointEx,
+            DispatchMessageW, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetCursorPos,
+            GetMessageW, GetParent, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect,
+            GetWindowThreadProcessId, IsWindowVisible, KillTimer, MB_ICONINFORMATION, MB_OK,
+            MB_SETFOREGROUND, MSG, MSLLHOOKSTRUCT, MessageBoxW, PM_NOREMOVE, PeekMessageW,
+            PostMessageW, PostThreadMessageW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
+            SWP_SHOWWINDOW, SetForegroundWindow, SetTimer, SetWindowLongW, SetWindowPos,
+            SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_APP, WM_CONTEXTMENU,
+            WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WS_EX_APPWINDOW,
+            WS_EX_TOOLWINDOW, WindowFromPoint,
         },
     },
 };
@@ -46,7 +57,7 @@ pub(crate) fn info(msg: &str) {
         MessageBoxW(
             None,
             PCWSTR(s.as_ptr()),
-            w!("Arke"),
+            w!("Limen"),
             MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
         );
     }
@@ -68,12 +79,35 @@ impl Click {
 // Windows delivers low-level callbacks to the installing thread. Each time the
 // setting is turned on it gets a fresh queue, independent of any earlier listener.
 struct Pending {
-    tx: flume::Sender<Click>,
-    stale: flume::Receiver<Click>,
+    tx: flume::Sender<Ticket>,
+    stale: flume::Receiver<Ticket>,
+    latest: Arc<AtomicU64>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Ticket {
+    pub click: Click,
+    serial: u64,
+    latest: Arc<AtomicU64>,
+}
+
+impl Ticket {
+    pub(crate) fn current(&self) -> bool {
+        self.serial == self.latest.load(Ordering::Acquire) && !self.click.expired()
+    }
 }
 
 impl Pending {
+    fn supersede(&self) {
+        self.latest.fetch_add(1, Ordering::Release);
+    }
+
     fn push(&self, click: Click) {
+        let click = Ticket {
+            click,
+            serial: self.latest.load(Ordering::Acquire),
+            latest: Arc::clone(&self.latest),
+        };
         // Only the hook produces events. Never wait behind an Explorer selection read.
         if let Err(flume::TrySendError::Full(click)) = self.tx.try_send(click) {
             let _ = self.stale.try_recv();
@@ -88,12 +122,71 @@ thread_local! {
 }
 
 fn desktop_list(p: POINT) -> Option<isize> {
+    desktop_hit(p).0
+}
+
+// A closing popup can disappear between WindowFromPoint and the class/parent
+// checks. Sample the topmost window again, never search behind a live popup.
+fn desktop_hit(p: POINT) -> (Option<isize>, bool) {
     // SAFETY: these calls inspect window metadata only. A stale window fails the checks.
     let hit = unsafe { WindowFromPoint(p) };
     let class = super::window_class(hit);
-    if hit.0.is_null() || class.is_empty() {
-        // SAFETY: recheck once if a transient window vanished during the first query.
-        return checked_list(unsafe { WindowFromPoint(p) });
+    recheck(
+        resolve_hit(hit, &class, p),
+        || may_have_changed(hit, &class),
+        || {
+            // SAFETY: the point is still the original screen position.
+            let second = unsafe { WindowFromPoint(p) };
+            resolve_hit(second, &super::window_class(second), p)
+        },
+    )
+}
+
+fn may_have_changed(hit: HWND, class: &str) -> bool {
+    if hit.0.is_null() || class.is_empty() || window_pid(hit) == std::process::id() {
+        return true;
+    }
+    // SAFETY: visibility query only; never message a foreign window.
+    !unsafe { IsWindowVisible(hit) }.as_bool()
+        || matches!(
+            class,
+            "SysListView32" | "SHELLDLL_DefView" | "Progman" | "WorkerW" | "tooltips_class32"
+        )
+}
+
+fn recheck(
+    first: Option<isize>,
+    transient: impl FnOnce() -> bool,
+    again: impl FnOnce() -> Option<isize>,
+) -> (Option<isize>, bool) {
+    if first.is_none() && transient() {
+        (again(), true)
+    } else {
+        (first, false)
+    }
+}
+
+fn child_at(hit: HWND, mut p: POINT) -> Option<HWND> {
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    // SAFETY: only inspect the visible, enabled direct child at this point.
+    if !unsafe { ScreenToClient(hit, &raw mut p) }.as_bool() {
+        return None;
+    }
+    // SAFETY: the point is in the parent's client coordinates.
+    let child = unsafe { ChildWindowFromPointEx(hit, p, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED) };
+    (!child.0.is_null() && child != hit).then_some(child)
+}
+
+fn resolve_hit(hit: HWND, class: &str, p: POINT) -> Option<isize> {
+    if matches!(class, "Progman" | "WorkerW") {
+        let view = child_at(hit, p)?;
+        if super::window_class(view) != "SHELLDLL_DefView" {
+            return None;
+        }
+        return checked_list(child_at(view, p)?);
+    }
+    if class == "SHELLDLL_DefView" {
+        return checked_list(child_at(hit, p)?);
     }
     // Explorer's own tooltip can cover an icon. Never look through another app.
     if class == "tooltips_class32" {
@@ -144,13 +237,39 @@ fn desktop_parent(list: HWND) -> Option<isize> {
     // SAFETY: GetShellWindow returns a borrowed handle.
     let shell = unsafe { GetShellWindow() };
     let pid = window_pid(shell);
-    (pid != 0 && pid == window_pid(list)).then_some(list.0 as isize)
+    (pid != 0
+        && [list, view, root]
+            .into_iter()
+            .all(|window| window_pid(window) == pid))
+    .then_some(list.0 as isize)
 }
 fn modified() -> bool {
     [VK_SHIFT, VK_CONTROL, VK_MENU].iter().any(|v| {
         // SAFETY: tests only the current state of the three modifiers on right clicks.
         (unsafe { GetAsyncKeyState(i32::from(v.0)) }) < 0
     })
+}
+
+fn mouse_button_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_RBUTTON};
+    // GetAsyncKeyState checks physical buttons even when the user swapped them.
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|key| {
+        // SAFETY: only read the current button state, outside the input callback.
+        (unsafe { GetAsyncKeyState(i32::from(key.0)) }) < 0
+    })
+}
+
+fn reconcile_press(interrupted: bool, held: impl FnOnce() -> bool) {
+    // We swallowed DOWN. Windows may report both buttons up for the entire
+    // gesture. Check for a missed release only after independent signs of a gap.
+    if interrupted && let Some(press) = DOWN.take() {
+        if held() {
+            DOWN.set(Some(press));
+        } else {
+            health::record(|s| s.cancelled += 1);
+            log::info!("desktop menu: dropped press after missed release");
+        }
+    }
 }
 /// Both WM_CONTEXTMENU and WM_RBUTTONDOWN pack two signed screen coordinates.
 fn packed_point(x: i32, y: i32) -> LPARAM {
@@ -206,8 +325,31 @@ fn external_target(list: isize, p: POINT) -> bool {
 }
 
 fn handoff_icon(press: &Press, p: POINT) -> bool {
-    press.should_handoff(|| external_target(press.click.list, p)) && begin_drag(press.click)
+    let transferred =
+        press.should_handoff(|| external_target(press.click.list, p)) && begin_drag(press.click);
+    if transferred {
+        health::record(|s| s.handed_off += 1);
+    }
+    transferred
 }
+
+fn capture(modifier: bool, hit: impl FnOnce() -> (Option<isize>, bool)) -> Option<isize> {
+    if modifier {
+        health::record(|s| s.modified += 1);
+        return None;
+    }
+    let (list, retried) = hit();
+    health::record(|s| match (list, retried) {
+        (Some(_), _) => {
+            s.captured += 1;
+            s.rechecked += u32::from(retried);
+        }
+        (None, true) => s.missed += 1,
+        (None, false) => s.other += 1,
+    });
+    list
+}
+
 fn handle(msg: u32, p: POINT) -> bool {
     let at = (p.x, p.y);
     if msg == WM_MOUSEMOVE {
@@ -221,9 +363,10 @@ fn handle(msg: u32, p: POINT) -> bool {
     }
     if msg == WM_RBUTTONDOWN {
         DOWN.set(None);
-        if QUEUE.with(|q| q.get().is_some())
-            && !modified()
-            && let Some(list) = desktop_list(p)
+        // Invalidate even on a pass-through (e.g. Shift). Waiting until button
+        // up leaves an earlier selection free to open a menu over this press.
+        if QUEUE.with(|q| q.get().map(Pending::supersede).is_some())
+            && let Some(list) = capture(modified(), || desktop_hit(p))
         {
             DOWN.set(Some(Press::new(Click {
                 at,
@@ -242,16 +385,18 @@ fn handle(msg: u32, p: POINT) -> bool {
         return false;
     };
     if down.cancelled() {
+        health::record(|s| s.cancelled += 1);
         return true;
     }
     if desktop_list(p) != Some(down.click.list) {
-        log::info!("desktop menu: released outside original desktop");
+        health::record(|s| s.outside += 1);
         return true;
     }
     let click = down.release(at);
     QUEUE.with(|q| {
         if let Some(queue) = q.get() {
             queue.push(click);
+            health::record(|s| s.queued += 1);
         }
     });
     true
@@ -259,30 +404,39 @@ fn handle(msg: u32, p: POINT) -> bool {
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == 0 && matches!(w.0 as u32, WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MOUSEMOVE) {
         // SAFETY: WH_MOUSE_LL with HC_ACTION supplies a valid MSLLHOOKSTRUCT for this call.
-        let pt = unsafe { (*(l.0 as *const MSLLHOOKSTRUCT)).pt };
-        if handle(w.0 as u32, pt) {
-            return LRESULT(1);
-        }
+        let event = unsafe { *(l.0 as *const MSLLHOOKSTRUCT) };
+        let start = health::now();
+        let result = if handle(w.0 as u32, event.pt) {
+            LRESULT(1)
+        } else {
+            // SAFETY: pass the original event on without modifying it.
+            unsafe { CallNextHookEx(None, code, w, l) }
+        };
+        health::timing(event.time, start);
+        return result;
     }
     // SAFETY: forward every unhandled event unchanged.
     unsafe { CallNextHookEx(None, code, w, l) }
 }
 /// Held by the resident task only while the desktop menu is enabled.
-pub(crate) struct Hook(u32);
+pub(crate) struct Hook(u32, Arc<AtomicU64>);
 
 impl Drop for Hook {
     fn drop(&mut self) {
+        self.1.fetch_add(1, Ordering::Release);
         // SAFETY: the thread made its message queue before handing us its id.
         let _ = unsafe { PostThreadMessageW(self.0, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
 }
 
-pub(crate) fn install() -> Option<(Hook, flume::Receiver<Click>)> {
+pub(crate) fn install() -> Option<(Hook, flume::Receiver<Ticket>)> {
     let (sender, clicks) = flume::bounded(1);
     let pending = Pending {
         tx: sender,
         stale: clicks.clone(),
+        latest: Arc::default(),
     };
+    let latest = Arc::clone(&pending.latest);
     let (tx, rx) = flume::bounded(1);
     std::thread::Builder::new()
         .name("desktop-right-click".into())
@@ -298,15 +452,37 @@ pub(crate) fn install() -> Option<(Hook, flume::Receiver<Click>)> {
             // SAFETY: a low-level hook runs on this thread, never in the target application.
             let module = unsafe { GetModuleHandleW(None) }.ok();
             // SAFETY: callback code remains live while this thread pumps messages.
-            let Ok(h) =
-                (unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module.map(Into::into), 0) })
-            else {
+            let attach = || unsafe {
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module.map(Into::into), 0)
+            };
+            let Ok(mut h) = attach() else {
                 return;
             };
             // SAFETY: this is the thread that owns the hook.
-            if tx.send(Hook(unsafe { GetCurrentThreadId() })).is_ok() {
+            let thread = unsafe { GetCurrentThreadId() };
+            if tx.send(Hook(thread, latest)).is_ok() {
+                // SAFETY: this timer posts only to our own thread's queue.
+                let timer = unsafe { SetTimer(None, 0, 2000, None) };
+                if timer == 0 {
+                    log::warn!("desktop menu: mouse hook maintenance timer unavailable");
+                }
+                let mut monitor = health::Monitor::new();
+                log::info!("desktop menu: mouse hook installed");
                 // SAFETY: GetMessageW writes to a stack MSG. No windows are created on this thread.
                 while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+                    if msg.message == WM_TIMER && timer != 0 && msg.wParam.0 == timer {
+                        let interrupted = monitor.tick(|| {
+                            // Keep the live hook if installation fails. DOWN and QUEUE
+                            // belong to this thread and survive a refresh mid-gesture.
+                            let next = attach()?;
+                            // SAFETY: the old hook may already have timed out.
+                            let _ = unsafe { UnhookWindowsHookEx(h) };
+                            h = next;
+                            Ok(())
+                        });
+                        reconcile_press(interrupted, mouse_button_held);
+                        continue;
+                    }
                     if msg.message == ICON_READY {
                         if let Some(press) = DOWN.take() {
                             let mut p = POINT::default();
@@ -322,6 +498,10 @@ pub(crate) fn install() -> Option<(Hook, flume::Receiver<Click>)> {
                     // SAFETY: the message came from GetMessageW.
                     unsafe { DispatchMessageW(&raw const msg) };
                 }
+                if timer != 0 {
+                    // SAFETY: same thread and ID as SetTimer above.
+                    let _ = unsafe { KillTimer(None, timer) };
+                }
             }
             // SAFETY: our own live hook.
             let _ = unsafe { UnhookWindowsHookEx(h) };
@@ -332,7 +512,10 @@ pub(crate) fn install() -> Option<(Hook, flume::Receiver<Click>)> {
         .map(|hook| (hook, clicks))
 }
 
-pub(crate) fn show_owner(owner: WindowRef) -> bool {
+pub(crate) fn show_owner(owner: WindowRef, ticket: &Ticket) -> bool {
+    if !ticket.current() {
+        return false;
+    }
     let hwnd = HWND(owner.raw() as *mut _);
     // SAFETY: the menu's own invisible focus owner, never the Explorer window.
     let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) };
@@ -356,11 +539,12 @@ pub(crate) fn show_owner(owner: WindowRef) -> bool {
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
         )
     };
-    placed.is_ok() && super::raise(owner.raw(), None)
+    placed.is_ok() && ticket.current() && super::raise(owner.raw(), None)
 }
-pub(crate) fn native(click: Click) {
+pub(crate) fn native(ticket: &Ticket) {
+    let click = ticket.click;
     let at = click.at;
-    if desktop_list(POINT { x: at.0, y: at.1 }) != Some(click.list) {
+    if desktop_list(POINT { x: at.0, y: at.1 }) != Some(click.list) || !ticket.current() {
         return;
     }
     let list = HWND(click.list as *mut _);
@@ -369,6 +553,9 @@ pub(crate) fn native(click: Click) {
     // SAFETY: bringing the user's desktop forward after they request the original menu.
     let _ = unsafe { SetForegroundWindow(root) };
     let point = packed_point(at.0, at.1);
+    if !ticket.current() {
+        return;
+    }
     // SAFETY: WM_CONTEXTMENU takes the source window and packed screen coordinates, no pointers.
     let _ = unsafe {
         PostMessageW(
@@ -625,13 +812,112 @@ pub(crate) fn desktop_action(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn desktop_menu_maintenance_preserves_a_hold_but_drops_a_missed_release() {
+        use super::{Click, DOWN, Instant, Press, reconcile_press};
+        reconcile_press(true, || panic!("no button poll without a press"));
+        DOWN.set(Some(Press::new(Click {
+            at: (1, 2),
+            list: 3,
+            drag_from: None,
+            when: Instant::now()
+                .checked_sub(super::Duration::from_secs(30))
+                .unwrap(),
+        })));
+        for _ in 0..15 {
+            reconcile_press(false, || false);
+        }
+        reconcile_press(true, || true);
+        let held = DOWN.take().expect("long hold still active");
+        assert_eq!(held.click.at, (1, 2));
+        DOWN.set(Some(held));
+        reconcile_press(true, || false);
+        assert!(DOWN.take().is_none());
+    }
+
+    #[test]
+    fn desktop_menu_timer_does_not_poll_or_release_a_swallowed_click() {
+        use super::{Click, DOWN, Instant, Press, reconcile_press};
+        DOWN.set(Some(Press::new(Click {
+            at: (35, 48),
+            list: 1,
+            drag_from: None,
+            when: Instant::now(),
+        })));
+        reconcile_press(false, || panic!("a timer tick is not a missed release"));
+        let up = DOWN
+            .take()
+            .expect("right up still belongs to us")
+            .release((35, 48));
+        assert!(up.drag_from.is_none());
+        assert_eq!(up.at, (35, 48));
+    }
+
+    #[test]
+    fn desktop_menu_first_press_and_closing_popup_recheck_only_the_top_hit() {
+        use super::{capture, recheck};
+        assert_eq!(
+            capture(false, || recheck(Some(7), || panic!(), || panic!())),
+            Some(7)
+        );
+        assert_eq!(
+            capture(false, || recheck(None, || true, || Some(8))),
+            Some(8)
+        );
+        assert_eq!(capture(false, || recheck(None, || true, || None)), None);
+        // A stable foreign window or taskbar must never be searched through.
+        assert_eq!(
+            capture(false, || recheck(None, || false, || panic!())),
+            None
+        );
+        assert_eq!(
+            capture(true, || panic!("modifier must bypass hit testing")),
+            None
+        );
+    }
+
+    #[test]
+    fn desktop_menu_next_down_invalidates_selection_owner_and_fallback_before_release() {
+        let (tx, rx) = flume::bounded(1);
+        let queue = super::Pending {
+            tx,
+            stale: rx.clone(),
+            latest: super::Arc::default(),
+        };
+        let click = super::Click {
+            at: (10, 12),
+            list: 1,
+            drag_from: None,
+            when: super::Instant::now(),
+        };
+        queue.supersede();
+        queue.push(click);
+        let old = rx.try_recv().unwrap();
+        let opening = old.clone();
+        assert!(old.current());
+        queue.supersede();
+        assert!(rx.is_empty());
+        assert!(!old.current() && !opening.current());
+        queue.push(super::Click {
+            at: (-45, 9),
+            ..click
+        });
+        let latest = rx.try_recv().unwrap();
+        assert!(latest.current());
+        assert!(!old.current());
+        queue.supersede(); // Shift or a cancelled press will never enqueue a replacement.
+        assert!(!latest.current());
+    }
+
+    #[test]
     fn desktop_menu_busy_selection_keeps_only_the_latest_click() {
         let (tx, rx) = flume::bounded(1);
         let queue = super::Pending {
             tx,
             stale: rx.clone(),
+            latest: super::Arc::default(),
         };
         for x in 0..100 {
+            queue.supersede();
             queue.push(super::Click {
                 at: (x, 0),
                 drag_from: None,
@@ -639,7 +925,9 @@ mod tests {
                 when: super::Instant::now(),
             });
         }
-        assert_eq!(rx.try_recv().unwrap().at, (99, 0));
+        let last = rx.try_recv().unwrap();
+        assert!(last.current());
+        assert_eq!(last.click.at, (99, 0));
         assert!(rx.is_empty());
     }
 

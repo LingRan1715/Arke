@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The card of the settings pages and the Properties window: a heading, and a box of rows with a
 //! line between them.
 
@@ -38,6 +42,18 @@ impl Card {
             rows: Vec::new(),
             refine: StyleRefinement::default(),
         }
+    }
+
+    /// The card surface, without headings, separators or clipping. Settings can clip
+    /// each row's content separately while leaving its pin visible in the margin.
+    pub fn frame() -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .rounded(theme::r_8())
+            .bg(theme::card())
+            .border_1()
+            .border_color(theme::line())
     }
 
     /// The title above the box.
@@ -157,17 +173,11 @@ impl RenderOnce for Card {
                 .when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
                 .child(row)
         });
-        let mut el = div().flex().flex_col().children(heading).child(
-            div()
-                .flex()
-                .flex_col()
-                .rounded(theme::r_8())
-                .bg(theme::card())
-                .border_1()
-                .border_color(theme::line())
-                .overflow_hidden()
-                .children(rows),
-        );
+        let mut el = div()
+            .flex()
+            .flex_col()
+            .children(heading)
+            .child(Self::frame().overflow_hidden().children(rows));
         el.style().refine(&refine);
         el
     }

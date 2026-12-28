@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests: tabs, split panes and the palette.
 
 use super::*;
@@ -157,6 +161,7 @@ fn the_menu_of_several_folders_opens_them_all(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two")]);
     fs.insert_many(r"C:\t\one", 1);
@@ -223,6 +228,7 @@ fn ctrl_t_opens_typed_paths_recent_folders_and_splits(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn a_folder_opens_in_the_other_pane_from_its_command_and_menu(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two"), file("a.txt", 1)]);
     fs.insert_many(r"C:\t\one", 1);
@@ -340,6 +346,7 @@ fn a_folder_deleted_by_another_program_is_left(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn split_panes_copy_to_the_other_side_and_switch_with_tab(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one"), dir("two")]);
     fs.insert_many(r"C:\t\one", 3);
@@ -449,7 +456,8 @@ fn reopen_duplicate_and_close_other_tabs(cx: &mut TestAppContext) {
 /// Home and settings are tabs: they survive switching away and back. Settings opens in a new tab
 /// that closes with it.
 #[gpui::test]
-fn home_and_settings_live_in_tabs(cx: &mut TestAppContext) {
+fn settings_gets_a_separate_sidebar_tab(cx: &mut TestAppContext) {
+    super::use_vertical_tabs(cx);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![dir("one")]);
     fs.insert_many(r"C:\t\one", 1);
@@ -464,7 +472,7 @@ fn home_and_settings_live_in_tabs(cx: &mut TestAppContext) {
         ws.open_tab(PathBuf::from(r"C:\t\one"), 1, true, window, cx);
     });
     cx.run_until_parked();
-    let home = rust_i18n::t!("home.title").into_owned();
+    let home = t!("home.title").into_owned();
     assert_eq!(titles(cx)[0], home);
     assert_eq!(shown(cx), None, "folder tab should not show home");
     // Back to the first tab: home is still there.
@@ -475,8 +483,9 @@ fn home_and_settings_live_in_tabs(cx: &mut TestAppContext) {
     // Settings opens in a new tab; closing settings closes that tab.
     cx.dispatch_action(crate::workspace::OpenSettings);
     cx.run_until_parked();
-    let settings = rust_i18n::t!("settings.title").into_owned();
+    let settings = t!("settings.title").into_owned();
     assert_eq!(titles(cx).len(), 3);
+    assert_eq!(titles(cx)[2], settings);
     assert_eq!(shown(cx).as_deref(), Some(settings.as_str()));
     close_settings(cx);
     cx.run_until_parked();

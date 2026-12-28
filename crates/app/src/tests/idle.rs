@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for idle cost: a window with nothing changing asks for no redraws, the progress ring
 //! redraws on its own ~30 fps timer instead of every display frame, and with no window left Arke
 //! frees its caches (`resident.rs`).
@@ -65,21 +69,12 @@ fn an_idle_window_asks_for_no_redraws(cx: &mut TestAppContext) {
     // pass first would end the settling before they answered, and the answers would count as
     // redraws of an idle window. Wait for them instead.
     let media = view.update(cx, |v, _| v.media.clone());
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        cx.run_until_parked();
+    wait(cx, "the drive check and the folder sizes", |cx| {
         // Only the foreground changes what the check found, so once it says yes, the redraw it
         // asked for has been drawn and has handed the folders to the size worker.
         let drive_known = media.update(cx, |m, _| m.media_allowed(Path::new(r"C:\idle")));
-        if drive_known && !view.update(cx, |v, _| v.folder_sizes_computing()) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for the drive check and the folder sizes"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        drive_known && !view.update(cx, |v, _| v.folder_sizes_computing())
+    });
     let_time_pass(cx, Duration::from_secs(2));
 
     let redraws = Rc::new(Cell::new(0));
@@ -90,6 +85,7 @@ fn an_idle_window_asks_for_no_redraws(cx: &mut TestAppContext) {
     let _sidebar = count_notifies(cx, &sidebar, &redraws);
     // Other real threads (the places list, the drives' free space) answer in their own time too:
     // let a stretch of real time go by without a redraw before counting.
+    let deadline = Instant::now() + Duration::from_secs(20);
     let mut quiet = 0;
     while quiet < 10 {
         let before = redraws.get();
@@ -483,4 +479,39 @@ fn a_window_asked_for_meanwhile_keeps_the_gpu(cx: &mut TestAppContext) {
         .update(|cx| OpCenter::finish::<String>(cx, id, "copy", &Ok(OpOutcome::Done)));
     cx.run_until_parked();
     assert_eq!(gpu_release(cx), (0, false), "a window is on its way");
+}
+
+#[gpui::test]
+fn a_delayed_trim_only_belongs_to_the_current_stay_in_the_background(cx: &mut TestAppContext) {
+    use crate::settings::{SettingsStore, studio::CacheRelease};
+    let delay = |minutes, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            SettingsStore::global(cx)
+                .update(cx, |s, cx| s.update(|s| s.studio.release = minutes, cx));
+            crate::resident::enter_without_window(cx);
+        });
+        cx.run_until_parked();
+    };
+    let (dropped, why) = cx.update(counting_cache);
+    delay(CacheRelease::One, cx);
+    cx.executor().advance_clock(Duration::from_secs(58));
+    assert_eq!(dropped.get(), 0);
+    crate::resident::leave();
+    delay(CacheRelease::Ten, cx);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    assert_eq!(dropped.get(), 0);
+    cx.executor().advance_clock(Duration::from_secs(540));
+    cx.run_until_parked();
+    assert_eq!(dropped.get(), 1);
+    assert_eq!(why.get(), Some(Reason::NoWindow));
+    crate::resident::leave();
+    delay(CacheRelease::Never, cx);
+    cx.executor().advance_clock(Duration::from_secs(3600));
+    cx.run_until_parked();
+    assert_eq!(dropped.get(), 1);
+    cx.update(|cx| crate::droppable::drop_all(cx, Reason::MemoryShort));
+    assert_eq!(dropped.get(), 2);
+    assert_eq!(why.get(), Some(Reason::MemoryShort));
+    crate::resident::leave();
 }

@@ -1,10 +1,14 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The command line: the flags `arke.exe` reads, and the folder argument as the shell
 //! passes it. `lib.rs` has the usage.
 
 use std::path::PathBuf;
 
 use crate::bench::BenchMode;
-use crate::instance::{NEW_WINDOW_ARG, Page};
+use crate::instance::{NEW_WINDOW_ARG, PLACE_ARG, Page, Reveal};
 use crate::{platform, text_input, update};
 
 /// What `--bench` asked for.
@@ -24,6 +28,7 @@ pub(crate) enum BenchArg {
 )]
 pub(crate) struct Args {
     pub(crate) path: Option<PathBuf>,
+    select: bool,
     pub(crate) bench: Option<BenchArg>,
     pub(crate) bench_out: Option<PathBuf>,
     pub(crate) resident: bool,
@@ -36,6 +41,8 @@ pub(crate) struct Args {
     pub(crate) restore_explorer: bool,
     /// A window of its own, not a tab in the window used last (`--new-window`)
     pub(crate) new_window: bool,
+    /// The path is a place Arke wrote itself ([`PLACE_ARG`]): not routed as a folder argument
+    pub(crate) own_place: bool,
     /// Search the whole computer for this text in the window that opens (`--search <text>`)
     pub(crate) search: Option<String>,
     /// Started by COM for the folder verbs (`-Embedding`, `platform/windows/folder_com.rs`): like
@@ -50,7 +57,7 @@ pub(crate) struct Args {
 /// packaging tests run to see that the program starts on a system.
 pub(crate) const VERSION_ARG: &str = "--version";
 
-/// What [`VERSION_ARG`] does: `arke 0.12.2 (1a2b3c4d)`.
+/// What [`VERSION_ARG`] does: `limen 0.12.2 (1a2b3c4d)`.
 pub(crate) fn print_version() -> std::process::ExitCode {
     // A GUI program has no console of its own: write to the one it was started from.
     crate::bench_index::console::attach();
@@ -63,9 +70,9 @@ pub(crate) fn print_version() -> std::process::ExitCode {
 
 fn version_line(version: &str, commit: &str) -> String {
     if commit.is_empty() {
-        format!("arke {version}\n")
+        format!("limen {version}\n")
     } else {
-        format!("arke {version} ({commit})\n")
+        format!("limen {version} ({commit})\n")
     }
 }
 
@@ -85,9 +92,10 @@ fn text_args_from(it: impl Iterator<Item = std::ffi::OsString>) -> Vec<String> {
     it.map(|arg| arg.to_string_lossy().into_owned()).collect()
 }
 
-fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
+pub(crate) fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
     let mut args = Args {
         path: None,
+        select: false,
         bench: None,
         bench_out: None,
         resident: true,
@@ -96,6 +104,7 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
         page: None,
         restore_explorer: false,
         new_window: false,
+        own_place: false,
         search: None,
         embedding: false,
         from_setup: false,
@@ -121,6 +130,13 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             Some("--home") => {}
             Some("--restore-explorer") => args.restore_explorer = true,
             Some(NEW_WINDOW_ARG) => args.new_window = true,
+            Some("--select") => args.select = true,
+            Some(PLACE_ARG) => {
+                if let Some(place) = it.next() {
+                    args.path = Some(arke_core::site::canonical(PathBuf::from(place)));
+                    args.own_place = true;
+                }
+            }
             // Text to search for; a missing or empty one is ignored.
             Some("--search") => {
                 args.search = it
@@ -189,6 +205,15 @@ fn path_arg(arg: &std::ffi::OsStr) -> PathBuf {
 }
 
 impl Args {
+    // Consume the item before shell routing, archive detection or ordinary file activation.
+    pub(crate) fn take_reveal(&mut self) -> Result<Option<Reveal>, ()> {
+        if !self.select {
+            return Ok(None);
+        }
+        let item = self.path.take().ok_or(())?;
+        Reveal::new(&item).map(Some).ok_or(())
+    }
+
     /// The window benchmark to run, if any.
     pub(crate) const fn window_bench(&self) -> Option<BenchMode> {
         match self.bench {
@@ -200,7 +225,6 @@ impl Args {
 
 /// The text input's edit menu in the words of Arke's own menus (`menu.*`).
 pub(crate) fn edit_label(command: text_input::EditCommand) -> gpui::SharedString {
-    use rust_i18n::t;
     use text_input::EditCommand;
     match command {
         EditCommand::Undo => t!("menu.undo"),
@@ -220,6 +244,27 @@ mod arg_tests {
 
     fn parse(args: &[&str]) -> Args {
         parse_args_from(args.iter().map(std::ffi::OsString::from))
+    }
+
+    #[test]
+    fn select_never_leaves_a_file_to_activate() {
+        let base = std::env::current_dir().unwrap().join("文件 夹");
+        for name in ["Other.txt", "example.exe", "pack.zip", "subfolder"] {
+            let item = base.join(name);
+            let arg = item.to_str().unwrap();
+            let mut args = parse(&["--select", arg, platform::sys::RELAUNCHED_ARG]);
+            let reveal = args.take_reveal().unwrap().unwrap();
+            assert_eq!(reveal.folder, base);
+            assert_eq!(reveal.name, name);
+            assert!(args.path.is_none());
+            let mut ordinary = parse(&[arg]);
+            assert_eq!(ordinary.take_reveal(), Ok(None));
+            assert_eq!(ordinary.path, Some(item));
+        }
+        for mut bad in [parse(&["--select"]), parse(&["--select", "relative.exe"])] {
+            assert_eq!(bad.take_reveal(), Err(()));
+            assert!(bad.path.is_none());
+        }
     }
 
     /// A folder whose name has a lone surrogate (valid on NTFS, not valid Unicode) no longer
@@ -289,9 +334,9 @@ mod arg_tests {
     fn the_version_line_names_the_commit_when_known() {
         assert_eq!(
             version_line("0.12.2", "1a2b3c4d"),
-            "arke 0.12.2 (1a2b3c4d)\n"
+            "limen 0.12.2 (1a2b3c4d)\n"
         );
-        assert_eq!(version_line("0.13.0-rc.1", ""), "arke 0.13.0-rc.1\n");
+        assert_eq!(version_line("0.13.0-rc.1", ""), "limen 0.13.0-rc.1\n");
     }
 
     #[test]

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Properties of an archive opened as a folder and of what is in it (#515): what its index says.
 //! There is nothing here to change, and nothing is unpacked: no picture, no checksum of the
 //! content, no attributes. The archive as a file has the usual window, from the folder it is in.
@@ -10,7 +14,6 @@ use arke_core::archive::{Unchangeable, zip_method_name};
 use arke_core::archive_fs::{FolderFacts, ItemFacts};
 use arke_core::archive_path::ArchivePath;
 use arke_core::dirsize::{Space, Usage};
-use rust_i18n::t;
 
 use super::{InfoRow, Loaded, Properties, Row};
 use crate::explorer::Services;

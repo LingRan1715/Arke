@@ -1,3 +1,7 @@
+// Copyright (C) 2026 LingRan1715
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The marquee is disabled and transparent to hit testing. Its creating thread also
 //! destroys it, even if the mouse leaves Explorer or the hook is uninstalled.
 use super::{Click, Position, accessible, hit};
@@ -173,6 +177,87 @@ fn update(hwnd: HWND, from: Position, last: &mut Position) {
 mod tests {
     use super::super::Press;
     use super::*;
+
+    /// Exercise the real ownership/queue transitions with a synthetic hit test and
+    /// clock. No low-level hook, real desktop item or OS input is involved.
+    #[test]
+    fn desktop_menu_v03_alternating_displays_long_holds_and_cancelled_requests() {
+        use super::super::super::{DOWN, Pending, capture, recheck, reconcile_press};
+        use std::time::{Duration, Instant};
+
+        for retried in [false, true] {
+            let (tx, rx) = flume::bounded(1);
+            let queue = Pending {
+                tx,
+                stale: rx.clone(),
+                latest: Arc::default(),
+            };
+            let mut previous = None;
+            let mut holds = 0;
+            for i in 0..200 {
+                queue.supersede();
+                if let Some(old) = previous.take() {
+                    assert!(!super::super::super::Ticket::current(&old));
+                }
+                let hit = capture(false, || {
+                    recheck((!retried).then_some(4), || true, || Some(4))
+                });
+                let list = hit.expect("direct or rechecked icon view");
+                let at = (if i % 2 == 0 { -1450 } else { 490 }, i + 80);
+                let long = i % 10 == 0;
+                let down = Press {
+                    threshold: (8, 8),
+                    click: Click {
+                        at,
+                        drag_from: None,
+                        list,
+                        when: Instant::now()
+                            .checked_sub(Duration::from_secs(if long { 11 } else { 0 }))
+                            .unwrap(),
+                    },
+                    preview: long.then(|| Preview {
+                        stopped: Arc::default(),
+                        cancelled: Arc::default(),
+                        icon: Arc::default(),
+                    }),
+                };
+                DOWN.set(Some(down));
+                // A maintenance tick can coincide with a quick click too. An intercepted
+                // press need not set the async button state for either kind of gesture.
+                reconcile_press(false, || false);
+                if long {
+                    for _ in 0..22 {
+                        reconcile_press(false, || false);
+                    }
+                    holds += 1;
+                }
+                let press = DOWN.take().unwrap();
+                assert!(!press.should_handoff(|| true));
+                let up = if long {
+                    (at.0 + 270, at.1 + 280)
+                } else {
+                    (at.0, at.1 + 1)
+                };
+                let click = press.release(up);
+                assert_eq!(click.drag_from, long.then_some(at));
+                queue.push(click);
+                let request = rx.try_recv().unwrap();
+                assert!(request.current(), "time budget starts at release");
+                assert_eq!(request.click.at, up);
+                assert!(rx.is_empty());
+                previous = Some(request);
+            }
+            assert_eq!(holds, 20);
+            queue.supersede();
+            assert!(!previous.unwrap().current());
+            assert_eq!(capture(true, || panic!("Shift bypasses hit testing")), None);
+            assert_eq!(
+                capture(false, || recheck(None, || false, || panic!("taskbar"))),
+                None
+            );
+            assert!(rx.is_empty() && DOWN.take().is_none());
+        }
+    }
 
     #[test]
     fn desktop_menu_never_hands_off_a_marquee_or_unresolved_press() {

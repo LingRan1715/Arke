@@ -5,8 +5,34 @@ This program is free software: you can redistribute it and/or modify it under th
 GNU Affero General Public License, version 3 only, as published by the Free Software Foundation.
 See LICENSE for the full text.
 
-If you distribute a modified version, keep this notice and state that you changed it, as section 5
-of the license requires.
+Additional terms under section 7 of the license
+
+These terms apply to the material in Arke written by Koimsurai. Third-party material keeps its own
+license (see THIRD_PARTY_NOTICES.md).
+
+1. Attribution (section 7(b)). Keep the notice "Copyright (C) 2026 Koimsurai" in the source, and in
+   the Appropriate Legal Notices of any version with an interactive user interface. You choose where
+   and how it is shown, and you can add your own copyright notice for your changes.
+
+2. Origin (section 7(c)). Do not misrepresent where this material comes from. Mark a modified version
+   in a reasonable way as different from the original, for example by saying that it is a modified
+   version of Arke.
+
+3. Names (section 7(d)). Do not use the name Koimsurai to promote a modified version. The notices
+   above, and a true statement of origin, are always allowed.
+
+4. Trademarks (section 7(e)). No rights are granted to use the Arke name or logo as the name or logo
+   of a modified version. True statements such as "based on Arke" are always allowed. See
+   TRADEMARK.md.
+
+Section 5 of the license also requires a modified version to carry prominent notices saying that you
+changed it, with a relevant date.
+
+Modified by LingRan1715 on 2026-12-23. Limen is an independent Windows application
+based on Arke. It includes a settings guide, isolated integration and recovery work, and
+desktop menu changes. This version adapts Windows changes from Koimsurai/Arke v0.14.2
+(a272bf9b) and the development snapshot at c80bbd87. See docs/lingran-release.md for
+the source build and verification procedure.
 
 Modified by LingRan1715 on 2026-12-12 and 2026-12-13. This unofficial Windows build
 integrates optional desktop context menus and the More options submenu into Arke.
@@ -18,7 +44,7 @@ Koimsurai/Arke v0.13.0-rc.1 (3f40e8d). Released under AGPL-3.0-only.
 
 On 2026-12-13 LingRan1715 added an opt-in Windows administrator session,
 account-specific logon and restricted folder navigation in version 1.0.1.
-The portable preview remains a separate developer build.
+The portable preview was a separate developer build at that time.
 The matching source and build instructions accompany each release at
 https://github.com/LingRan1715/Arke/releases .
 
@@ -66,3 +92,29 @@ for version 1.1.5 of this independent edition.
 On 2026-12-21 LingRan1715 fixed window placement in version 1.1.6.
 Invalid bounds at close no longer replace the last usable placement,
 and invalid saved placements are discarded without losing tabs.
+
+On 2026-12-27 LingRan1715 prepared version 2.0.1 under the name Limen.
+It incorporates Windows changes from Koimsurai/Arke through 0.15.1 and
+the whole-app performance snapshot 23a319f4. Local changes include
+profile migration, Windows integration, independent update verification,
+a recovery tool, onboarding, navigation and appearance settings.
+
+On 2026-12-27 LingRan1715 restored Home and Settings tabs in Limen 2.0.2,
+aligned their window controls and added upgrade handling for the original
+personal edition's desktop and Start menu shortcuts.
+
+On 2026-12-28 LingRan1715 revised Limen 2.0.3-beta.1 with a Common
+settings page, animated navigation, an inline menu editor, live onboarding
+previews and service controls, a running-app upgrade prompt, and a choice
+between stable and beta updates. Limen now ships only as a Windows
+installer. Application and UI testing uses the installed version.
+
+On 2026-12-28 LingRan1715 revised Limen 2.0.3-beta.2 to animate
+settings navigation, keep update actions together with channel selection,
+and present installation and upgrades on a single Limen setup page.
+
+On 2026-12-28 LingRan1715 revised the Limen 2.0.4 Windows installer
+with a unified setup window, inline exit confirmation, progress and
+separate results for installation, update and repair.
+The 2.0.4 release includes cumulative upgrade notes from the 1.1.6
+personal edition in English, Simplified Chinese and Traditional Chinese.

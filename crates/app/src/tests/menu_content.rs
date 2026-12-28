@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for what the context menu holds: Windows' rows Arke has its own of (#702, #735),
 //! "New" from the file types Windows registers (#735), packaged apps' commands the classic menu
 //! leaves out (#809), blocked ones (#731), the access keys of "New" (M-1), Shift+F10 (M-3) and
@@ -531,10 +535,9 @@ fn desktop_link<'a>(
         vec![(path.clone(), false)],
     );
     wait_until(cx, &view, "desktop shortcut sources", |v| {
-        v.context_menu
-            .open
-            .as_ref()
-            .is_some_and(|m| m.shell_state().1.is_some() && m.parts_read() == 4)
+        v.context_menu.open.as_ref().is_some_and(|m| {
+            m.shell_state().1.is_some() && m.parts_read() == 4 && m.shortcut_finished()
+        })
     });
     assert_eq!(*shell.system_menus.lock(), [vec![path]]);
     assert!(!shell.extensions_read.lock().iter().any(|e| e == COPILOT));
@@ -808,7 +811,7 @@ fn shortcut_menu_matches_the_tab_with_custom_order_and_pins(cx: &mut TestAppCont
         v.context_menu
             .open
             .as_ref()
-            .is_some_and(|m| m.parts_read() == 4)
+            .is_some_and(|m| m.parts_read() == 4 && m.shortcut_finished())
     });
     let rows = menu_labels(&tab, app).unwrap();
     let actions = tab.update(app, |v, _| {
@@ -1340,6 +1343,24 @@ fn desktop_menu_delete_recycles_captured_paths_in_the_window(cx: &mut TestAppCon
 
 #[cfg(windows)]
 #[gpui::test]
+fn desktop_menu_another_press_closes_the_previous_submenu_without_a_command(
+    cx: &mut TestAppContext,
+) {
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = desktop_background(cx, Arc::clone(&shell), false);
+    let owner = cx.update(|window, _| window.window_handle());
+    super::popup_menus::highlight_row(cx, &t!("menu.new"));
+    cx.simulate_keystrokes("right");
+    assert!(menu_labels(&view, cx).is_some());
+    cx.update(|window, cx| view.update(cx, |this, cx| this.close_menu(window, cx)));
+    cx.run_until_parked();
+    assert!(!cx.windows().contains(&owner));
+    assert!(cx.cx.update(|cx| crate::popup::open_popups(cx).is_empty()));
+    assert!(shell.shell_invoked.lock().is_empty());
+}
+
+#[cfg(windows)]
+#[gpui::test]
 fn desktop_menu_closed_before_windows_replies_releases_late_sessions(cx: &mut TestAppContext) {
     let shell = Arc::new(FakeShell::default());
     let (send, gate) = flume::bounded(2);
@@ -1815,6 +1836,35 @@ fn delete_does_nothing_while_the_menu_is_open(cx: &mut TestAppContext) {
             recycle: true,
         }]
     );
+}
+
+/// #2428: an open menu has the keyboard, as a Windows menu does: no shortcut reaches the list or
+/// the window behind it.
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn shortcuts_do_nothing_while_the_menu_is_open(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\d", vec![file("a.txt", 1), file("b.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), r"C:\d");
+    wait_until(cx, &view, "load", loaded(r"C:\d"));
+    let mode = view.update(cx, |v, _| v.view_mode);
+
+    right_click(&view, cx, Some(0));
+    cx.simulate_keystrokes("f2 ctrl-shift-n ctrl-a ctrl-x ctrl-v ctrl-shift-2 f5 backspace");
+    cx.run_until_parked();
+    view.update(cx, |v, _| {
+        assert!(v.renaming.is_none(), "no name box");
+        assert_eq!(selected_names(v), ["a.txt"]);
+        assert_eq!(v.view_mode, mode);
+        assert!(v.context_menu.open.is_some(), "the menu stays");
+    });
+    assert!(shell.ops().is_empty(), "{:?}", shell.ops());
+
+    // Closed, the list has its keys back.
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("f2");
+    assert!(view.update(cx, |v, _| v.renaming.is_some()));
 }
 
 /// #809, #731: a packaged app's command the classic menu leaves out (a scanner registered for

@@ -15,8 +15,8 @@ use windows::Win32::{
         },
         // Arke: `IDXGIDevice3` for `release_idle_memory`.
         Dxgi::{
-            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
-            IDXGIAdapter1, IDXGIDevice3, IDXGIFactory6,
+            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG,
+            DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIDevice3, IDXGIFactory6,
         },
     },
 };
@@ -47,6 +47,12 @@ pub(crate) fn try_to_recover_from_device_lost<T>(mut f: impl FnMut() -> Result<T
 /// Arke: the LUID of the adapter the devices were last made on (0 until then), high part over
 /// low part.
 static ADAPTER_LUID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SOFTWARE_ADAPTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Limen: whether the selected adapter itself reports software rendering.
+pub(crate) fn software_adapter() -> bool {
+    SOFTWARE_ADAPTER.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Arke: the LUID of the graphics adapter windows render with (`LUID::HighPart` in the upper 32
 /// bits), so another process can make textures this one can open (see `gpui::SharedTexture`);
@@ -87,6 +93,10 @@ impl DirectXDevices {
         }
         // Arke: which adapter renders, for processes that share textures with this one.
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
+            SOFTWARE_ADAPTER.store(
+                desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let luid = desc.AdapterLuid;
             ADAPTER_LUID.store(
                 (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),

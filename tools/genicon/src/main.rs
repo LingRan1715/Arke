@@ -1,8 +1,12 @@
-//! Generates Arke's icons:
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! Generates Limen's icons (legacy filenames keep references in existing builds working).
 //!
-//!   cargo run -p genicon
+//!   cargo run -p genicon -- --windows
 //!
-//! Reads `crates/app/assets/brand/arke.svg` (large sizes, detailed) and `arke-small.svg` (40 px
+//! Reads `crates/app/assets/brand/arke.svg` (large sizes) and `arke-small.svg` (40 px
 //! and below: solid, no gradients or shadows, aligned to a 32 px grid so the taskbar and
 //! notification area stay crisp), and writes
 //! - `crates/app/assets/brand/arke.ico`: the exe icon (taskbar, title bar, Explorer), multi-size
@@ -10,7 +14,7 @@
 //! - `crates/app/assets/brand/arke-96.png`: the About page mark (48 px at 2x)
 //! - `installer/wizard-*.bmp`: the installer's images (`installer/arke.iss`) at 100%-200% scaling,
 //!   32-bit with transparency so the wizard's light and dark backgrounds show through
-//! - `packaging/linux/icons/arke-<size>.png`: the Linux tarball's and packages' icons
+//! - Without `--windows`, also writes the Linux tarball's and packages' icons
 //!
 //! The outputs are committed; rerun only after changing the SVGs.
 
@@ -94,7 +98,9 @@ fn main() {
         image.write_png(file).expect("write PNG");
     }
     installer_images(&tree);
-    linux_icons(&tree);
+    if !args.iter().any(|arg| arg == "--windows") {
+        linux_icons(&tree);
+    }
     println!("generated {}", root.display());
 }
 
@@ -175,4 +181,76 @@ fn write_bmp(path: &Path, pixmap: &tiny_skia::Pixmap) {
         }
     }
     std::fs::write(path, bytes).expect("write BMP");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_limen_bends_keep_the_straight_stroke_width() {
+        // Work on a 4x grid so edge smoothing costs at most a pixel on either side.
+        for (source, center_y) in [
+            (
+                include_str!("../../../crates/app/assets/brand/arke.svg"),
+                92,
+            ),
+            (
+                include_str!("../../../crates/app/assets/brand/arke-small.svg"),
+                90,
+            ),
+        ] {
+            let tree =
+                usvg::Tree::from_str(source, &usvg::Options::default()).expect("parse logo SVG");
+            let pixels = render(&tree, 512);
+            let white = |x: usize, y: usize| pixels.pixels()[y * 512 + x].red() >= 128;
+            for flip in [false, true] {
+                let mark = |x, y| {
+                    if flip {
+                        white(511 - x, 511 - y)
+                    } else {
+                        white(x, y)
+                    }
+                };
+                let width = (0..256).filter(|&x| mark(x, 256)).count();
+                assert_eq!(width, 64);
+                // Sample both tangents and three radial cross sections through the elbow.
+                for angle in [0_f32, 22.5, 45., 67.5, 90.] {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    let thickness = (0..112)
+                        .filter(|&r| {
+                            let x = 46 * 4 - (r as f32 * cos).round() as usize;
+                            let y = center_y * 4 + (r as f32 * sin).round() as usize;
+                            mark(x, y)
+                        })
+                        .count();
+                    assert!(width.abs_diff(thickness) <= 2, "{angle}°: {thickness} px");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn windows_icons_have_rounded_backplates_and_two_white_stems() {
+        let data = include_bytes!("../../../crates/app/assets/brand/arke.ico");
+        let icon =
+            ico::IconDir::read(std::io::Cursor::new(data)).expect("read Windows icon directory");
+        assert_eq!(icon.entries().len(), ICO_SIZES.len());
+        for (entry, size) in icon.entries().iter().zip(ICO_SIZES) {
+            let image = entry.decode().expect("decode Windows icon frame");
+            assert_eq!((image.width(), image.height()), (size, size));
+            let n = size as usize;
+            let pixels = image.rgba_data().as_chunks::<4>().0;
+            for corner in [0, n - 1, n * (n - 1), n * n - 1] {
+                assert!(pixels[corner][3] < 32, "{size}px corner {corner}");
+            }
+            let row = &pixels[n * (n / 2)..][..n];
+            assert_eq!(row[n / 2], [0, 0, 0, 255]);
+            let stems = row.split(|p| p[0] < 128).filter(|run| !run.is_empty());
+            assert_eq!(stems.count(), 2, "{size}px");
+            for x in [n / 4, n - 1 - n / 4] {
+                assert_eq!(row[x], [255; 4], "{size}px at {x}");
+            }
+        }
+    }
 }

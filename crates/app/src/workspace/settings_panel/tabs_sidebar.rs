@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Settings › Tabs and windows › Tabs, and Sidebar and Home: where the tabs go and what opening
 //! and closing them does, and how the sidebar behaves. Which of its sections show, and in what
 //! order, is arranged in the sidebar itself (`layout.rs`, R-10). The Recycle Bin among the
@@ -8,12 +12,13 @@
 use std::borrow::Cow;
 
 use gpui::{AnyElement, Context};
-use rust_i18n::t;
 
-use super::rows::{card, choice, needs, sub_row, switch};
-use super::{Page, SettingsPanel};
+use super::registry::on_off;
+use super::rows::{card, choice, choice_with, needs, sub_row, switch};
+use super::startup::{folder_row, unless_folder};
+use super::{Browse, Page, SettingsPanel};
 use crate::assets::Icon;
-use crate::settings::{HomePart, LastTabAction, NewTabAction, SidebarSection, TabLayout};
+use crate::settings::{HomePart, LastTabAction, NewTabAction, PeekAt, SidebarSection, TabLayout};
 
 /// Side or top.
 pub(super) fn tab_layout_options() -> [(TabLayout, Cow<'static, str>); 2] {
@@ -74,14 +79,15 @@ fn opens_home(home: bool, name: Cow<'static, str>) -> Cow<'static, str> {
 }
 
 /// What Ctrl+T does (#90). `home`: there is a Home.
-pub(super) fn new_tab_options(home: bool) -> [(NewTabAction, Cow<'static, str>); 3] {
+pub(super) fn new_tab_options(home: bool) -> [(NewTabAction, Cow<'static, str>); 4] {
     [
         (NewTabAction::GoToFolder, t!("settings.new_tab_box")),
         (
             NewTabAction::Home,
             opens_home(home, t!("settings.new_tab_home")),
         ),
-        (NewTabAction::CurrentFolder, t!("settings.new_tab_here")),
+        (NewTabAction::CurrentFolder, t!("cmd.new_tab")),
+        (NewTabAction::Folder, t!("settings.chosen_folder")),
     ]
 }
 
@@ -90,13 +96,28 @@ pub(super) fn new_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElemen
         Icon::TabNew,
         t!("settings.new_tab"),
         None,
-        choice(
+        choice_with(
             "new-tab",
             &new_tab_options(p.s.home_on()),
             p.s.new_tab,
-            |st, v| st.new_tab = v,
+            unless_folder(
+                (NewTabAction::Folder, p.s.new_tab_folder.is_some()),
+                Browse::NewTabFolder,
+                |st, v| st.new_tab = v,
+                p.ui,
+            ),
+            None,
             p.ui,
         ),
+    )
+}
+
+pub(super) fn new_tab_folder(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    folder_row(
+        "new-tab-folder",
+        p.s.new_tab_folder.as_deref(),
+        Browse::NewTabFolder,
+        cx,
     )
 }
 
@@ -126,15 +147,28 @@ pub(super) fn last_tab(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyEleme
     )
 }
 
-/// Also on the right-click menu of the collapsed sidebar; off by default.
+/// Where the pointer has to rest for the collapsed sidebar to open, if at all.
+pub(super) fn sidebar_peek_options() -> [(PeekAt, Cow<'static, str>); 3] {
+    [
+        (PeekAt::Off, on_off(false)),
+        (PeekAt::Column, t!("settings.sidebar_peek_column")),
+        (PeekAt::Edge, t!("settings.sidebar_peek_edge")),
+    ]
+}
+
+/// Also turned on and off from the right-click menu of the collapsed sidebar; off by default.
 pub(super) fn sidebar_peek(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Sidebar,
         t!("settings.sidebar_peek"),
         None,
-        switch("sidebar-peek", p.s.sidebar_peek, |st| {
-            st.sidebar_peek = !st.sidebar_peek;
-        }),
+        choice(
+            "sidebar-peek",
+            &sidebar_peek_options(),
+            p.s.peek_at(),
+            crate::settings::Settings::set_peek_at,
+            p.ui,
+        ),
     )
 }
 

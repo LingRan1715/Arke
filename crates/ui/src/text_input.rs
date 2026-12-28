@@ -19,14 +19,15 @@ use gpui::{
     CursorStyle, DispatchPhase, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     EventEmitter, FocusHandle, Focusable, Font, GlobalElementId, IndentAdjustment, KeyBinding,
     LayoutId, LineFragment, LineLayout, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, TextRun, UTF16Selection,
-    UnderlineStyle, Window, actions, anchored, deferred, div, fill, point, prelude::*, px,
-    relative, size, svg,
+    PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, Subscription, TextRun,
+    UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative,
+    size, svg,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::components::click_away;
 use crate::theme::{self, UiFont as _};
 
 actions!(
@@ -98,6 +99,9 @@ pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, ctx),
+        // The same in a Windows edit box, and what some input methods send (#2565). With Ctrl as
+        // well it does nothing there, so it is left alone here.
+        KeyBinding::new("shift-backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
         KeyBinding::new("left", Left, ctx),
         KeyBinding::new("right", Right, ctx),
@@ -118,6 +122,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-v", Paste, ctx),
         KeyBinding::new("ctrl-c", Copy, ctx),
         KeyBinding::new("ctrl-x", Cut, ctx),
+        // The older keys of a Windows edit box (#1425).
+        KeyBinding::new("shift-insert", Paste, ctx),
+        KeyBinding::new("ctrl-insert", Copy, ctx),
+        // Also with nothing selected: past the box it is the list's key, which deletes files for
+        // good (#2742).
+        KeyBinding::new("shift-delete", Cut, ctx),
         KeyBinding::new("ctrl-z", Undo, ctx),
         KeyBinding::new("home", Home, ctx),
         KeyBinding::new("end", End, ctx),
@@ -145,6 +155,53 @@ pub enum InputEvent {
     Cancel,
     /// Content changed (typing, delete, paste, IME composition). Not fired by `set_text`.
     Changed,
+}
+
+/// How a [`rename_box`] was left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameEnd {
+    /// Enter was pressed.
+    Enter,
+    /// Escape was pressed.
+    Escape,
+    /// The keyboard went elsewhere.
+    Blur,
+}
+
+/// A box that renames something where it is shown: `field` with `text` in it, all selected.
+/// `done` hears how it was left. The caller gives it the keyboard, and keeps the subscriptions as
+/// long as the box.
+pub fn rename_box<T: 'static>(
+    field: impl FnOnce(&mut Context<TextInput>) -> TextInput,
+    text: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    // Not `Copy`: here that is the action of Ctrl+C.
+    done: impl Fn(&mut T, RenameEnd, &mut Window, &mut Context<T>) + Clone + 'static,
+) -> (Entity<TextInput>, [Subscription; 2]) {
+    let input = cx.new(|cx| {
+        let mut input = field(cx);
+        input.set_text(text, cx);
+        input.select_all_text(cx);
+        input
+    });
+    let focus = input.read(cx).focus_handle(cx);
+    let left = done.clone();
+    let subscriptions = [
+        cx.subscribe_in(
+            &input,
+            window,
+            move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Confirm => done(this, RenameEnd::Enter, window, cx),
+                InputEvent::Cancel => done(this, RenameEnd::Escape, window, cx),
+                InputEvent::Changed => {}
+            },
+        ),
+        cx.on_blur(&focus, window, move |this, window, cx| {
+            left(this, RenameEnd::Blur, window, cx);
+        }),
+    ];
+    (input, subscriptions)
 }
 
 #[expect(
@@ -277,6 +334,19 @@ fn edit_label(command: EditCommand) -> SharedString {
         EditCommand::SelectAll => "Select all",
     }
     .into()
+}
+
+/// The keys that do `command` in a text box, as its row in the edit menu shows them and as a
+/// screen reader is told them.
+const fn edit_keys(command: EditCommand) -> &'static str {
+    match command {
+        EditCommand::Undo => "Ctrl+Z",
+        EditCommand::Cut => "Ctrl+X",
+        EditCommand::Copy => "Ctrl+C",
+        EditCommand::Paste => "Ctrl+V",
+        EditCommand::Delete => "Del",
+        EditCommand::SelectAll => "Ctrl+A",
+    }
 }
 
 /// Glyph drawn for each character in a password field
@@ -422,6 +492,19 @@ impl TextInput {
         match &self.marked_range {
             Some(r) => format!("{}{}", &self.content[..r.start], &self.content[r.end..]),
             None => self.content.to_string(),
+        }
+    }
+
+    /// The text a search or filter box matches while the user types: the committed text, plus
+    /// the IME composition when that is already a finished character. A Korean IME composes
+    /// the last syllable in place (`케`), which is the text the user means, so results follow
+    /// each key rather than lagging a syllable behind. A pinyin or kana composition is still
+    /// phonetic input and a lone jamo is half a syllable: those are left out, as in
+    /// [`Self::committed_text`].
+    pub fn query_text(&self) -> String {
+        match &self.marked_range {
+            Some(r) if is_hangul_syllables(&self.content[r.clone()]) => self.content.to_string(),
+            _ => self.committed_text(),
         }
     }
 
@@ -1095,12 +1178,8 @@ impl TextInput {
         else {
             return start;
         };
-        if position.y < bounds.top() {
-            return start;
-        }
-        if position.y > bounds.bottom() {
-            return (self.content.len(), CaretSide::default());
-        }
+        // One line: only how far along it the pointer is counts, so a drag that leaves the box
+        // above or below keeps its place, as in a Windows edit box (#2633).
         let (offset, side) = offset_for_x(line, position.x - bounds.left() + self.scroll_x);
         // `line` is from the last frame. If the text changed since (Tab completing the path during
         // a drag), the offset may be past the end or inside a character of the new text.
@@ -2405,8 +2484,27 @@ impl TextInput {
         move |builder| {
             // A field under a form label (see `a11y::label_scope`) is named by it, others by
             // their placeholder.
-            let label = crate::a11y::scope_label().unwrap_or(placeholder);
-            builder.parent_node().set_label(label.to_string());
+            let label = crate::a11y::scope_label();
+            let named = label.is_some();
+            builder
+                .parent_node()
+                .set_label(label.unwrap_or_else(|| placeholder.clone()).to_string());
+            if text.is_empty() && !placeholder.is_empty() {
+                // The placeholder shown is text in the box, as in Windows' own: read with the
+                // pointer on it (#2190), and with the box where its name says something else.
+                if named {
+                    builder
+                        .parent_node()
+                        .set_placeholder(placeholder.to_string());
+                }
+                let mut hint = gpui::accesskit::Node::new(gpui::Role::Label);
+                hint.set_value(placeholder.to_string());
+                if let Some(bounds) = builder.parent_node().bounds() {
+                    hint.set_bounds(bounds);
+                }
+                let id = builder.synthetic_node_id(1);
+                builder.push_child(id, hint);
+            }
             let mut run = gpui::accesskit::Node::new(gpui::Role::TextRun);
             run.set_character_lengths(
                 text.chars()
@@ -2512,82 +2610,27 @@ impl TextInput {
         );
         let viewport = window.viewport_size();
         // A click anywhere else only closes the menu.
-        let scrim = deferred(
-            anchored().position(point(px(0.), px(0.))).child(
-                div()
-                    .id("text-input-menu-scrim")
-                    .w(viewport.width)
-                    .h(viewport.height)
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.close_menu(cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.close_menu(cx);
-                        }),
-                    ),
-            ),
-        )
-        .with_priority(MENU_PRIORITY);
+        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_menu(cx));
+        let scrim =
+            click_away("text-input-menu-scrim", viewport, close).with_priority(MENU_PRIORITY);
         Some(scrim.into_any_element())
     }
 
     /// The rows of the edit menu.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one table of rows and the one way each is drawn; split up they'd scatter"
-    )]
     fn menu_panel(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let rows = [
-            (
-                EditCommand::Undo,
-                edit_label(EditCommand::Undo),
-                "Ctrl+Z",
-                Some(Icon::Undo),
-            ),
-            (
-                EditCommand::Cut,
-                edit_label(EditCommand::Cut),
-                "Ctrl+X",
-                Some(Icon::Cut),
-            ),
-            (
-                EditCommand::Copy,
-                edit_label(EditCommand::Copy),
-                "Ctrl+C",
-                Some(Icon::Copy),
-            ),
-            (
-                EditCommand::Paste,
-                edit_label(EditCommand::Paste),
-                "Ctrl+V",
-                Some(Icon::Paste),
-            ),
-            (
-                EditCommand::Delete,
-                edit_label(EditCommand::Delete),
-                "Del",
-                Some(Icon::Trash),
-            ),
-            (
-                EditCommand::SelectAll,
-                edit_label(EditCommand::SelectAll),
-                "Ctrl+A",
-                None,
-            ),
+            (EditCommand::Undo, Some(Icon::Undo)),
+            (EditCommand::Cut, Some(Icon::Cut)),
+            (EditCommand::Copy, Some(Icon::Copy)),
+            (EditCommand::Paste, Some(Icon::Paste)),
+            (EditCommand::Delete, Some(Icon::Trash)),
+            (EditCommand::SelectAll, None),
         ];
         let mut panel = div()
             .id("text-input-menu")
             .role(gpui::Role::Menu)
             .occlude()
-            .min_w(crate::theme::scaled_px(220.))
+            .min_w(crate::theme::width_for_text(220.))
             .py(theme::s_4())
             .rounded(theme::r_12())
             .bg(theme::overlay())
@@ -2597,7 +2640,8 @@ impl TextInput {
             .text_color(theme::text());
         let chosen = self.menu.as_ref().and_then(|menu| menu.highlighted);
         let owner = self.menu.as_ref().and_then(|menu| menu.popup.owner());
-        for (ix, (command, label, shortcut, glyph)) in rows.into_iter().enumerate() {
+        for (ix, (command, glyph)) in rows.into_iter().enumerate() {
+            let (label, shortcut) = (edit_label(command), edit_keys(command));
             let enabled = self.can(command);
             let highlighted = chosen == Some(ix);
             if ix == 1 || ix == 5 {
@@ -2684,17 +2728,20 @@ impl Render for TextInput {
         let menu = self.render_menu(window, cx);
         // The menu is drawn in a window of its own, and the box keeps the keys: the row chosen
         // is told here, in the box's window, as the one that has the focus, so a screen reader
-        // reads it (the row in the menu's window never is, #1842).
+        // reads it (the row in the menu's window never is, #1842). Each row is an element of its
+        // own: one that only changed its name wouldn't have its key read again.
         let chosen = crate::a11y::active()
             .then(|| self.menu.as_ref().and_then(|menu| menu.highlighted))
             .flatten()
             .map(|ix| {
+                let command = MENU_ROWS[ix];
                 gpui::StatefulInteractiveElement::a11y_focus_override(
                     div()
-                        .id("text-input-menu-focus")
+                        .id(("text-input-menu-focus", ix))
                         .absolute()
                         .size(px(1.))
-                        .a11y_menu_item(edit_label(MENU_ROWS[ix]), true, false, false),
+                        .a11y_menu_item(edit_label(command), true, false, false)
+                        .aria_keyshortcuts(edit_keys(command)),
                 )
             });
         let a11y = crate::a11y::active().then(|| self.a11y_text());
@@ -3296,6 +3343,37 @@ mod stale_layout_tests {
         cx.simulate_mouse_move(left, None, gpui::Modifiers::none());
         assert_eq!(range(cx), 5..11);
     }
+
+    /// Dragged out above or below, the selection of a one-line field stays where the pointer is
+    /// along the text, as in a Windows edit box, instead of jumping to its start or end (#2633).
+    #[gpui::test]
+    fn dragging_above_or_below_the_field_keeps_the_place_in_the_text(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (input, cx) = cx.add_window_view(|_, cx| {
+            let mut input = TextInput::new("", cx);
+            input.set_text("hello world", cx);
+            input
+        });
+        cx.run_until_parked();
+        let (bounds, line) = input.update(cx, |input, _| {
+            (
+                input.last_bounds.expect("drawn"),
+                input.last_layout.clone().expect("drawn"),
+            )
+        });
+        let at = |ix: usize, y| point(bounds.left() + line.x_for_index(ix), y);
+        cx.simulate_mouse_down(
+            at(2, bounds.center().y),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        for y in [bounds.top() - px(40.), bounds.bottom() + px(40.)] {
+            cx.simulate_mouse_move(at(8, y), Some(MouseButton::Left), gpui::Modifiers::none());
+            let range = input.update(cx, |input, _| input.selected_range.clone());
+            assert_eq!(range, 2..8, "the pointer at {y:?}");
+        }
+    }
 }
 
 /// The longest start of `text` that takes at most `units` UTF-16 units, cut between characters.
@@ -3308,6 +3386,12 @@ fn fit_utf16(text: &str, units: usize) -> &str {
         }
     }
     text
+}
+
+/// Whether `text` is made of finished Hangul syllables only (`케`, not the jamo `ㅋ` a syllable
+/// starts as).
+fn is_hangul_syllables(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
 }
 
 /// Whether a character (the first of a grapheme) belongs to a word: letters, digits and `_`.
@@ -3420,6 +3504,39 @@ mod ime_tests {
                     .bounds_for_range(1..1, bounds, window, cx)
                     .expect("the caret's place");
                 assert!(caret.left() > bounds.left(), "after the character");
+            });
+        });
+    }
+
+    /// A search box matches a Korean syllable still being composed, but not a lone jamo, pinyin
+    /// or kana: those only become text once committed (#2318).
+    #[gpui::test]
+    fn a_search_matches_a_composing_korean_syllable(cx: &mut gpui::TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| TextInput::new("", cx));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                // "아르" typed, then "ㅋ" starts the next syllable: half a syllable stays out.
+                input.replace_text_in_range(None, "아르", window, cx);
+                input.replace_and_mark_text_in_range(None, "ㅋ", None, window, cx);
+                assert_eq!(input.text(), "아르ㅋ");
+                assert_eq!(input.query_text(), "아르");
+                // "케" is a syllable: the search follows it before it is committed.
+                input.replace_and_mark_text_in_range(None, "케", None, window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르");
+                // Committed: the same text either way.
+                input.replace_text_in_range(None, "케", window, cx);
+                assert_eq!(input.query_text(), "아르케");
+                assert_eq!(input.committed_text(), "아르케");
+            });
+        });
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_text("", cx);
+                input.replace_and_mark_text_in_range(None, "zhao", None, window, cx);
+                assert_eq!(input.query_text(), "");
+                input.replace_and_mark_text_in_range(None, "あ", None, window, cx);
+                assert_eq!(input.query_text(), "");
             });
         });
     }

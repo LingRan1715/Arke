@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The filter section of the search panel (Type, Size, Date modified, Contents) and the content
 //! search for "this folder".
 //!
@@ -19,21 +23,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use arke_core::content::{ContentMatcher, worth_reading};
-use arke_core::filter::{NameHits, filter_by_query};
+use arke_core::content::{ContentReader, Outcome, worth_reading};
+use arke_core::filter::NameHits;
 use arke_core::index_query::{
     self as iq, DatePreset, Facet, FacetState, Query, SizePreset, TypeFilter,
 };
 use arke_core::site::{Site, site_of};
 use arke_core::{Entry, Gen, SortSpec};
 use gpui::{
-    AnimationExt as _, AnyElement, Bounds, ClickEvent, Context, Focusable as _, MouseButton,
+    AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, Focusable as _, MouseButton,
     MouseDownEvent, Pixels, Task, Window, canvas, div, prelude::*, svg,
 };
-use rust_i18n::t;
 
 use super::scope::{PanelItem, Scope};
 use super::similar::SimilarRow;
+use super::tagging::Among;
 use super::{Explorer, spawn_thread};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
@@ -59,8 +63,9 @@ fn no_contents(dir: &Path) -> Option<Cow<'static, str>> {
 pub(crate) const FACETS: [Facet; 3] = [Facet::Type, Facet::Size, Facet::Date];
 
 /// Inputs a filter result depends on: directory, content version, sort, query, and whether the
-/// names similar to it are listed too. Any change means recompute.
-pub(super) type FilterKey = (Gen, u64, SortSpec, String, bool);
+/// names similar to it are listed too; when it asks for tags, the state of the list of those too.
+/// Any change means recompute.
+pub(super) type FilterKey = (Gen, u64, SortSpec, String, bool, Option<u64>);
 
 /// A filter result and the inputs it was made from.
 pub(super) struct Filtered {
@@ -135,6 +140,7 @@ pub(crate) struct ContentFilter {
     read: Arc<AtomicUsize>,
     /// Files to read (known once the reader has applied the other filters).
     total: Arc<AtomicUsize>,
+    reader: Arc<ContentReader<Match>>,
 }
 
 impl Drop for ContentFilter {
@@ -162,7 +168,8 @@ struct Match {
 /// What a content search's reader threads share.
 struct Reading {
     fs: Arc<dyn arke_core::Fs>,
-    matcher: ContentMatcher,
+    /// A file is the match it would be.
+    reader: Arc<ContentReader<Match>>,
     dir: PathBuf,
     cancel: Arc<AtomicBool>,
     /// Files read so far.
@@ -206,7 +213,7 @@ fn measure(geometry: &Rc<RefCell<PanelGeometry>>, what: Measured) -> impl IntoEl
     canvas(
         move |bounds, window, _| {
             if geometry.borrow_mut().set(what, bounds) {
-                window.refresh();
+                crate::redraw::after_this_frame(window);
             }
         },
         |_, (), _, _| {},
@@ -261,6 +268,7 @@ pub(crate) fn facet_name(facet: Facet) -> Cow<'static, str> {
         Facet::Size => t!("filter.size"),
         Facet::Date => t!("filter.date"),
         Facet::Content => t!("filter.contents"),
+        Facet::Tag => t!("tag.word"),
     }
 }
 
@@ -269,7 +277,7 @@ fn any_label(facet: Facet) -> Cow<'static, str> {
     match facet {
         Facet::Size => t!("filter.any_size"),
         Facet::Date => t!("filter.any_date"),
-        Facet::Type | Facet::Content => t!("filter.any_type"),
+        Facet::Type | Facet::Content | Facet::Tag => t!("filter.any_type"),
     }
 }
 
@@ -279,12 +287,13 @@ const fn facet_id(facet: Facet) -> &'static str {
         Facet::Size => "filter-size",
         Facet::Date => "filter-date",
         Facet::Content => "filter-contents",
+        Facet::Tag => "filter-tag",
     }
 }
 
 const fn facet_slot(facet: Facet) -> usize {
     match facet {
-        Facet::Type | Facet::Content => 0,
+        Facet::Type | Facet::Content | Facet::Tag => 0,
         Facet::Size => 1,
         Facet::Date => 2,
     }
@@ -305,6 +314,9 @@ fn state_label<T: Copy>(
 /// What a condition token in the search box says (`search_tokens.rs`): the preset's name
 /// ("Images", "This week"), or the term as typed.
 pub(super) fn condition_label(term: &str) -> String {
+    if let Some(names) = iq::tag_term_names(term) {
+        return t!("tag.on_item", tags = names.join(&t!("tag.between"))).into_owned();
+    }
     state_label(&iq::type_state(term), type_label)
         .or_else(|| state_label(&iq::size_state(term), size_label))
         .or_else(|| {
@@ -423,7 +435,7 @@ impl Explorer {
     /// Removes every filter (the name text stays; content text becomes name text again).
     pub(crate) fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut text = iq::set_content_search(&self.query, false);
-        for facet in FACETS {
+        for facet in FACETS.into_iter().chain([Facet::Tag]) {
             text = iq::set_facet(&text, facet, None);
         }
         self.panel.menu = None;
@@ -456,12 +468,16 @@ impl Explorer {
                 date_label,
             ),
             Facet::Content => iq::has_content_term(text).then(|| facet_name(facet).into_owned()),
+            Facet::Tag => iq::has_tag_term(text).then(|| facet_name(facet).into_owned()),
         }
     }
 
     /// Some filter is set (Clear filters shows).
     pub(crate) fn any_filter(&self) -> bool {
-        FACETS.iter().any(|f| self.facet_value(*f).is_some()) || iq::has_content_term(&self.query)
+        FACETS
+            .into_iter()
+            .chain([Facet::Tag, Facet::Content])
+            .any(|facet| self.facet_value(facet).is_some())
     }
 
     /// Rows of `facet`'s menu for the current text.
@@ -489,7 +505,7 @@ impl Explorer {
                 date_label,
                 DatePreset::term,
             ),
-            Facet::Content => Vec::new(),
+            Facet::Content | Facet::Tag => Vec::new(),
         }
     }
 
@@ -595,7 +611,7 @@ impl Explorer {
                 match facet {
                     Facet::Type => "filter-type-clear",
                     Facet::Size => "filter-size-clear",
-                    Facet::Date | Facet::Content => "filter-date-clear",
+                    Facet::Date | Facet::Content | Facet::Tag => "filter-date-clear",
                 },
                 Icon::Close,
                 label,
@@ -839,12 +855,14 @@ impl Explorer {
         self.filter.content.is_some() && self.filter.inflight.is_some()
     }
 
-    /// Context bar text for a content search in this folder.
-    pub(super) fn content_info(&self) -> Option<String> {
-        let filter = self.filter.content.as_ref()?;
+    /// Context bar texts for a content search in this folder.
+    pub(super) fn content_info(&self) -> Vec<String> {
+        let Some(filter) = &self.filter.content else {
+            return Vec::new();
+        };
         let read = filter.read.load(Ordering::Relaxed);
         let total = filter.total.load(Ordering::Relaxed);
-        Some(if self.content_searching() {
+        let progress = if self.content_searching() {
             t!(
                 "info.content_reading",
                 read = arke_core::format::format_count(read),
@@ -853,11 +871,14 @@ impl Explorer {
             .into_owned()
         } else {
             tn!("info.content_read", total).into_owned()
-        })
+        };
+        std::iter::once(progress)
+            .chain(unread_info(filter.reader.unread()))
+            .collect()
     }
 
     /// The inputs of the filter of the list as it is now.
-    pub(super) fn filter_key(&self) -> Option<FilterKey> {
+    pub(super) fn filter_key(&self, cx: &App) -> Option<FilterKey> {
         let model = self.model.as_ref()?;
         Some((
             model.generation,
@@ -865,6 +886,7 @@ impl Explorer {
             model.sorted_by,
             self.query.clone(),
             self.similar_opened(),
+            self.tags_revision(cx),
         ))
     }
 
@@ -885,16 +907,17 @@ impl Explorer {
     /// Starts reading this folder's files for `query`'s content text; matches stream into the
     /// filtered list. Replacing or dropping `filter.content` stops it. The files are those whose
     /// name is as typed, and then the similar ones once they were opened or when none of the
-    /// others has the text.
+    /// others has the text; only those `among` when tags are asked for too.
     pub(super) fn start_content_filter(
         &mut self,
         key: FilterKey,
         entries: Arc<Vec<Entry>>,
         query: Query,
+        among: Option<Among>,
         cx: &mut Context<Self>,
     ) {
-        let (Some(matcher), Some(dir)) = (
-            query.content_needle().and_then(ContentMatcher::new),
+        let (Some(reader), Some(dir)) = (
+            query.content_needle().and_then(ContentReader::new),
             self.model.as_ref().map(|m| m.path.clone()),
         ) else {
             return;
@@ -912,11 +935,12 @@ impl Explorer {
             cancel: Arc::new(AtomicBool::new(false)),
             read: Arc::new(AtomicUsize::new(0)),
             total: Arc::new(AtomicUsize::new(0)),
+            reader: Arc::new(reader),
         };
         let (tx, rx) = flume::unbounded::<Found>();
         let reading = Reading {
             fs: Arc::clone(&self.services.fs),
-            matcher,
+            reader: Arc::clone(&filter.reader),
             dir,
             cancel: Arc::clone(&filter.cancel),
             read: Arc::clone(&filter.read),
@@ -929,7 +953,7 @@ impl Explorer {
         self.filter.inflight = Some(key.clone());
         let (asked, similar) = (query.clone(), key.4);
         spawn_thread("content-filter", move || {
-            reading.run(&entries, &asked, similar);
+            reading.run(&entries, &asked, among.as_ref(), similar);
         });
         self.filter.task = Some(cx.spawn(async move |this, cx| {
             let mut found: Vec<Match> = Vec::new();
@@ -974,54 +998,71 @@ impl Reading {
     /// Reads the files among `entries` that `query` is for: those named as typed, then the
     /// similar ones if `similar` asks for them or none of the others has the text (as a search
     /// of the subfolders falls back to them).
-    fn run(&self, entries: &[Entry], query: &Query, similar: bool) {
-        let (names, mut others) = candidates(entries, query, similar);
-        let found = self.read_files(names, false) || self.cancel.load(Ordering::Relaxed);
+    fn run(&self, entries: &[Entry], query: &Query, among: Option<&Among>, similar: bool) {
+        let (names, mut others) = candidates(entries, query, among, similar);
+        let mut found = self.read_files(names, false);
+        if others.is_empty() {
+            found |= self.read_set_aside();
+        }
+        found |= self.cancel.load(Ordering::Relaxed);
         if !(found || similar) && others.is_empty() && iq::has_similar(&query.text) {
-            others = candidates(entries, query, true).1;
+            others = candidates(entries, query, among, true).1;
         }
         self.read_files(others, true);
+        self.read_set_aside();
         if !self.cancel.load(Ordering::Relaxed) {
             let _ = self.tx.send(Found::Done);
         }
     }
 
-    /// Reads those of `files` worth it, sending matches and progress. On a file server each file
-    /// waits on a round trip: several are read at once. Matches carry their place in the folder,
-    /// so the list keeps the folder's order. Whether there was a match.
+    /// Reads those of `files` worth it but the ones the reader sets aside, sending matches and
+    /// progress. Matches carry their place in the folder, so the list keeps the folder's order.
+    /// Whether there was a match.
     fn read_files(&self, files: Vec<Entry>, similar: bool) -> bool {
         let files: Vec<Entry> = files.into_iter().filter(worth_reading).collect();
         self.total.fetch_add(files.len(), Ordering::Relaxed);
         let _ = self.tx.send(Found::Progress);
+        let next = AtomicUsize::new(0);
+        self.on_readers(files.len(), || {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let entry = files.get(at)?.clone();
+            if self.cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let (path, size) = (self.dir.join(&*entry.name), entry.size);
+            let file = Match { similar, at, entry };
+            Some(self.reader.read(&*self.fs, path, size, file, &self.cancel))
+        })
+    }
+
+    /// Reads the files set aside: the big ones, and those that take long. Whether there was a
+    /// match.
+    fn read_set_aside(&self) -> bool {
+        self.on_readers(usize::MAX, || {
+            self.reader.read_later(&*self.fs, &self.cancel)
+        })
+    }
+
+    /// Calls `read` until it has no more, and passes on what it comes to. On a file server each
+    /// file waits on a round trip: several of the at most `files` are read at once.
+    fn on_readers(&self, files: usize, read: impl Fn() -> Option<Outcome<Match>> + Sync) -> bool {
         let readers = if arke_core::fs::is_network_path(&self.dir) {
             NET_READERS
         } else {
             1
         };
-        let next = AtomicUsize::new(0);
         let found = AtomicBool::new(false);
         std::thread::scope(|scope| {
-            for _ in 0..readers.min(files.len()) {
+            for _ in 0..readers.min(files) {
                 scope.spawn(|| {
                     let mut last = Instant::now();
-                    loop {
-                        let at = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(entry) = files.get(at) else {
-                            return;
-                        };
-                        if self.cancel.load(Ordering::Relaxed) {
-                            return;
+                    while let Some(outcome) = read() {
+                        if !matches!(outcome, Outcome::Later) {
+                            self.read.fetch_add(1, Ordering::Relaxed);
                         }
-                        let path = self.dir.join(&*entry.name);
-                        let hit = self.matcher.find_in(&*self.fs, &path, &self.cancel);
-                        self.read.fetch_add(1, Ordering::Relaxed);
-                        if hit.is_some() {
+                        if let Outcome::Match(hit, _line) = outcome {
                             found.store(true, Ordering::Relaxed);
-                            let _ = self.tx.send(Found::Match(Match {
-                                similar,
-                                at,
-                                entry: entry.clone(),
-                            }));
+                            let _ = self.tx.send(Found::Match(hit));
                         } else if last.elapsed() >= STREAM_EVERY {
                             let _ = self.tx.send(Found::Progress);
                             last = Instant::now();
@@ -1034,10 +1075,21 @@ impl Reading {
     }
 }
 
+/// Context bar text for files a content search couldn't search.
+pub(super) fn unread_info(files: u64) -> Option<String> {
+    let files = usize::try_from(files).unwrap_or(usize::MAX);
+    (files > 0).then(|| tn!("info.unsearched", files).into_owned())
+}
+
 /// The entries `query`'s name text and conditions leave: those named as typed, and the similar
 /// ones.
-fn candidates(entries: &[Entry], query: &Query, similar: bool) -> (Vec<Entry>, Vec<Entry>) {
-    let mut names = filter_by_query(entries, query, similar).unwrap_or_default();
+fn candidates(
+    entries: &[Entry],
+    query: &Query,
+    among: Option<&Among>,
+    similar: bool,
+) -> (Vec<Entry>, Vec<Entry>) {
+    let mut names = super::tagging::find(entries, query, among, similar);
     let exact = names.entries.len() - names.similar;
     let others = names.entries.split_off(exact);
     (names.entries, others)

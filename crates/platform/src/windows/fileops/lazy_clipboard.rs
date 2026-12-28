@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Files on the clipboard with delayed rendering.
 //!
 //! Copy and cut used to build a shell data object, which parses every path
@@ -502,7 +506,7 @@ fn create_window() -> Option<HWND> {
     let class = WNDCLASSW {
         lpfnWndProc: Some(wndproc),
         hInstance: instance,
-        lpszClassName: w!("ArkeClipboardOwner"),
+        lpszClassName: w!("LimenClipboardOwner"),
         ..Default::default()
     };
     // 0 if it exists already, which is fine: the window is created either way.
@@ -514,7 +518,7 @@ fn create_window() -> Option<HWND> {
     unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("ArkeClipboardOwner"),
+            w!("LimenClipboardOwner"),
             w!("arke-clipboard"),
             WINDOW_STYLE(0),
             0,

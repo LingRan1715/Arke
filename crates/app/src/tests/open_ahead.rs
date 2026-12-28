@@ -1,16 +1,17 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the folder a window is asked to open on, which is listed while the window is
 //! made (`explorer/ahead.rs`): listed once, shown as it would be otherwise, and nothing of it left
 //! when the window goes.
 
+use super::kit::p;
 use super::*;
 use crate::explorer::ahead;
 use crate::folder_views::{FolderView, FolderViewStore, Picked};
 use crate::instance::OpenRequest;
 use crate::settings::{Settings, SettingsStore};
-
-fn p(path: &str) -> PathBuf {
-    PathBuf::from(path)
-}
 
 /// The app with no window yet, its settings read; each request opens a window of its own.
 fn app(cx: &mut TestAppContext, fs: &Arc<FakeFs>, f: impl FnOnce(&mut Settings)) -> Services {
@@ -18,9 +19,7 @@ fn app(cx: &mut TestAppContext, fs: &Arc<FakeFs>, f: impl FnOnce(&mut Settings))
     rust_i18n::set_locale("en");
     cx.executor().allow_parking();
     cx.update(|cx| {
-        crate::text_input::bind_keys(cx);
-        crate::explorer::bind_keys(cx);
-        crate::workspace::bind_keys(cx);
+        crate::commands::bind_defaults(cx);
         SettingsStore::global(cx).update(cx, |store, cx| {
             store.settings.single_window = false;
             f(&mut store.settings);
@@ -167,7 +166,7 @@ fn the_pane_asks_for_what_was_listed(cx: &mut TestAppContext) {
             "/grouped-by-date",
             |s| {
                 s.group_rows = true;
-                s.sort_by = crate::settings::SortBy::Modified;
+                s.sort_by = SortColumn::Modified;
             },
             None,
         ),

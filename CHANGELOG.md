@@ -1,4 +1,4 @@
-# Arke 桌面增强版更新日志
+# Limen 更新日志
 
 **[阅读完整的简体中文更新日志](CHANGELOG.zh-CN.md)** · [繁体中文](CHANGELOG.zh-TW.md) · [下载个人版](https://github.com/LingRan1715/Arke/releases/latest) · [返回首页](README.md)
 
@@ -6,6 +6,7 @@
 
 | 个人版 | 主要改动 |
 | --- | --- |
+| [2.0.4](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4) | 更名为 Limen，新增独立资料目录、设置导航和恢复工具，改进文件操作、搜索、安装与更新 |
 | [1.1.6](https://github.com/LingRan1715/Arke/releases/tag/v1.1.6) | 修复窗口重新打开时缩到屏幕左上角的问题，自动忽略旧会话里的无效尺寸 |
 | [1.1.5](https://github.com/LingRan1715/Arke/releases/tag/v1.1.5) | 分盘保存搜索索引，优化后台资源占用、右键菜单、文件传输和更新恢复 |
 | [1.1.4](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
@@ -19,6 +20,105 @@
 | [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
+
+## 2.0.4 (2026-12-28)
+
+From Arke Desktop Enhanced 1.1.6 to Limen 2.0.4
+
+This personal edition has a new name and icon. Keep using tabs and split panes to organize files, or save a layout as a workspace. Here are the changes to look for when coming directly from 1.1.6.
+
+### Upgrade notes
+
+- **Bring your settings** Check the source before copying an older profile, especially if both editions used it. Limen keeps its own settings directory and leaves the original data in place.
+- **Review Windows integration** Confirm login startup, folder handling, Win+E and desktop menus separately. Set up external commands and connection credentials again as needed.
+- **Find the app** Search Start for Limen. An upgrade keeps the existing installation path, which may still include Arke. Only the Windows x64 installer is distributed.
+
+### Features
+
+- **Common settings** Review pinned and changed options together. Hover to the left of an option to pin it. The bottom bar switches between common settings, settings, components and updates.
+- **Tabs and windows** Open, switch and close Home and Settings as tabs. New profiles use top tabs and one window, returning home when the last tab closes.
+- **Appearance** Reopen the welcome guide from About and Updates to preview themes, views and list density. Pick a preset or a custom accent color in appearance settings.
+- **Context menus** Reorder and hide commands and preview different targets directly in Components. Hold Shift when right-clicking the desktop to use the Windows menu.
+- **Permissions and search** Limen normally runs with standard privileges and asks for elevation when needed. Check account, process and desktop privileges and manage the optional index service. Searching the current folder works without the service.
+- **Update channels** Choose Stable or Beta next to the update controls. Switching back waits for a newer stable release.
+- **Setup and recovery** One window shows the location, version and progress. If Limen is running, choose to exit and install or cancel. If it cannot start, check folder handling with limen-recovery.exe in the installation directory.
+- **Large folders** Improved sorting, selection, totals and scrolling. The sidebar can list more than 500 folders.
+- **Search and preview** Improved indexing on slow drives, searches in long documents, Markdown preview and image support.
+
+### Fixes
+
+- **Transfers** After a partial move, pasting again handles only the remaining items. FTP uploads handle interruptions and check the remote size to avoid duplicate writes.
+- **Workspaces and settings** Improved restoration of pinned tabs in older workspaces and protection against overwriting locked or damaged settings and history with defaults.
+- **Desktop integration** Improved tray recovery after Explorer restarts and file selection when opening a containing folder from another app.
+
+## 2.0.3-beta.2 (2026-12-28)
+
+The sidebar follows your selection. Open Version and updates to see the update status, action and channel together.
+
+### Features
+
+- **Settings navigation** The highlight and indicator move together when you click, use the keyboard or scroll between sections. Reduced motion switches immediately.
+- **Setup** Review the version and location on one screen. Choose a folder and desktop shortcut on first install. Upgrades keep the registered folder.
+
+### Fixes
+
+- **Checking for updates** The action stays beside the status with the channel directly below it. Switching back to Stable shows one message while waiting for the next stable release.
+- **Settings order** Text size follows the interface font. Related transfer links follow the options. Find the GitHub star link in project support.
+- **Quit Limen** The quit button now sits beside its description in Usage and maintenance. Limen waits for active transfers before exiting.
+- **Version protection** Repair the same version or see why installation is blocked when a newer version is present.
+
+## 2.0.3-beta.1 (2026-12-28)
+
+Find your frequent settings, edit the context menu in place and review each update. The welcome guide now previews your choices as you go.
+
+### Features
+
+- **Quick access** Open the first button on the floating bar to see pinned and changed settings. The selection slides between sections when animations are on.
+- **Full menu editor** Reorder, group and hide commands directly in Components. Switch targets to preview the menu without running a command.
+- **Welcome guide** Preview language, appearance, tab placement and sample files as you choose.
+- **Permissions and services** See the account, process and desktop permissions separately. Refresh the status or manage the optional search index service from the guide or settings.
+- **Update channel** Choose Stable or Beta in About and updates. Switching back to Stable waits for a newer stable release.
+- **Version comparison** Review changes by category and follow installation progress. With post-update notes enabled, the first launch after an upgrade shows the comparison once even if you previewed it earlier.
+
+### Fixes
+
+- **Installing while running** Choose to quit Limen and install or cancel a manual installation. If Limen cannot exit safely, the existing copy stays in place.
+- **Undo in the editor** Press Ctrl+Z immediately after using the eye icon to hide an item.
+
+### Upgrade notes
+
+- Limen ships as a Windows installer only. Personal files in an existing portable folder stay in place.
+- Service buttons in the guide take effect immediately and may require approval. Skipping the guide leaves service changes in place.
+
+## 2.0.2 (2026-12-27)
+
+### Fixes
+
+- Home and Settings are once again tabs you can switch to or close. The Home address bar sits below the tab strip. Returning to Settings keeps the selected category.
+- Home and Settings share the same window button spacing. Settings keeps its floating navigation and appearance options.
+- Upgrades replace the old personal edition's default Arke desktop shortcut with Limen and remove its duplicate Start menu entry after verifying the new link. Customized shortcuts stay in place.
+
+## 2.0.1 (2026-12-27)
+
+### Features
+
+- Switch between Home, Settings and open folders without losing the active folder selection. The floating navigation groups Settings, Components and About & updates. It follows the selected window material.
+- This local preview introduces Limen, the independent Windows edition based on Arke, with a black icon with two white L shapes and a Windows-style blue accent. It keeps the existing Windows login shell.
+- Manage tabs separately in split panes, collect applications in the sidebar and filter files by multiple tags. Customize menu groups and keyboard shortcuts.
+- Review language, theme, browsing, startup, desktop, permissions, search and updates in the first-run guide. Go back to edit a choice or skip the draft. Import a previous profile only after checking its source.
+- See the account type, the permissions of the current window and desktop, and the optional LimenIndex service separately. Folder integration remains opt-in. Limen Recovery can check a registered installation even when the main program cannot open.
+- Search within a folder, rename results from different locations, and organize application favorites and saved workspaces. ZIP editing remains separate from browsing other archive formats.
+- Custom programs and scripts now ask for confirmation at launch. Clipboard actions, virtual device transfers and search indexing retain their own permission and cancellation checks.
+
+### Fixes
+
+- Keep readable session entries when another entry is damaged. Retry only the remaining items after a partial cut and paste, and verify the size of FTP uploads.
+- Improve folder selection when another application opens a file location, tray icon recovery and restart after a blocked update.
+- Improved desktop right-click handling during long drags and rapid clicks. Kept the previous valid window placement when a saved session has invalid dimensions.
+- Preserve the original settings on a failed migration. Keep separate tag metadata, credentials and search service identities for Limen and Arke. Never reuse the previous application's connection passwords.
+- Wait for a working local listener before registering folder commands. A failed backup stops further registration. A busy transfer can prevent an update from replacing the running program.
+- Correct the length limit for hidden extensions containing non-ASCII characters. Reject stale editor requests after the selection or active rename field changes.
+- Keep the UI dispatcher alive during normal window shutdown so closing multiple windows can complete.
 
 ## 1.1.6 (2026-12-21)
 

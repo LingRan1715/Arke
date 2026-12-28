@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The on/off switch of settings rows and option flyouts.
 
 use std::cell::RefCell;
@@ -142,7 +146,7 @@ fn travel(at: f32) -> gpui::Pixels {
 /// track lets the desktop show through.
 fn track_color(on: bool, enabled: bool) -> Rgba {
     match (on, enabled) {
-        (true, true) => theme::signal(),
+        (true, true) => theme::AccentArea::Buttons.color(),
         (false, true) => theme::wash_strong(),
         (true, false) => theme::fill_disabled(),
         (false, false) => theme::wash(),
@@ -151,7 +155,7 @@ fn track_color(on: bool, enabled: bool) -> Rgba {
 
 fn thumb_color(on: bool, enabled: bool) -> Rgba {
     match (on, enabled) {
-        (true, true) => theme::on_signal(),
+        (true, true) => theme::AccentArea::Buttons.foreground(),
         (false, true) => theme::text_muted(),
         (true, false) => theme::text_on_disabled(),
         (false, false) => theme::text_disabled(),
@@ -197,11 +201,12 @@ impl RenderOnce for Switch {
             Some(serial) => pressable(thumb(), press.clone())
                 .with_animation(("switch-thumb", serial), motion::fast(), move |el, t| {
                     let at = place(t);
-                    el.ml(travel(at)).bg(theme::blend(
-                        thumb_color(false, enabled),
-                        thumb_color(true, enabled),
-                        at,
-                    ))
+                    el.ml(travel(if motion::reduced() { place(1.) } else { at }))
+                        .bg(theme::blend(
+                            thumb_color(false, enabled),
+                            thumb_color(true, enabled),
+                            at,
+                        ))
                 })
                 .into_any_element(),
             None => pressable(thumb(), press.clone())

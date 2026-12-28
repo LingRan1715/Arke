@@ -53,7 +53,6 @@ it	conflict.go
 it	conflict.skip
 it	ctx.extract
 it	ctx.new_folder
-it	ctx.new_folder_tip
 it	ctx.paste
 it	ctx.view_columns
 it	ctx.view_details
@@ -132,7 +131,6 @@ it	nav.forward
 it	nav.refresh
 it	nav.up
 it	net.folder
-it	net.map_title
 it	net.no_letter
 it	net.password
 it	op.compress
@@ -207,14 +205,11 @@ it	settings.folder_sizes
 it	settings.folders
 it	settings.font
 it	settings.font_default
-it	settings.group_desktop_linux
 it	settings.group_details
-it	settings.group_sidebar
 it	settings.language
 it	settings.language_system
 it	settings.layout
 it	settings.layout_show
-it	settings.list
 it	settings.menu
 it	settings.page_general
 it	settings.reset_undo
@@ -239,7 +234,6 @@ it	settings.title
 it	settings.value_none
 it	settings.view_columns
 it	settings.view_details
-it	shelf.clear_short
 it	shelf.move_here
 it	shelf.remove
 it	shelf.title
@@ -272,13 +266,11 @@ it	update.badge
 it	view.layout
 it	view.list
 it	view.sort
-it	welcome.sum_pins
+
 it	whats_new.not_installed_tag
 it	window.restore
-it	workspaces.delete
 it	workspaces.name_hint
 it	workspaces.rename
-it	workspaces.save
 pl	a11y.address
 pl	a11y.clear_filter
 pl	a11y.select_item
@@ -334,7 +326,6 @@ pl	conflict.go
 pl	conflict.skip
 pl	ctx.extract
 pl	ctx.new_folder
-pl	ctx.new_folder_tip
 pl	ctx.paste
 pl	ctx.view_columns
 pl	ctx.view_details
@@ -412,7 +403,6 @@ pl	nav.back
 pl	nav.forward
 pl	nav.refresh
 pl	net.folder
-pl	net.map_title
 pl	net.no_letter
 pl	net.password
 pl	op.compress
@@ -487,13 +477,10 @@ pl	settings.folder_sizes
 pl	settings.folders
 pl	settings.font
 pl	settings.font_default
-pl	settings.group_desktop_linux
 pl	settings.group_details
-pl	settings.group_sidebar
 pl	settings.language
 pl	settings.layout
 pl	settings.layout_show
-pl	settings.list
 pl	settings.menu
 pl	settings.page_general
 pl	settings.reset_undo
@@ -517,7 +504,6 @@ pl	settings.title
 pl	settings.value_none
 pl	settings.view_columns
 pl	settings.view_details
-pl	shelf.clear_short
 pl	shelf.move_here
 pl	shelf.remove
 pl	shelf.title
@@ -550,13 +536,11 @@ pl	update.badge
 pl	view.layout
 pl	view.list
 pl	view.sort
-pl	welcome.sum_pins
+
 pl	whats_new.not_installed_tag
 pl	window.restore
-pl	workspaces.delete
 pl	workspaces.name_hint
 pl	workspaces.rename
-pl	workspaces.save
 uk	a11y.address
 uk	a11y.clear_filter
 uk	a11y.select_item
@@ -610,7 +594,6 @@ uk	conflict.go
 uk	conflict.skip
 uk	ctx.extract
 uk	ctx.new_folder
-uk	ctx.new_folder_tip
 uk	ctx.paste
 uk	ctx.view_columns
 uk	ctx.view_details
@@ -686,7 +669,6 @@ uk	nav.forward
 uk	nav.refresh
 uk	nav.up
 uk	net.folder
-uk	net.map_title
 uk	net.password
 uk	op.compress
 uk	op.copy
@@ -758,14 +740,11 @@ uk	settings.descending
 uk	settings.folder_sizes
 uk	settings.font
 uk	settings.font_default
-uk	settings.group_desktop_linux
 uk	settings.group_details
-uk	settings.group_sidebar
 uk	settings.language
 uk	settings.language_system
 uk	settings.layout
 uk	settings.layout_show
-uk	settings.list
 uk	settings.menu
 uk	settings.page_general
 uk	settings.reset_undo
@@ -789,7 +768,6 @@ uk	settings.theme_system
 uk	settings.title
 uk	settings.view_columns
 uk	settings.view_details
-uk	shelf.clear_short
 uk	shelf.move_here
 uk	shelf.remove
 uk	shelf.title
@@ -821,13 +799,11 @@ uk	update.badge
 uk	view.layout
 uk	view.list
 uk	view.sort
-uk	welcome.sum_pins
+
 uk	whats_new.not_installed_tag
 uk	window.restore
-uk	workspaces.delete
 uk	workspaces.name_hint
 uk	workspaces.rename
-uk	workspaces.save
 vi	a11y.address
 vi	a11y.clear_filter
 vi	a11y.select_item
@@ -883,7 +859,6 @@ vi	conflict.go
 vi	conflict.skip
 vi	ctx.extract
 vi	ctx.new_folder
-vi	ctx.new_folder_tip
 vi	ctx.paste
 vi	ctx.view_columns
 vi	ctx.view_details
@@ -960,7 +935,6 @@ vi	nav.back
 vi	nav.forward
 vi	nav.refresh
 vi	net.folder
-vi	net.map_title
 vi	net.password
 vi	op.compress
 vi	op.copy
@@ -1033,14 +1007,11 @@ vi	settings.folder_sizes
 vi	settings.folders
 vi	settings.font
 vi	settings.font_default
-vi	settings.group_desktop_linux
 vi	settings.group_details
-vi	settings.group_sidebar
 vi	settings.language
 vi	settings.language_system
 vi	settings.layout
 vi	settings.layout_show
-vi	settings.list
 vi	settings.menu
 vi	settings.page_general
 vi	settings.reset_undo
@@ -1064,7 +1035,6 @@ vi	settings.theme_system
 vi	settings.title
 vi	settings.view_columns
 vi	settings.view_details
-vi	shelf.clear_short
 vi	shelf.move_here
 vi	shelf.remove
 vi	shelf.title
@@ -1097,10 +1067,8 @@ vi	update.badge
 vi	view.layout
 vi	view.list
 vi	view.sort
-vi	welcome.sum_pins
+
 vi	whats_new.not_installed_tag
 vi	window.restore
-vi	workspaces.delete
 vi	workspaces.name_hint
 vi	workspaces.rename
-vi	workspaces.save

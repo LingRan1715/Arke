@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Folder sizes (the Size column and selection totals).
 //!
 //! - Computed one by one on a background thread at lowest CPU and I/O priority, only after the
@@ -1055,13 +1059,12 @@ impl Explorer {
             let mut names = in_list;
             names.extend(rest);
             names
-        } else if self.selection.len() > super::view::SIZE_SUM_MAX {
-            // No total is shown for that many.
-            return;
         } else {
-            self.selection
-                .names()
-                .filter(|n| self.folder_sizes.waiting.contains_key(*n))
+            // Through what is waiting, which gets shorter, not the selection, which can be
+            // every file of a big folder.
+            let waiting = self.folder_sizes.waiting.keys();
+            waiting
+                .filter(|n| self.selection.contains(n))
                 .cloned()
                 .collect()
         };

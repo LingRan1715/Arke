@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Single instance and background residency.
 //!
 //! The first Arke creates a named pipe and stays resident after its last window closes. Later
@@ -37,6 +41,23 @@ pub(crate) use crate::platform::sys::{
 /// `arke.exe --new-window [path]`: a window of its own even in single window mode.
 pub(crate) const NEW_WINDOW_ARG: &str = "--new-window";
 
+/// Before a place that is no folder on the disk (a phone, a server, a place in an archive), in
+/// Arke's own spelling: it is shown as it is. Without it `mtp://…` reads as a folder argument
+/// Arke can't show and goes to File Explorer, which asks for an app to open the link.
+pub(crate) const PLACE_ARG: &str = "--place";
+
+/// What [`open_new_window`] starts Arke with.
+fn new_window_args(path: Option<&Path>) -> Vec<std::ffi::OsString> {
+    let mut args = vec![NEW_WINDOW_ARG.into()];
+    if let Some(path) = path {
+        if arke_core::site::off_disk(path) {
+            args.push(PLACE_ARG.into());
+        }
+        args.push(path.into());
+    }
+    args
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OpenRequest {
     pub(crate) path: Option<PathBuf>,
@@ -49,8 +70,9 @@ pub(crate) struct OpenRequest {
     /// A window of its own even in single window mode ("Open in new window", the jump list's
     /// New window)
     pub(crate) new_window: bool,
-    /// Asked for by the shell through the folder handler (`folder_com.rs`), not by a launch: only
-    /// for the log, which says where a window came from.
+    /// Asked for by the shell through the folder handler (`folder_com.rs`), not by a launch: the
+    /// log says where a window came from, and single window mode overrides `new_window` there
+    /// (`open_request::handle_open`).
     pub(crate) from_handler: bool,
 }
 
@@ -70,14 +92,38 @@ impl Page {
     }
 }
 
+/// An explicit command-line selection opens its own parent folder. Unlike a shell
+/// selection it does not depend on a second request or a folder registration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Reveal {
+    pub(crate) folder: PathBuf,
+    pub(crate) name: String,
+}
+
+impl Reveal {
+    pub(crate) fn new(item: &Path) -> Option<Self> {
+        if !item.is_absolute() {
+            return None;
+        }
+        Some(Self {
+            folder: item.parent()?.to_owned(),
+            name: item.file_name()?.to_str()?.to_owned(),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
     Open(OpenRequest),
+    Reveal(Reveal),
     /// Select these items in the window showing their folder ("Show in folder" arrives after the
     /// folder was opened; see `platform/src/windows/openinfolder.rs`)
     Select {
         folder: PathBuf,
         items: Vec<PathBuf>,
+        // Filled only by the receiver, from the authenticated transport envelope.
+        #[cfg(windows)]
+        deadline: Option<std::time::Instant>,
     },
     Quit,
     /// `arke.exe --search <text>`: a window searching the whole computer for the text.
@@ -91,9 +137,25 @@ pub(crate) enum Request {
     Properties(Vec<(PathBuf, bool)>),
 }
 
+impl Request {
+    pub(crate) fn select(folder: PathBuf, items: Vec<PathBuf>) -> Self {
+        Self::Select {
+            folder,
+            items,
+            #[cfg(windows)]
+            deadline: None,
+        }
+    }
+}
+
 /// The status byte that answers [`Request::Quit`] when file operations are running: Arke quits
 /// once they are done (#1078).
 pub(crate) const QUITS_LATER: u8 = 2;
+
+/// The status byte that answers [`Request::Quit`] while the update Arke started as administrator
+/// runs: Arke stays and starts the new version itself once that ends, so the installer that asked
+/// needn't wait for it to be gone (#2165).
+pub(crate) const STAYS_FOR_UPDATE: u8 = 3;
 
 /// What the resident process answers a request with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,7 +197,15 @@ pub(crate) fn encode(req: &Request) -> Vec<u8> {
             push_field(&mut w, &utf16("api"));
             push_field(&mut w, &utf16(json));
         }
-        Request::Select { folder, items } => {
+        Request::Reveal(item) => {
+            push_field(&mut w, &utf16("reveal"));
+            let path = item.folder.join(&item.name);
+            push_field(
+                &mut w,
+                &crate::platform::sys::os_str_to_wide(path.as_os_str()),
+            );
+        }
+        Request::Select { folder, items, .. } => {
             push_field(&mut w, &utf16("select"));
             push_field(
                 &mut w,
@@ -209,6 +279,13 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Request> {
         "quit" => Some(Request::Quit),
         "api" => Some(Request::Api(as_string(fields.next()?)?)),
         "search" => Some(Request::Search(as_string(fields.next()?)?)),
+        "reveal" => {
+            let item = as_path(fields.next()?)?;
+            if !fields.next()?.is_empty() || fields.next().is_some() {
+                return None;
+            }
+            Some(Request::Reveal(Reveal::new(&item)?))
+        }
         "open" => {
             let path = as_path(fields.next()?);
             let bench = match as_string(fields.next()?)?.as_str() {
@@ -242,7 +319,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Request> {
             let folder = as_path(fields.next()?)?;
             // The last split piece is the empty tail after the final terminator.
             let items: Vec<PathBuf> = fields.filter_map(as_path).collect();
-            Some(Request::Select { folder, items })
+            Some(Request::select(folder, items))
         }
         "properties" => {
             let mut items = Vec::new();
@@ -310,10 +387,7 @@ pub(crate) fn open_new_window(path: Option<PathBuf>) {
     crate::explorer::spawn_thread("new-window", move || {
         let spawned = crate::paths::own_exe().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
-            command.arg(NEW_WINDOW_ARG);
-            if let Some(path) = &path {
-                command.arg(path);
-            }
+            command.args(new_window_args(path.as_deref()));
             command.spawn()
         });
         match spawned {
@@ -346,6 +420,25 @@ pub(crate) fn take_new_windows() -> Vec<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Open in new window" on a phone or server folder: the Arke started for it takes the place
+    /// as it is, not as a link to hand to File Explorer.
+    #[test]
+    fn a_new_window_keeps_a_place_that_is_on_no_disk() {
+        for place in [
+            "mtp://Phone/Internal%20storage/DCIM",
+            "sftp://me@host/home/me",
+            "https://host/dav",
+        ] {
+            let args =
+                crate::cli::parse_args_from(new_window_args(Some(Path::new(place))).into_iter());
+            assert!(args.new_window && args.own_place, "{place}");
+            let shown = arke_core::site::canonical(PathBuf::from(place));
+            assert_eq!(args.path, Some(shown), "{place}");
+        }
+        let folder = new_window_args(Some(Path::new(r"C:\work")));
+        assert!(!crate::cli::parse_args_from(folder.into_iter()).own_place);
+    }
 
     #[test]
     fn protocol_round_trip() {
@@ -403,19 +496,31 @@ mod tests {
     }
 
     #[test]
+    fn explicit_reveal_is_distinct_from_activation_and_shell_selection() {
+        let path = std::env::current_dir()
+            .unwrap()
+            .join("资料")
+            .join("a b.zip");
+        let req = Request::Reveal(Reveal::new(&path).unwrap());
+        let mut bytes = encode(&req);
+        assert_eq!(decode(&bytes), Some(req));
+        bytes.extend_from_slice(&[1, 0, 0, 0]);
+        assert_eq!(decode(&bytes), None);
+        assert!(Reveal::new(Path::new("file.exe")).is_none());
+        assert!(Reveal::new(path.ancestors().last().unwrap()).is_none());
+    }
+
+    #[test]
     fn select_requests_carry_every_item() {
-        let req = Request::Select {
-            folder: PathBuf::from(r"C:\Users\測試"),
-            items: vec![
+        let req = Request::select(
+            PathBuf::from(r"C:\Users\測試"),
+            vec![
                 PathBuf::from(r"C:\Users\測試\a b.txt"),
                 PathBuf::from(r"C:\Users\測試\c.txt"),
             ],
-        };
+        );
         assert_eq!(decode(&encode(&req)), Some(req));
-        let none = Request::Select {
-            folder: PathBuf::from(r"C:\x"),
-            items: Vec::new(),
-        };
+        let none = Request::select(PathBuf::from(r"C:\x"), Vec::new());
         assert_eq!(decode(&encode(&none)), Some(none));
     }
 

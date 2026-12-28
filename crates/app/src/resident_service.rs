@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The resident Arke: a launch handing its request over to it, the requests it answers, and
 //! quitting with the last window when it shouldn't stay.
 
@@ -7,10 +11,11 @@ use gpui::App;
 
 use crate::explorer::Services;
 use crate::instance::{Request, SendOutcome};
-use crate::open_request::{
-    handle_open, handle_search, note_handed_over, note_open_by, select_items,
-};
+use crate::open_request::{handle_open, handle_search, note_handed_over, note_open_by};
 use crate::{api, instance, settings, update_quiet};
+
+#[cfg(windows)]
+pub(crate) mod location;
 
 /// Quits when the last window closes, except in `resident` mode with "Keep running in background"
 /// on.
@@ -79,6 +84,13 @@ pub(crate) fn start_resident_service(
             ));
         }
         let received = Instant::now();
+        #[cfg(windows)]
+        if matches!(request, Request::Select { .. })
+            && (!settings::external_location_allowed()
+                || !crate::platform::sys::handled_by_this_exe())
+        {
+            return instance::Reply::Status(false);
+        }
         // Full speed from now, not once the window is half made: the UI thread wakes and makes
         // it at the efficiency clocks otherwise (#933).
         if !matches!(request, Request::Quit) {
@@ -105,20 +117,43 @@ pub(crate) fn start_resident_service(
                 cx.update(crate::resident::enter_without_window);
                 continue;
             }
+            #[cfg(windows)]
+            if let Request::Select {
+                folder,
+                items,
+                deadline,
+            } = request
+            {
+                // Acknowledge admission only. The pipe must be free to receive
+                // the accompanying Open while its directory is being listed.
+                cx.update(|cx| location::submit(folder, &items, deadline, &ack, cx));
+                cx.update(crate::resident::enter_without_window);
+                continue;
+            }
             let quitting = matches!(request, Request::Quit);
             #[cfg(target_os = "linux")]
             cx.update(crate::platform::sys::apply_activation_token);
             let handled = cx.update(|cx| match request {
                 Request::Quit => {
-                    update_quiet::quit(update_quiet::QuitReason::Other, cx);
+                    // Setup's original-user broker relaunches the new binary. The resident
+                    // must release its executable, but only once its file jobs have finished.
+                    let reason = if crate::update::admin_setup_running(cx) {
+                        update_quiet::QuitReason::Update
+                    } else {
+                        update_quiet::QuitReason::Other
+                    };
+                    update_quiet::quit(reason, cx);
                     true
                 }
+                #[cfg(windows)]
+                Request::Select { .. } => false,
+                #[cfg(not(windows))]
                 Request::Select { folder, items } => {
                     note_open_by(
                         "shell window (Show in folder)",
                         &folder.display().to_string(),
                     );
-                    select_items(cx, &services, &folder, &items)
+                    crate::open_request::select_items(cx, &services, &folder, &items)
                 }
                 Request::Properties(items) => {
                     note_open_by("shell window (Properties)", &items.len().to_string());
@@ -128,8 +163,9 @@ pub(crate) fn start_resident_service(
                     note_handed_over(&open);
                     handle_open(cx, &services, open, received)
                 }
+                Request::Reveal(item) => crate::open_request::reveal_item(cx, &services, item),
                 Request::Search(text) => {
-                    note_open_by("second arke.exe", "--search");
+                    note_open_by("second limen.exe", "--search");
                     handle_search(cx, &services, text, received)
                 }
                 // Answered on the pipe thread.

@@ -1,15 +1,19 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Home page. Opened from the top of the sidebar and replaces the panes, like the Recycle Bin page.
 //! The page itself is in `home.rs`; this handles open/close, the top bar, and yielding on navigation.
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Subscription, Window, div, prelude::*, px,
 };
-use rust_i18n::t;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::Workspace;
+use super::tabdrag::PinSnapshot;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::home::{Favorite, HomeEvent, HomePage, MenuOf};
@@ -22,6 +26,14 @@ pub(super) struct HomeView {
     /// Tab that owns the page.
     pub(super) owner: super::pages::Owner,
     _events: Subscription,
+}
+
+/// A favorite moved on Home, where its group isn't seen: each move of it starts over from how they
+/// were before the first (`before`), so on its way back it leaves the group it only passed.
+pub(super) struct HomeMove {
+    path: PathBuf,
+    before: PinSnapshot,
+    after: PinSnapshot,
 }
 
 /// Whether there is a Home (`Settings::home_on`).
@@ -90,10 +102,8 @@ impl super::sidebar::Sidebar {
                     .mr(theme::s_8())
                     .mb(theme::s_4())
             })
-            .pl(theme::s_8())
             .flex()
             .items_center()
-            .gap(theme::s_8())
             .rounded(theme::r_8())
             .cursor_pointer()
             .when(open, |d| d.bg(theme::selection()).text_color(theme::text()))
@@ -101,13 +111,25 @@ impl super::sidebar::Sidebar {
                 d.text_color(theme::text_muted())
                     .hover(|s| s.bg(theme::wash()).text_color(theme::text()))
             })
-            .child(crate::assets::tinted(Icon::KfHome, theme::icon(), theme::text()))
+            .pl(theme::s_8())
+            .gap(theme::s_8())
+            .child(
+                div()
+                    .debug_selector(|| "open-home-icon".to_owned())
+                    .flex_none()
+                    .size(theme::icon())
+                    .child(crate::assets::tinted(
+                        Icon::KfHome,
+                        theme::icon(),
+                        theme::text(),
+                    )),
+            )
             .child(t!("home.title").into_owned())
             .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
                 // Home while it is shown stays: closing it would close the tab that was
                 // opened for it (#581), and File Explorer's Home doesn't toggle either.
                 if !this.ctrl_clicked_page(super::pages::PageKind::Home, e.modifiers(), window, cx) {
-                    this.open_home(false, window, cx);
+                    this.open_sidebar_home(window, cx);
                 }
             }))
             // Middle click opens it in a new tab behind.
@@ -223,8 +245,19 @@ impl Workspace {
         self.home_here().map(|p| p.view.focus_handle(cx))
     }
 
+    /// The default strip keeps the file tab. Inside a split only the current pane changes.
+    pub(super) fn open_sidebar_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let separate = Self::strip_own_row(cx) && !self.drawn().is_two() && !self.home_open();
+        self.open_home(separate, window, cx);
+    }
+
     /// Switches to the tab that already has it open, otherwise opens it in a new or the current tab.
     pub(super) fn open_home(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !new_tab && let Some(page) = self.home_here() {
+            page.view.update(cx, HomePage::return_to_top);
+            self.focus_active(window, cx);
+            return;
+        }
         self.open_home_as(new_tab, new_tab, window, cx);
     }
 
@@ -270,13 +303,17 @@ impl Workspace {
         let existing = self
             .home_here()
             .or_else(|| {
-                self.pages
-                    .homes
-                    .iter()
-                    .find(|p| self.tab_of(&p.owner) != Some(self.active))
+                // On the side in use: Home on the other one stays there, beside it.
+                let side = self.side_range(self.right_in_use());
+                self.pages.homes.iter().find(|p| {
+                    let tab = self.tab_of(&p.owner);
+                    tab != Some(self.active) && tab.is_none_or(|tab| side.contains(&tab))
+                })
             })
             .map(|p| p.owner.clone());
         if self.go_to_page(existing.as_ref(), window, cx) {
+            self.focus_active(window, cx);
+            cx.notify();
             return;
         }
         // A pinned tab keeps its folder: Home gets a tab of its own, as a folder does (#1558).
@@ -289,7 +326,7 @@ impl Workspace {
     fn open_user_folder(&mut self, new_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let folder = crate::app_windows::home_folder();
         if new_tab {
-            self.open_tab(folder, self.tabs.len(), true, window, cx);
+            self.open_tab(folder, self.end_of_tabs(), true, window, cx);
             return;
         }
         self.clear_pages_here();
@@ -332,6 +369,32 @@ impl Workspace {
         }
     }
 
+    /// Moves the favorite at `path` to place `to` of Home's.
+    fn move_favorite_on_home(&mut self, path: &Path, to: usize, cx: &mut Context<Self>) {
+        let store = SettingsStore::global(cx);
+        let settings = &store.read(cx).settings;
+        if settings.favorite_groups.is_empty() || !settings.favorites_in_list() {
+            let slot = settings.home_slot(path, to);
+            self.move_pin(path, slot, cx);
+            return;
+        }
+        let now = PinSnapshot::of(settings);
+        let last = self.pages.home_move.take();
+        let before = last
+            .filter(|last| last.path == path && last.after == now)
+            .map_or(now, |last| last.before);
+        store.update(cx, |s, cx| {
+            s.update(|st| before.clone().restore(st), cx);
+        });
+        let slot = store.read(cx).settings.home_slot(path, to);
+        self.move_pin(path, slot, cx);
+        self.pages.home_move = Some(HomeMove {
+            path: path.to_path_buf(),
+            before,
+            after: PinSnapshot::of(&store.read(cx).settings),
+        });
+    }
+
     /// Esc during a drag: a favorite card being dragged on a Home page goes back with the others
     /// to where they were.
     pub(super) fn cancel_home_card_drags(&self, cx: &mut Context<Self>) {
@@ -347,7 +410,10 @@ impl Workspace {
         let shell = Arc::clone(&self.services.shell);
         // Its drives are those read last: one may have gone since without a notice (#1782).
         crate::drive_check::check(&shell, cx);
-        let places = Arc::clone(&self.active_view().read(cx).places);
+        let active = self.active_view().read(cx);
+        // Or a server went away: its drive stays, marked as such (#3029).
+        active.refresh_network_space();
+        let places = Arc::clone(&active.places);
         let shares = SettingsStore::global(cx)
             .read(cx)
             .state
@@ -402,15 +468,19 @@ impl Workspace {
                     MenuOf::Favorite => self.folder_menu(path, MenuFor::HomeFavorite, cx),
                     MenuOf::File => {
                         let settings = &SettingsStore::global(cx).read(cx).settings;
-                        super::sidebar::file_menu(path, false, settings)
+                        super::sidebar::file_menu(path, None, settings)
                     }
                 };
                 self.open_folder_menu(*position, items, *by_key, window, cx);
                 return;
             }
-            HomeEvent::PartMenu { part, position } => {
+            HomeEvent::PartMenu {
+                part,
+                position,
+                by_key,
+            } => {
                 let items = super::sidebar::home_part_menu(*part);
-                self.open_sidebar_menu(*position, items, cx);
+                self.open_folder_menu(*position, items, *by_key, window, cx);
                 return;
             }
             HomeEvent::RenameFavorite(path) => {
@@ -420,8 +490,7 @@ impl Workspace {
             }
             // Home's favorites are the sidebar's: reordering them on Home saves the same order.
             HomeEvent::MoveFavorite { path, to } => {
-                let slot = SettingsStore::global(cx).read(cx).settings.home_slot(*to);
-                self.move_pin(path, slot, cx);
+                self.move_favorite_on_home(path, *to, cx);
                 return;
             }
             HomeEvent::Search { scope, text } => {
@@ -432,6 +501,8 @@ impl Workspace {
                 self.open_settings_for_home(window, cx);
                 return;
             }
+            // Opening an optical drive only browses its files, even if the
+            // volume sets an executable as its default shell action.
             _ => {}
         }
         self.run_home_event(event, window, cx);
@@ -500,8 +571,9 @@ impl Workspace {
     }
 
     /// A folder picked on Home that doesn't open under it: in a pinned tab, which keeps Home, it
-    /// opens in a new tab; on Home in a tab of its own (Ctrl+T), a tab already showing it comes
-    /// forward and the Home tab closes (one tab per folder). Returns whether it was handled.
+    /// opens in a new tab; with one tab per folder, a tab already showing it comes forward and
+    /// Home gives way (a Home tab of its own, from Ctrl+T or "+", closes). Returns whether it was
+    /// handled.
     fn home_opens_elsewhere(
         &mut self,
         event: &HomeEvent,
@@ -528,10 +600,11 @@ impl Workspace {
         if self.active_pinned_elsewhere(&folder, cx) {
             self.open_child_tab(self.active, folder.clone(), true, window, cx);
         } else {
-            let own_tab = self.home_here().is_some_and(|p| p.owner.own_tab());
+            // Home in a tab of its own closes with it; Home over a folder's tab just gives way
+            // ([`Self::dismiss_page`]), so the tab keeps its folder.
             let Some(view) = self
-                .tab_showing(&folder, cx)
-                .filter(|&(tab, _)| own_tab && tab != self.active && Self::one_tab_per_folder(cx))
+                .tab_showing(&folder, self.right_in_use(), cx)
+                .filter(|&(tab, _)| tab != self.active && Self::one_tab_per_folder(cx))
                 .map(|(tab, pane)| self.tabs[tab].panes[pane].view.clone())
             else {
                 return false;
@@ -622,7 +695,6 @@ impl Workspace {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> HashMap<PathBuf, Arc<gpui::RenderImage>> {
-        use crate::media::MediaKey;
         if favorites.is_empty()
             || super::sidebar::section_hidden(crate::settings::SidebarSection::Favorites, cx)
         {
@@ -630,20 +702,17 @@ impl Workspace {
         }
         let media = self.active_view().read(cx).media.clone();
         let px = crate::media::icon_source_px(f32::from(crate::home::card_icon()), scale);
-        let keys: Vec<(PathBuf, MediaKey)> = media.update(cx, |m, _| {
-            favorites
-                .iter()
-                // Drive roots have no desktop.ini of their own to show.
-                .filter(|(path, ..)| path.parent().is_some() && m.media_allowed(path))
-                .map(|(path, ..)| (path.clone(), MediaKey::favorite_icon(path.clone(), px)))
-                .collect()
-        });
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let items: Vec<_> = favorites
+            .iter()
+            .map(|(path, ..)| settings.favorite_look(path))
+            .collect();
         let workspace = cx.entity_id();
-        let wanted: Vec<MediaKey> = keys.iter().map(|(_, key)| key.clone()).collect();
-        media.update(cx, |m, cx| m.want(workspace, wanted, cx));
-        let store = media.read(cx);
-        keys.into_iter()
-            .filter_map(|(path, key)| Some((path, store.get(&key)?)))
+        let icons = media.update(cx, |m, cx| m.own_icons(workspace, &items, px, cx));
+        favorites
+            .iter()
+            .zip(icons)
+            .filter_map(|((path, ..), icon)| Some((path.clone(), icon?)))
             .collect()
     }
 
@@ -678,14 +747,14 @@ impl Workspace {
         Some(self.home_here()?.view.read(cx).card_drag_for_test(path))
     }
 
-    /// Home page for the content area, or `None` when closed. In a split tab Home takes only the
-    /// side it was opened in, which the panes draw (`render_home_side`, #1031).
+    /// Home page for the content area, or `None` when closed. Beside another folder Home takes
+    /// only the side it was opened in, which the panes draw (`render_home_side`, #1031).
     pub(super) fn render_home_page(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.tabs[self.active].is_split() {
+        if self.drawn().is_two() {
             return None;
         }
         let page = self.home_here()?;
@@ -695,6 +764,7 @@ impl Workspace {
         Some(
             div()
                 .id("home-page")
+                .debug_selector(|| "home-page".to_owned())
                 .flex_1()
                 .min_w_0()
                 .h_full()
@@ -707,28 +777,29 @@ impl Workspace {
         )
     }
 
-    /// The side `pane` of the active split tab when it shows Home: Home's paper in its place
-    /// (#1031). A press there makes it the active side, as a press in a folder does.
+    /// The pane `spot`, drawn on the left (`side` 0) or the right, when it shows Home: Home's
+    /// paper in its place (#1031). A press there makes it the active side, as a press in a
+    /// folder does.
     pub(super) fn render_home_side(
         &self,
-        pane: usize,
+        side: usize,
+        spot: super::sides::Spot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let tab = self.active;
-        let view = self.tabs[tab].panes.get(pane)?.view.clone();
+        let view = self.view_at(spot).clone();
         let home = self.home_of(view.entity_id())?;
         let paper = Self::home_paper(home, &view, window, cx);
         let activate = cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
-            if this.active == tab && this.tabs.get(tab).is_some_and(|t| t.active_pane != pane) {
-                this.activate_pane(tab, pane, window, cx);
+            if this.shown().position(spot).is_some() && this.spot_in_use() != spot {
+                this.activate_spot(spot, window, cx);
             }
         });
         Some(
             div()
                 // Each side's own: with Home in both, their elements would share IDs, and a
                 // screen reader would get only one of them.
-                .id(("home-side", pane))
+                .id(("home-side", side))
                 .size_full()
                 .flex()
                 .flex_col()
@@ -738,7 +809,7 @@ impl Workspace {
         )
     }
 
-    /// What `home` asks acts on the side of the split tab it shows in (#1031), which becomes the
+    /// What `home` asks acts on the side it shows in (#1031), which becomes the
     /// active one: a screen reader's click comes without the press that would have made it so.
     fn activate_home_side(
         &mut self,
@@ -755,10 +826,12 @@ impl Workspace {
         else {
             return;
         };
-        let tab = &self.tabs[self.active];
-        let pane = tab.panes.iter().position(|p| p.view.entity_id() == owner);
-        if let Some(pane) = pane.filter(|&p| p != tab.active_pane) {
-            self.activate_pane(self.active, pane, window, cx);
+        let spot = self
+            .shown()
+            .spots()
+            .find(|&spot| self.view_at(spot).entity_id() == owner);
+        if let Some(spot) = spot.filter(|&spot| spot != self.spot_in_use()) {
+            self.activate_spot(spot, window, cx);
         }
     }
 
@@ -767,9 +840,7 @@ impl Workspace {
         self.pages.homes.iter().find(|p| p.owner.view == view)
     }
 
-    /// Home's own title row while the active side shows it and the tabs aren't in the title bar
-    /// (which has them then): Home's name, its search box where a folder's is (#559), and the
-    /// window's buttons.
+    /// The tab already names Home. Keep the header for search and the window controls.
     pub(super) fn home_title_row(
         &self,
         window: &mut Window,
@@ -779,28 +850,19 @@ impl Workspace {
             return None;
         }
         let search = self.home_here()?.view.read(cx).search_box();
-        let middle = Self::page_title_middle(
-            t!("home.title").into_owned(),
-            Icon::KfHome,
-            search.map(IntoElement::into_any_element),
-            ["home-drag", "home-drag-end"],
+        let ops = self
+            .active_view()
+            .clone()
+            .update(cx, |e, cx| e.render_op_center(window, cx));
+        Some(Self::search_header(
             &cx.entity().downgrade(),
+            ["home-drag", "home-drag-end"],
+            Self::page_lead(cx),
+            search.map(IntoElement::into_any_element),
+            div().flex().items_center().children(ops),
             window,
             cx,
-        );
-        Some(
-            div()
-                .h(theme::h_bar())
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(theme::s_2())
-                .pr(theme::s_8())
-                .children(Self::page_lead(cx))
-                .children(middle)
-                .children(Self::page_caption(window, cx))
-                .into_any_element(),
-        )
+        ))
     }
 
     /// Home's paper over the pane `view`: the pane's path row, the page, and the pane's notices.
@@ -837,6 +899,7 @@ impl Workspace {
             .min_h_0()
             .mr(theme::paper_gap())
             .mb(theme::paper_gap())
+            .debug_selector(|| "home-sheet".to_owned())
             .rounded(theme::r_paper())
             .bg(theme::paper())
             .shadow(theme::elev_2())

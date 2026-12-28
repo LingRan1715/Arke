@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The welcome page's presets ("Where are you coming from?") and the folder handling choice.
 //!
 //! A preset is a list of existing Arke settings set to the defaults of another file manager, so
@@ -12,13 +16,10 @@
 
 use std::borrow::Cow;
 
-use rust_i18n::t;
-
 use crate::explorer::ViewMode;
 use crate::explorer::drop_policy::DragDefault;
-use crate::settings::{
-    FolderOrder, NavScope, NewTabAction, Settings, SortBy, StartLocation, TabLayout,
-};
+use crate::settings::{FolderOrder, NavScope, NewTabAction, Settings, StartLocation, TabLayout};
+use arke_core::sort::SortColumn;
 
 /// The file manager someone is coming from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +83,7 @@ impl Source {
 const EXPLORER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::First),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowHidden(false),
     Item::ShowExtensions(true),
@@ -102,7 +103,7 @@ const EXPLORER: &[Item] = &[
 const COMMANDER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::AlwaysFirst),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowHidden(false),
     Item::ShowExtensions(false),
@@ -121,7 +122,7 @@ const COMMANDER: &[Item] = &[
 const OPUS: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::AlwaysFirst),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Details),
     Item::ShowExtensions(true),
     Item::FullDates(true),
@@ -133,7 +134,7 @@ const OPUS: &[Item] = &[
 const FINDER: &[Item] = &[
     Item::SingleClick(false),
     Item::Folders(FolderOrder::Mixed),
-    Item::Sort(SortBy::Name, false),
+    Item::Sort(SortColumn::Name, false),
     Item::View(ViewMode::Icons),
     Item::ShowHidden(false),
     Item::HideDotfiles(true),
@@ -153,7 +154,7 @@ pub(crate) enum Item {
     SingleClick(bool),
     Folders(FolderOrder),
     /// Column and descending.
-    Sort(SortBy, bool),
+    Sort(SortColumn, bool),
     View(ViewMode),
     ShowHidden(bool),
     HideDotfiles(bool),
@@ -192,7 +193,10 @@ impl Item {
             Self::TypeColumn(v) => s.show_type = v,
             Self::AttributesColumn(v) => s.show_attributes = v,
             Self::FullDates(v) => s.full_dates = v,
-            Self::DecimalSizes(v) => s.decimal_sizes = v,
+            Self::DecimalSizes(v) => {
+                s.decimal_sizes = v;
+                s.studio.iec = false;
+            }
             Self::FolderSizes(v) => s.folder_sizes = v,
             Self::Tabs(v) => s.tab_layout = v,
             Self::NewTab(v) => s.new_tab = v,
@@ -219,7 +223,7 @@ impl Item {
             Self::TypeColumn(v) => s.show_type == v,
             Self::AttributesColumn(v) => s.show_attributes == v,
             Self::FullDates(v) => s.full_dates == v,
-            Self::DecimalSizes(v) => s.decimal_sizes == v,
+            Self::DecimalSizes(v) => s.decimal_sizes == v && !s.studio.iec,
             Self::FolderSizes(v) => s.folder_sizes == v,
             Self::Tabs(v) => s.tab_layout == v,
             Self::NewTab(v) => s.new_tab == v,
@@ -244,7 +248,7 @@ impl Item {
             Self::ShowExtensions(_) => t!("settings.show_extensions"),
             Self::ExtensionColumn(_) => column(t!("col.extension")),
             Self::TypeColumn(_) => column(t!("col.type")),
-            Self::AttributesColumn(_) => column(crate::prefs::attributes_title()),
+            Self::AttributesColumn(_) => column(crate::prefs::Col::Attributes.label()),
             Self::FullDates(_) => t!("settings.dates"),
             Self::DecimalSizes(_) => t!("settings.size_units"),
             Self::FolderSizes(_) => t!("settings.folder_sizes"),
@@ -298,6 +302,9 @@ impl Item {
             Self::NewTab(NewTabAction::GoToFolder) => t!("settings.new_tab_box"),
             Self::NewTab(NewTabAction::Home) => t!("settings.new_tab_home"),
             Self::NewTab(NewTabAction::CurrentFolder) => t!("settings.new_tab_here"),
+            Self::NewTab(NewTabAction::Folder) | Self::Start(StartLocation::Folder) => {
+                t!("settings.chosen_folder")
+            }
             Self::Start(StartLocation::HomePage) => t!("home.title"),
             Self::Start(StartLocation::Home) => t!("settings.start_home"),
             Self::Start(StartLocation::LastFolder) => t!("settings.start_last"),
@@ -322,17 +329,18 @@ fn on_off(on: bool) -> Cow<'static, str> {
     }
 }
 
-fn sort_name(by: SortBy) -> Cow<'static, str> {
+fn sort_name(by: SortColumn) -> Cow<'static, str> {
     match by {
-        SortBy::Name => t!("col.name"),
-        SortBy::Modified => t!("col.modified"),
-        SortBy::Type => t!("col.type"),
-        SortBy::Size => t!("col.size"),
-        SortBy::Created => t!("col.created"),
-        SortBy::Extension => t!("col.extension"),
-        SortBy::Attributes => crate::prefs::attributes_title(),
-        SortBy::Dimensions => t!("col.dimensions"),
-        SortBy::Length => t!("preview.duration"),
+        SortColumn::Name => t!("col.name"),
+        SortColumn::Modified => t!("col.modified"),
+        SortColumn::Type => t!("col.type"),
+        SortColumn::Size => t!("col.size"),
+        SortColumn::Created => t!("col.created"),
+        SortColumn::Extension => t!("col.extension"),
+        SortColumn::Attributes => crate::prefs::Col::Attributes.label(),
+        SortColumn::Dimensions => t!("col.dimensions"),
+        SortColumn::Length => t!("preview.duration"),
+        SortColumn::Bitrate => t!("preview.bitrate"),
     }
 }
 
@@ -453,15 +461,25 @@ impl Connect {
     }
 
     /// Writes it to the settings, as the switches in Settings › Integration would.
-    pub(crate) const fn apply(&self, s: &mut Settings) {
-        s.keep_running = self.background();
-        s.open_folders_in_arke = self.takeover.needs_background();
-        s.win_e_opens_arke = matches!(self.takeover, Takeover::FoldersAndWinE);
-        if let Some(start_menu) = self.start_menu {
-            s.start_menu = start_menu;
+    pub(crate) fn merge(&self, before: &Settings, s: &mut Settings) {
+        let old = Self::from_settings(before, self.start_menu.is_some());
+        if self.takeover != old.takeover {
+            s.open_folders_in_arke = self.takeover.needs_background();
+            s.win_e_opens_arke = self.takeover == Takeover::FoldersAndWinE;
+            s.keep_running |= s.open_folders_in_arke;
+        }
+        if self.keep_running != old.keep_running {
+            s.keep_running = self.background();
+        }
+        if let Some(on) = self.start_menu {
+            if self.start_menu != old.start_menu {
+                s.start_menu = on;
+            }
             s.start_menu_offered = true;
         }
-        s.autostart = self.autostart;
+        if self.autostart != old.autostart {
+            s.autostart = self.autostart;
+        }
     }
 }
 
@@ -624,14 +642,14 @@ mod tests {
         c.keep_running = false;
         c.takeover = Takeover::FoldersAndWinE;
         c.start_menu = Some(true);
-        c.apply(&mut s);
+        c.merge(&s.clone(), &mut s);
         assert!(s.open_folders_in_arke && s.win_e_opens_arke && s.keep_running);
         assert!(s.start_menu && s.start_menu_offered);
         assert_eq!(Takeover::of(&s), Takeover::FoldersAndWinE);
 
         c.takeover = Takeover::Off;
         c.start_menu = Some(false);
-        c.apply(&mut s);
+        c.merge(&s.clone(), &mut s);
         assert!(!s.open_folders_in_arke && !s.win_e_opens_arke && !s.keep_running);
         assert!(!s.start_menu && s.start_menu_offered);
         assert_eq!(Connect::from_settings(&s, true).start_menu, Some(false));

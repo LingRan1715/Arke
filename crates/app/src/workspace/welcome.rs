@@ -1,35 +1,14 @@
-//! The welcome page: on the very first run it is the first tab, with what most people want
-//! already picked and listed as a summary, and one "Get started" that applies it all; the tab
-//! then turns into Home in place.
-//!
-//! The choices are the ones the setup guide used to ask for in four steps, now four sections
-//! that "Customize" unfolds on the same page (a summary cell unfolds them at its section):
-//!
-//! 1. Where you're coming from: File Explorer (picked on a first run), Total/Double Commander,
-//!    Directory Opus/XYplorer, Finder, or Arke as it is; each a preset of existing settings
-//!    (`onboarding.rs`).
-//! 2. The look: theme, background material, list density and where the tabs go, which change as
-//!    they are picked, as in Settings.
-//! 3. Open folders in Arke: nothing (picked), folders from other apps, or Win+E as well, with
-//!    keeping Arke running, the Start menu shortcut and starting with Windows. Nothing outside
-//!    Arke is ticked unless the user ticks it.
-//! 4. Folders pinned to File Explorer's Quick access that aren't favorites yet, read in the
-//!    background when the page opens, all ticked.
-//!
-//! Every choice is a value Settings has. Only the look applies as it is picked; the preset, the
-//! folder handling and the pins wait for Get started, which writes them in one go through the
-//! same settings as Settings › Integration (the registry, the Start menu and the Startup folder
-//! follow those settings, `follow_settings.rs`). Below the button the page says what Get started
-//! will change.
-//!
-//! The page opens by itself only on a first run (no settings file); someone who updates doesn't
-//! get it, What's new mentions it once instead. It opens again in a tab of its own from
-//! Settings › About, the command palette and that What's new entry; there Get started (or Esc,
-//! or Back) closes the tab and goes back to the one it was opened from.
-//!
-//! From the keyboard: the keyboard is on Get started when the page opens, so Enter takes the
-//! recommended values; Tab and Shift+Tab go down and up the page's controls in the order they
-//! are drawn, Esc leaves without changing anything, and F6 still goes round the window's areas.
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
+//! An eight-step, cancellable guide. The page owns a draft, including its visual previews.
+//! Only the final confirmation merges the changed controls into the live settings.
+//! Existing profiles and explicit folder requests retain the original tab and settings.
+
+mod guide;
+mod preview;
+use guide::{Draft, Step};
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -40,7 +19,6 @@ use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     Focusable, Global, ScrollHandle, Subscription, WeakEntity, Window, div, prelude::*, px, svg,
 };
-use rust_i18n::t;
 
 use super::Workspace;
 use super::pages::Owner;
@@ -50,7 +28,7 @@ use crate::assets::Icon;
 use crate::keynav::KeyStop as _;
 use crate::onboarding::{self, Connect, Item, Source, Takeover};
 use crate::settings::{
-    DarkShade, Density, Material, Settings, SettingsStore, TabLayout, ThemeMode,
+    DarkShade, Density, FileIcons, Material, Settings, SettingsStore, TabLayout, ThemeMode,
 };
 use crate::shell::{Place, Shell};
 use crate::theme;
@@ -71,11 +49,16 @@ enum Group {
     Theme,
     Material,
     Density,
+    FileIcons,
     Tabs,
     Takeover,
+    Language,
+    View,
+    Size,
+    Scope,
 }
 
-const GROUPS: usize = 6;
+const GROUPS: usize = 11;
 
 /// The sections "Customize" unfolds, in the order of the summary's cells.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,8 +102,11 @@ pub(crate) struct WelcomePage {
     /// The folder handling; `None` until changed (the settings' values).
     connect: Option<Connect>,
     pins: Pins,
-    /// The four sections are unfolded.
-    customize: bool,
+    step: Step,
+    draft: Draft,
+    language_open: bool,
+    route: Entity<crate::text_input::TextInput>,
+    access: panel::Access,
     /// Get started's focus: the keyboard starts there.
     start: FocusHandle,
     /// One per tile group ([`Group`]).
@@ -175,19 +161,50 @@ impl WelcomePage {
     /// and someone used to another program picks it under Customize.
     fn new(shell: Arc<dyn Shell>, places: Arc<[Place]>, cx: &mut Context<Self>) -> Self {
         Self::read_pins(shell, Arc::clone(&places), cx);
+        let initial = current(cx).cloned().unwrap_or_default();
+        let route = cx.new(|cx| {
+            let mut field =
+                crate::text_input::TextInput::new(t!("update.route_placeholder").into_owned(), cx)
+                    .key_stop();
+            field.set_text(initial.update_route.clone(), cx);
+            field
+        });
+        let mut redraw = crate::redraw::follow(crate::redraw::Stores::SETTINGS, cx);
+        #[cfg(windows)]
+        redraw.push(
+            cx.observe_global::<crate::platform::sys::FolderRegistrationChecked>(|page, cx| {
+                if page.step == Step::Permissions {
+                    page.access.refresh(cx, |page| &mut page.access);
+                    cx.notify();
+                }
+            }),
+        );
+        redraw.extend(panel::Access::watch(cx, |page| &mut page.access));
+        redraw.push(cx.subscribe(&route, |this, input, _, cx| {
+            input
+                .read(cx)
+                .committed_text()
+                .trim()
+                .clone_into(&mut this.draft.values.update_route);
+            cx.notify();
+        }));
         Self {
             source: None,
             tabs_picked: false,
             connect: None,
             pins: Pins::Reading,
-            customize: false,
+            step: Step::Welcome,
+            draft: Draft::new(initial, crate::paths::is_portable()),
+            route,
+            access: panel::Access::default(),
+            language_open: false,
             start: cx.focus_handle(),
             groups: (0..GROUPS)
                 .map(|_| cx.focus_handle().tab_index(0).tab_stop(true))
                 .collect(),
             scroll: ScrollHandle::new(),
             places,
-            _redraw: crate::redraw::follow(crate::redraw::Stores::SETTINGS, cx),
+            _redraw: redraw,
         }
     }
 
@@ -210,7 +227,7 @@ impl WelcomePage {
                             pinned
                                 .into_iter()
                                 .filter(|p| !crate::quick_access::is_favorite(settings, p, &places))
-                                .map(|p| (p, true))
+                                .map(|p| (p, false))
                                 .collect(),
                         )
                     }
@@ -231,7 +248,9 @@ impl WelcomePage {
             .items()
             .iter()
             .copied()
-            .filter(|item| !(self.tabs_picked && matches!(item, Item::Tabs(_))))
+            .filter(|item| {
+                !(self.draft.overrides(*item) || self.tabs_picked && matches!(item, Item::Tabs(_)))
+            })
             .collect()
     }
 
@@ -243,15 +262,12 @@ impl WelcomePage {
             .collect()
     }
 
-    /// The tab position after Get started: as picked here, else the preset's, else as it is.
-    fn tabs_after(&self, s: &Settings) -> TabLayout {
-        self.preset_items()
-            .into_iter()
-            .find_map(|item| match item {
-                Item::Tabs(layout) => Some(layout),
-                _ => None,
-            })
-            .unwrap_or(s.tab_layout)
+    /// The illustration, the visible tab strip and Get started use the same merge.
+    fn apply_choices(&self, s: &mut Settings) {
+        for item in self.preset_items() {
+            item.apply(s);
+        }
+        self.draft.apply(s, self.connect);
     }
 
     /// The folder handling as it stands.
@@ -285,18 +301,14 @@ impl WelcomePage {
     /// Get started: writes the preset, the folder handling and the pins in one go, as the
     /// switches in Settings would, and lets the workspace close the page.
     fn start(&mut self, cx: &mut Context<Self>) {
-        let items = self.preset_items();
-        let connect = match current(cx) {
-            Some(s) => self.connect_now(s),
-            None => self.connect_now(&Settings::default()),
-        };
+        if self.step != Step::Review {
+            self.advance(cx);
+            return;
+        }
         let pins = self.ticked_pins();
         let places = Arc::clone(&self.places);
-        set(cx, move |s| {
-            for item in &items {
-                item.apply(s);
-            }
-            connect.apply(s);
+        set(cx, |s| {
+            self.apply_choices(s);
             for path in &pins {
                 s.pin(path, &places);
             }
@@ -307,11 +319,18 @@ impl WelcomePage {
         cx.emit(WelcomeEvent::Started);
     }
 
-    /// A summary cell was clicked: the sections unfold, scrolled to its own.
+    /// Jump back to the corresponding step without losing edits.
     fn show_section(&mut self, section: Section, cx: &mut Context<Self>) {
-        self.customize = true;
-        self.scroll.scroll_to_top_of_item(section.block());
-        cx.notify();
+        match section {
+            Section::Source => self.go(Step::Habits, cx),
+            Section::Look => self.go(Step::Browse, cx),
+            Section::Connect => self.go(Step::Desktop, cx),
+            Section::Pins => {
+                // The pin checkboxes follow the heading, cards and change list on Review.
+                self.scroll.scroll_to_top_of_item(3);
+                cx.notify();
+            }
+        }
     }
 
     /// Focus and keyboard state of a tile group.
@@ -324,7 +343,7 @@ impl WelcomePage {
 
     /// What Get started will change, one line each; empty when nothing.
     fn will(&self, s: &Settings) -> Vec<String> {
-        let mut lines = Vec::new();
+        let mut lines = self.draft.changes(s);
         if let Some(source) = self.source {
             let count = self.preset_changes(s).len();
             if count > 0 {
@@ -338,15 +357,13 @@ impl WelcomePage {
         };
         if connect.takeover != Takeover::of(s) {
             lines.push(setting(
-                t!("settings.takeover"),
+                t!("welcome.sum_connect"),
                 takeover_title(connect.takeover),
             ));
         }
-        if connect.background() != s.keep_running {
-            lines.push(setting(
-                t!("settings.keep_running"),
-                on_off(connect.background()),
-            ));
+        let background = connect.background() || self.draft.values.desktop_menu;
+        if background != s.keep_running {
+            lines.push(setting(t!("settings.keep_running"), on_off(background)));
         }
         if let Some(on) = connect.start_menu
             && on != s.start_menu
@@ -401,8 +418,11 @@ fn theme_name(s: &Settings) -> Cow<'static, str> {
     match s.theme {
         ThemeMode::System => t!("settings.theme_system"),
         ThemeMode::Light => t!("settings.theme_light"),
-        ThemeMode::Dark if s.dark_shade == DarkShade::Gray => t!("settings.theme_gray"),
-        ThemeMode::Dark => t!("settings.theme_dark"),
+        ThemeMode::Dark => match s.dark_shade {
+            DarkShade::Black => t!("settings.theme_dark"),
+            DarkShade::Gray => t!("settings.theme_gray"),
+            DarkShade::Pure => t!("settings.theme_pure_black"),
+        },
     }
 }
 
@@ -433,32 +453,25 @@ impl Render for WelcomePage {
         crate::redraw::drawing(cx.entity_id());
         // Tab brings the control it moves to into view in this page's scroll.
         crate::keynav::set_view(Some(self.scroll.clone()));
-        let mut blocks = Vec::new();
-        if let Some(s) = current(cx) {
-            blocks.push(heading());
-            blocks.push(self.summary(s, cx));
-            blocks.push(self.actions(s, cx));
-            if self.customize {
-                blocks.push(self.source_section(s, window, cx));
-                blocks.push(self.look_section(s, window, cx));
-                blocks.push(self.connect_section(s, window, cx));
-                blocks.push(self.pins_section(cx));
-                blocks.push(
-                    div()
-                        .pt(theme::s_4())
-                        .flex()
-                        .child(start_button("welcome-start-bottom", None, cx))
-                        .into_any_element(),
-                );
-            }
-        }
+        let saved = current(cx).unwrap_or(&self.draft.values);
+        let mut preview = saved.clone();
+        self.apply_choices(&mut preview);
+        let locale = (preview.language != saved.language).then(|| preview.language.locale());
+        let (blocks, sample, navigation) =
+            crate::texts::preview_language(locale.as_deref(), || {
+                (
+                    self.blocks(saved, &preview, window, cx),
+                    self.sample(&preview, window),
+                    self.navigation(cx),
+                )
+            });
         div()
             .id("welcome-page")
             .debug_selector(|| "welcome-page".to_owned())
             .key_context("WelcomePage")
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
+            .flex()
+            .flex_col()
             .on_key_down(cx.listener(|_, e: &gpui::KeyDownEvent, window, cx| {
                 let m = &e.keystroke.modifiers;
                 match e.keystroke.key.as_str() {
@@ -478,25 +491,50 @@ impl Render for WelcomePage {
                     _ => {}
                 }
             }))
-            .px(theme::s_32())
-            .pt(theme::s_24())
-            .pb(theme::s_32())
-            .flex()
-            .flex_col()
             .items_center()
-            .gap(theme::s_16())
-            .children(
-                blocks
-                    .into_iter()
-                    .map(|block| div().w_full().max_w(px(760.)).child(block)),
+            .justify_center()
+            .p(theme::s_12())
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(780.))
+                    .h_full()
+                    .max_h(theme::scaled_px(820.))
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(theme::line())
+                    .bg(theme::card())
+                    .child(
+                        div()
+                            .id("welcome-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .p(theme::s_16())
+                            .flex()
+                            .flex_col()
+                            .gap(theme::s_16())
+                            .children(
+                                blocks
+                                    .into_iter()
+                                    .map(|block| div().w_full().flex_none().child(block)),
+                            ),
+                    )
+                    .children(sample)
+                    .child(navigation),
             )
     }
 }
 
 /// The page's title and its line.
-fn heading() -> AnyElement {
-    let title = t!("onboarding.welcome").into_owned();
-    div()
+fn heading(step: Step, portable: bool) -> AnyElement {
+    let title = step.title().into_owned();
+    let text = div()
         .flex()
         .flex_col()
         .gap(theme::s_4())
@@ -510,10 +548,18 @@ fn heading() -> AnyElement {
                 .child(title),
         )
         .child(
-            line("welcome-lead", t!("welcome.lead").into_owned())
+            line("welcome-lead", step.note(portable).into_owned())
                 .text_size(theme::fs_13())
                 .text_color(theme::text_muted()),
-        )
+        );
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::s_16())
+        .when(step == Step::Welcome, |row| {
+            row.child(crate::brand::about_mark())
+        })
+        .child(text.min_w_0().flex_1())
         .into_any_element()
 }
 
@@ -534,31 +580,12 @@ fn line(
 
 /// Get started: a large accent button. `focus`: the page's first control, where the keyboard
 /// starts (the one at the top).
-fn start_button(
-    id: &'static str,
-    focus: Option<&FocusHandle>,
-    cx: &Context<WelcomePage>,
-) -> AnyElement {
-    use crate::components::{Button, ButtonSize, ButtonVariant};
-    let button = Button::new(id, t!("welcome.start").into_owned())
-        .variant(ButtonVariant::Primary)
-        .size(ButtonSize::Regular)
-        .key_stop();
-    let button = match focus {
-        Some(focus) => button.track_focus(focus),
-        None => button,
-    };
-    button
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start(cx)))
-        .into_any_element()
-}
-
 impl WelcomePage {
     /// The four choices as they stand, each a cell that unfolds its section.
-    fn summary(&self, s: &Settings, cx: &Context<Self>) -> AnyElement {
+    fn summary(&self, saved: &Settings, s: &Settings, cx: &Context<Self>) -> AnyElement {
         let source = match self.source {
             Some(source) => {
-                let count = self.preset_changes(s).len();
+                let count = self.preset_changes(saved).len();
                 let sub = if count == 0 {
                     t!("onboarding.no_changes").into_owned()
                 } else {
@@ -577,7 +604,7 @@ impl WelcomePage {
                 theme_name(s),
                 density_name(s.density),
                 t!("settings.tabs"),
-                tabs_name(self.tabs_after(s))
+                tabs_name(s.tab_layout)
             ),
             t!("onboarding.look_desc").into_owned(),
         );
@@ -637,18 +664,7 @@ impl WelcomePage {
     }
 
     /// Get started and Customize, and what Get started will change.
-    fn actions(&self, s: &Settings, cx: &Context<Self>) -> AnyElement {
-        use crate::components::{Button, ButtonSize, ButtonVariant};
-        let customize = Button::new("welcome-customize", t!("welcome.customize").into_owned())
-            .variant(ButtonVariant::Standard)
-            .size(ButtonSize::Regular)
-            .key_stop()
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.customize = !this.customize;
-                cx.notify();
-            }))
-            .into_div()
-            .aria_expanded(self.customize);
+    fn actions(&self, s: &Settings) -> AnyElement {
         let lines = self.will(s);
         let will = div()
             .id("welcome-will")
@@ -685,26 +701,13 @@ impl WelcomePage {
                     .child(line(("welcome-will-line", ix), text).flex_1().min_w_0())
             }))
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::s_12())
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(theme::s_8())
-                    .child(start_button("welcome-start", Some(&self.start), cx))
-                    .child(customize),
-            )
-            .child(will)
-            .into_any_element()
+        div().child(will).into_any_element()
     }
 
     /// The tiles of the program someone comes from, and what its preset changes.
     fn source_section(&self, s: &Settings, window: &Window, cx: &Context<Self>) -> AnyElement {
         let picked = self.source;
+        let colors = self.preview_colors(window);
         let (focus, (focused, keys)) = self.held(Group::Source, window);
         let page = cx.weak_entity();
         let on_pick = picks(&page, &SOURCES, |p, source| p.source = source);
@@ -714,8 +717,8 @@ impl WelcomePage {
             .map(|(ix, &source)| {
                 let selected = picked == source;
                 let preview = match source {
-                    Some(source) => source_preview(source, SOURCE_TILE),
-                    None => tabs_preview(TabLayout::Vertical, SOURCE_TILE),
+                    Some(source) => source_preview(source, SOURCE_TILE, colors),
+                    None => tabs_preview(s.tab_layout, SOURCE_TILE, colors),
                 };
                 panel::tile_with(
                     ("welcome-source", ix),
@@ -806,12 +809,36 @@ impl WelcomePage {
             .into_any_element()
     }
 
-    /// Theme, material, density and tab position: each applies as it is picked.
+    fn preview_colors(&self, window: &Window) -> TileLook {
+        let s = &self.draft.values;
+        if self.draft.uses_current_theme() {
+            return TileLook::current((theme::frame_solid(), theme::surface()), theme::signal());
+        }
+        let dark = match s.theme {
+            ThemeMode::Dark => true,
+            ThemeMode::Light => false,
+            ThemeMode::System => super::look::is_dark(window.appearance()),
+        };
+        TileLook::mode(dark.then_some(s.dark_shade))
+    }
+
+    /// The illustrations follow the draft. Material also previews on this window.
     fn look_section(&self, s: &Settings, window: &Window, cx: &Context<Self>) -> AnyElement {
         let (theme_focus, theme_held) = self.held(Group::Theme, window);
         let mut body = div().flex().flex_col().gap(theme::s_16()).child(labelled(
             t!("settings.theme"),
-            panel::theme_tiles(s, &theme_focus, theme_held, THEME_TILE),
+            panel::theme_tiles(s, &theme_focus, theme_held, THEME_TILE, {
+                let page = cx.weak_entity();
+                Rc::new(move |mode, shade, cx| {
+                    let _ = page.update(cx, |page, cx| {
+                        page.draft.values.theme = mode;
+                        if let Some(shade) = shade {
+                            page.draft.values.dark_shade = shade;
+                        }
+                        cx.notify();
+                    });
+                })
+            }),
         ));
         if theme::mica_available() {
             let options = [
@@ -832,67 +859,104 @@ impl WelcomePage {
                     ("welcome-material", Group::Material, t!("settings.material")),
                     (&options[..], &labels[..]),
                     s.material,
-                    live(&options, |m, s| s.material = m),
+                    picks(&cx.weak_entity(), &options, |page, m| {
+                        page.draft.values.material = m;
+                    }),
                     material_preview,
                     window,
                 ),
             ));
         }
+        body.into_any_element()
+    }
+
+    fn browse_section(&self, s: &Settings, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let mut body = div().flex().flex_wrap().gap(theme::s_16());
         let options = [Density::Compact, Density::Standard, Density::Comfortable];
         let labels = [
             t!("density.compact"),
             t!("density.standard"),
             t!("density.comfortable"),
         ];
-        body = body.child(labelled(
-            t!("settings.list_density"),
-            self.tiles(
-                (
-                    "welcome-density",
-                    Group::Density,
-                    t!("settings.list_density"),
+        body = body.child(
+            labelled(
+                t!("settings.list_density"),
+                self.tiles(
+                    (
+                        "welcome-density",
+                        Group::Density,
+                        t!("settings.list_density"),
+                    ),
+                    (&options[..], &labels[..]),
+                    s.density,
+                    picks(&cx.weak_entity(), &options, |page, d| {
+                        page.draft.values.density = d;
+                    }),
+                    density_preview,
+                    window,
                 ),
-                (&options[..], &labels[..]),
-                s.density,
-                live(&options, |d, s| s.density = d),
-                density_preview,
-                window,
-            ),
-        ));
+            )
+            .w_full(),
+        );
+        let options = [FileIcons::Arke, FileIcons::System];
+        let labels = options.map(icon_set_name);
+        body = body.child(
+            labelled(
+                t!("settings.file_icons"),
+                self.tiles(
+                    (
+                        "welcome-file-icons",
+                        Group::FileIcons,
+                        t!("settings.file_icons"),
+                    ),
+                    (&options, &labels),
+                    s.file_icons,
+                    picks(&cx.weak_entity(), &options, |page, icons| {
+                        page.draft.values.file_icons = icons;
+                    }),
+                    icons_preview,
+                    window,
+                ),
+            )
+            .flex_basis(theme::scaled_px(276.))
+            .min_w_0()
+            .flex_grow(1.),
+        );
         let options = [TabLayout::Vertical, TabLayout::Horizontal];
         let labels = [t!("settings.tabs_side"), t!("settings.tabs_top")];
-        // Picked here, it applies at once like the rest of the look, and the preset's own tab
-        // position (File Explorer's tabs on top) gives way to it.
+        // Picking the layout here takes precedence over the preset's tab
+        // position (File Explorer's tabs on top).
         let page = cx.weak_entity();
         let on_pick: Vec<OnPick> = options
             .iter()
             .map(|&layout| -> OnPick {
                 let page = page.clone();
                 Rc::new(move |cx: &mut App| {
-                    set(cx, |s| s.tab_layout = layout);
                     let _ = page.update(cx, |p, cx| {
+                        p.draft.values.tab_layout = layout;
                         p.tabs_picked = true;
                         cx.notify();
                     });
                 })
             })
             .collect();
-        body = body.child(labelled(
-            t!("settings.tabs"),
-            self.tiles(
-                ("welcome-tabs", Group::Tabs, t!("settings.tabs")),
-                (&options[..], &labels[..]),
-                self.tabs_after(s),
-                on_pick,
-                tabs_preview,
-                window,
-            ),
-        ));
-        section_frame(
-            Section::Look,
-            (t!("onboarding.look_title"), t!("onboarding.look_desc")),
-            body,
-        )
+        body = body.child(
+            labelled(
+                t!("settings.tabs"),
+                self.tiles(
+                    ("welcome-tabs", Group::Tabs, t!("settings.tabs")),
+                    (&options[..], &labels[..]),
+                    s.tab_layout,
+                    on_pick,
+                    tabs_preview,
+                    window,
+                ),
+            )
+            .flex_basis(theme::scaled_px(276.))
+            .min_w_0()
+            .flex_grow(1.),
+        );
+        body.into_any_element()
     }
 
     /// A row of small tiles, one radio group.
@@ -902,10 +966,11 @@ impl WelcomePage {
         (options, labels): (&[T], &[Cow<'static, str>]),
         current: T,
         on_pick: Vec<OnPick>,
-        preview: fn(T, (f32, f32)) -> gpui::Div,
+        preview: fn(T, (f32, f32), TileLook) -> gpui::Div,
         window: &Window,
     ) -> AnyElement {
         let (focus, (focused, keys)) = self.held(group, window);
+        let colors = self.preview_colors(window);
         let tiles = options
             .iter()
             .zip(labels)
@@ -917,7 +982,7 @@ impl WelcomePage {
                     label.to_string(),
                     selected,
                     SMALL_TILE,
-                    preview(value, SMALL_TILE).into_any_element(),
+                    preview(value, SMALL_TILE, colors).into_any_element(),
                     (focused && selected, keys && selected),
                     Rc::clone(&on_pick[ix]),
                 )
@@ -933,6 +998,7 @@ impl WelcomePage {
         let (focus, (focused, keys)) = self.held(Group::Takeover, window);
         let page = cx.weak_entity();
         let options = Takeover::OFFERED;
+        let colors = self.preview_colors(window);
         let on_pick: Vec<OnPick> = options
             .iter()
             .map(|&takeover| -> OnPick {
@@ -952,6 +1018,7 @@ impl WelcomePage {
                 option_row(
                     ix,
                     takeover,
+                    colors,
                     selected,
                     (focused && selected, keys && selected),
                     Rc::clone(&on_pick[ix]),
@@ -997,8 +1064,7 @@ impl WelcomePage {
                             .flex_1()
                             .min_w_0(),
                     ),
-            )
-            .child(connect_checks(connect, &page));
+            );
         section_frame(
             Section::Connect,
             (
@@ -1045,9 +1111,7 @@ impl WelcomePage {
     }
 }
 
-/// A summary cell: what is picked for `section`, which a click unfolds. Read as one group by
-/// screen readers ("Look: System · Standard · Tab position: Top. Changes show right away."); the
-/// keyboard reaches the same choices through Customize, right after Get started.
+/// Give the whole card a single keyboard stop and a spoken description of its choices.
 fn summary_cell(
     ix: usize,
     section: Section,
@@ -1058,9 +1122,11 @@ fn summary_cell(
     div()
         .id(("welcome-summary", ix))
         .debug_selector(move || format!("welcome-summary-{ix}"))
-        .a11y(gpui::Role::Group, spoken)
-        .flex_1()
-        .min_w(theme::scaled_px(300.))
+        .a11y(gpui::Role::Button, spoken)
+        .key_stop()
+        .flex_grow(1.)
+        .flex_basis(theme::scaled_px(300.))
+        .min_w_0()
         .p(theme::s_12())
         .flex()
         .flex_col()
@@ -1089,8 +1155,11 @@ fn summary_cell(
                 })
                 .child(sub),
         )
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.show_section(section, cx);
+            if section != Section::Pins {
+                window.focus(&this.start, cx);
+            }
         }))
         .into_any_element()
 }
@@ -1173,14 +1242,6 @@ fn picks<T: Copy + 'static>(
 }
 
 /// Picks of a setting that applies as it is picked (material, density), as in Settings.
-fn live<T: Copy + 'static>(options: &[T], write: fn(T, &mut Settings)) -> Vec<OnPick> {
-    options
-        .iter()
-        .map(|&value| -> OnPick { Rc::new(move |cx: &mut App| set(cx, |s| write(value, s))) })
-        .collect()
-}
-
-/// Source tiles: preview width and height.
 const SOURCE_TILE: (f32, f32) = (200., 76.);
 /// Theme tiles on the page (four across).
 const THEME_TILE: (f32, f32) = (96., 60.);
@@ -1188,8 +1249,13 @@ const THEME_TILE: (f32, f32) = (96., 60.);
 const SMALL_TILE: (f32, f32) = (130., 44.);
 
 /// Keep running, the Start menu shortcut and starting with Windows.
-fn connect_checks(connect: Connect, page: &WeakEntity<WelcomePage>) -> AnyElement {
-    let needed = connect.takeover.needs_background();
+fn connect_checks(
+    connect: Connect,
+    desktop: bool,
+    portable: bool,
+    page: &WeakEntity<WelcomePage>,
+) -> AnyElement {
+    let needed = connect.takeover.needs_background() || desktop;
     let toggle = |f: fn(&mut Connect)| {
         let page = page.clone();
         move |cx: &mut App| {
@@ -1206,7 +1272,7 @@ fn connect_checks(connect: Connect, page: &WeakEntity<WelcomePage>) -> AnyElemen
             .child(super::report_page::check_row(
                 "welcome-keep-running",
                 t!("settings.keep_running"),
-                connect.background(),
+                connect.background() || desktop,
                 move |cx| {
                     // Opening folders in Arke needs it running: the box stays ticked.
                     if !needed {
@@ -1226,6 +1292,9 @@ fn connect_checks(connect: Connect, page: &WeakEntity<WelcomePage>) -> AnyElemen
                 )
             }),
     );
+    if portable {
+        return rows.into_any_element();
+    }
     if let Some(start_menu) = connect.start_menu {
         rows = rows.child(super::report_page::check_row(
             "welcome-start-menu",
@@ -1253,6 +1322,7 @@ fn connect_checks(connect: Connect, page: &WeakEntity<WelcomePage>) -> AnyElemen
 fn option_row(
     ix: usize,
     takeover: Takeover,
+    colors: TileLook,
     selected: bool,
     (claim, ring): (bool, bool),
     on_pick: OnPick,
@@ -1295,7 +1365,7 @@ fn option_row(
                 .flex_none()
                 .rounded(theme::r_4())
                 .overflow_hidden()
-                .child(takeover_preview(takeover, (84., 44.))),
+                .child(takeover_preview(takeover, (84., 44.), colors)),
         )
         .child(
             div()
@@ -1441,6 +1511,7 @@ pub(super) struct WelcomeView {
     /// Where the keyboard was when it was opened by hand (see [`open_guide`]).
     back: Option<FocusHandle>,
     _events: Subscription,
+    _preview: Subscription,
 }
 
 /// Whether this process already decided about the first run's page (once, in the first window
@@ -1467,6 +1538,38 @@ impl Workspace {
             .welcome
             .as_ref()
             .is_some_and(|p| self.shows(&p.owner))
+    }
+
+    pub(super) fn shown_horizontal(&self, cx: &App) -> bool {
+        let Some(page) = self.pages.welcome.as_ref().filter(|p| self.shows(&p.owner)) else {
+            return Self::horizontal_tabs(cx);
+        };
+        let view = page.view.read(cx);
+        if view.tabs_picked {
+            return view.draft.values.tab_layout == TabLayout::Horizontal;
+        }
+        view.source
+            .and_then(|source| {
+                source.items().iter().find_map(|item| match item {
+                    Item::Tabs(layout) => Some(*layout == TabLayout::Horizontal),
+                    _ => None,
+                })
+            })
+            .unwrap_or_else(|| Self::horizontal_tabs(cx))
+    }
+
+    pub(super) fn shown_title_tabs(&self, cx: &App) -> bool {
+        self.shown_horizontal(cx)
+            && current(cx)
+                .is_some_and(|s| s.tab_strip_place == crate::settings::TabStripPlace::TitleBar)
+    }
+
+    pub(super) fn welcome_material(&self, cx: &App) -> Option<Material> {
+        let page = self.pages.welcome.as_ref()?;
+        if !self.shows(&page.owner) {
+            return None;
+        }
+        page.view.read(cx).draft.material_preview()
     }
 
     /// Get started's focus, while the active tab shows the page.
@@ -1496,6 +1599,11 @@ impl Workspace {
         let places = Arc::clone(&self.active_view().read(cx).places);
         let view = cx.new(|cx| WelcomePage::new(shell, places, cx));
         let events = cx.subscribe_in(&view, window, Self::on_welcome_event);
+        let preview = cx.observe(&view, |this, _, cx| {
+            if this.welcome_open() {
+                cx.notify();
+            }
+        });
         if first_run {
             self.clear_pages_here();
         } else {
@@ -1508,6 +1616,7 @@ impl Workspace {
             in_place: first_run,
             back,
             _events: events,
+            _preview: preview,
         });
         self.focus_active(window, cx);
         cx.notify();
@@ -1594,6 +1703,8 @@ impl Workspace {
         };
         let (loaded, due) = {
             let store = store.read(cx);
+            // An imported profile is an upgrade. Offer the guide in What's New
+            // and Settings without displacing a restored workspace.
             (
                 store.loaded,
                 store.first_run && !store.settings.onboarding_done,
@@ -1659,7 +1770,7 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(top_bar)
+                .when(!self.shown_title_tabs(cx), |d| d.child(top_bar))
                 .children(self.tab_strip_under_bar(window, cx))
                 .child(
                     div()
@@ -1671,8 +1782,10 @@ impl Workspace {
                         .mr(theme::paper_gap())
                         .mb(theme::paper_gap())
                         .rounded(theme::r_paper())
-                        .bg(theme::paper())
-                        .shadow(theme::elev_2())
+                        // A second frame fill here would hide a preview made from Solid.
+                        .bg(theme::wash())
+                        .border_1()
+                        .border_color(theme::line())
                         .overflow_hidden()
                         .child(page.view.clone()),
                 )
@@ -1687,49 +1800,78 @@ impl Workspace {
         if !self.pages.welcome_tip || crate::update::UpdateState::has_news(cx) {
             return None;
         }
-        let text = t!("welcome.tip").into_owned();
-        let close = crate::components::IconButton::new(
-            "welcome-tip-close",
-            Icon::Close,
-            t!("palette.hint_close"),
-        )
-        .size(crate::components::IconButtonSize::Medium)
-        .quiet()
-        .into_div()
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.pages.welcome_tip = false;
-            cx.notify();
-        }));
-        Some(crate::motion::corner_card(
-            div()
-                .id("welcome-tip")
-                .debug_selector(|| "welcome-tip".to_owned())
-                .a11y_live(gpui::Role::Status, text.clone())
-                .occlude()
-                .w_full()
-                .p(theme::s_16())
-                .flex()
-                .items_start()
-                .gap(theme::s_12())
-                .rounded(theme::r_12())
-                .bg(theme::overlay())
-                .shadow(theme::elev_float())
-                .text_size(theme::fs_13())
-                .child(
-                    svg()
-                        .path(Icon::Info.path())
-                        .flex_none()
-                        .mt(theme::s_2())
-                        .size(theme::icon())
-                        .text_color(theme::signal()),
-                )
-                .child(div().flex_1().min_w_0().child(text))
-                .child(close)
-                .with_animation("welcome-tip-appear", crate::motion::enter(), |el, t| {
-                    crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
-                }),
+        Some(corner_note(
+            "welcome-tip",
+            t!("welcome.tip").into_owned(),
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.pages.welcome_tip = false;
+                cx.notify();
+            }),
         ))
     }
+
+    /// Says that changes aren't saved while the settings file can't be read, until it is or the
+    /// note's × is clicked. It goes before the other notes in its corner.
+    pub(super) fn render_unsaved_note(cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !SettingsStore::global(cx).read(cx).unsaved_note {
+            return None;
+        }
+        Some(corner_note(
+            "unsaved-note",
+            t!("settings.unsaved_note").into_owned(),
+            |_, _, cx| {
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.unsaved_note = false;
+                    cx.notify();
+                });
+            },
+        ))
+    }
+}
+
+/// A note in the window's corner that `close` takes away. Read out as it appears; it doesn't take
+/// the keyboard.
+fn corner_note(
+    id: &'static str,
+    text: String,
+    close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let close =
+        crate::components::IconButton::new((id, 0_usize), Icon::Close, t!("palette.hint_close"))
+            .selector(format!("{id}-close"))
+            .size(crate::components::IconButtonSize::Medium)
+            .quiet()
+            .into_div()
+            .on_click(close);
+    crate::motion::corner_card(
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .a11y_live(gpui::Role::Status, text.clone())
+            .occlude()
+            .w_full()
+            .p(theme::s_16())
+            .flex()
+            .items_start()
+            .gap(theme::s_12())
+            .rounded(theme::r_12())
+            .bg(theme::overlay())
+            .shadow(theme::elev_float())
+            .text_size(theme::fs_13())
+            .child(
+                svg()
+                    .path(Icon::Info.path())
+                    .flex_none()
+                    .mt(theme::s_2())
+                    .size(theme::icon())
+                    .text_color(theme::signal()),
+            )
+            .child(div().flex_1().min_w_0().child(text))
+            .child(close)
+            .with_animation((id, 1_usize), crate::motion::enter(), |el, t| {
+                crate::motion::slide_in(el, t, 0., crate::motion::SLIDE)
+            }),
+    )
 }
 
 /// Whether What's new after an update offers the page: only the first time (it is recorded
@@ -1798,12 +1940,7 @@ pub(super) fn whats_new_entry(page: FocusHandle, cx: &App) -> Option<AnyElement>
     )
 }
 
-// --- Mini previews, drawn in the current theme ---
-
-/// The colors previews are drawn in.
-fn colors() -> TileLook {
-    TileLook::current((theme::frame_solid(), theme::surface()), theme::signal())
-}
+// --- Mini previews in the draft theme ---
 
 /// A rounded line standing for text.
 fn bar(width: f32, color: gpui::Rgba) -> gpui::Div {
@@ -1878,8 +2015,7 @@ fn paper(c: TileLook) -> gpui::Div {
         .bg(c.paper)
 }
 
-fn source_preview(source: Source, (width, height): (f32, f32)) -> gpui::Div {
-    let c = colors();
+fn source_preview(source: Source, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
     let frame = div()
         .w(px(width))
         .h(px(height))
@@ -2010,8 +2146,36 @@ fn icon_grid(c: TileLook) -> gpui::Div {
     )
 }
 
-fn density_preview(density: Density, (width, height): (f32, f32)) -> gpui::Div {
-    let c = colors();
+fn icon_set_name(icons: FileIcons) -> Cow<'static, str> {
+    match icons {
+        FileIcons::Arke => Cow::Borrowed("Limen"),
+        FileIcons::System => t!("settings.file_icons_system"),
+    }
+}
+
+fn icons_preview(icons: FileIcons, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
+    use arke_core::filetype::FileKind;
+    let samples = [
+        (FileKind::Folder, ""),
+        (FileKind::Image, "png"),
+        (FileKind::Pdf, "pdf"),
+    ];
+    div()
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .bg(c.frame)
+        .children(samples.map(|(kind, ext)| match icons {
+            FileIcons::Arke => crate::explorer::arke_icon(kind, ext, px(24.)),
+            FileIcons::System => crate::explorer::system_icon(kind, ext, px(24.)),
+        }))
+}
+
+fn density_preview(density: Density, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
     let (rows, gap) = match density {
         Density::Compact => (6, 2.),
         Density::Standard => (4, 5.),
@@ -2031,14 +2195,13 @@ fn density_preview(density: Density, (width, height): (f32, f32)) -> gpui::Div {
         )
 }
 
-fn material_preview(material: Material, (width, height): (f32, f32)) -> gpui::Div {
-    let c = colors();
+fn material_preview(material: Material, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
     // The desktop behind the window, which Mica lets through blurred, Mica Alt with more of
     // the accent, Solid not at all.
     let desktop = gpui::linear_gradient(
         135.,
         gpui::linear_color_stop(c.accent, 0.),
-        gpui::linear_color_stop(theme::text_disabled(), 1.),
+        gpui::linear_color_stop(c.faint, 1.),
     );
     let frame_alpha = match material {
         Material::Mica => 0.72,
@@ -2078,8 +2241,7 @@ fn material_preview(material: Material, (width, height): (f32, f32)) -> gpui::Di
 }
 
 /// File Explorer alone; a folder opening in Arke; Win+E opening Arke.
-fn takeover_preview(takeover: Takeover, (width, height): (f32, f32)) -> gpui::Div {
-    let c = colors();
+fn takeover_preview(takeover: Takeover, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
     let glyph = |icon: Icon| {
         svg()
             .path(icon.path())
@@ -2139,8 +2301,7 @@ fn takeover_preview(takeover: Takeover, (width, height): (f32, f32)) -> gpui::Di
 }
 
 /// Tabs in the sidebar (Arke's own) or on top (like a browser), beside or over a list.
-fn tabs_preview(layout: TabLayout, (width, height): (f32, f32)) -> gpui::Div {
-    let c = colors();
+fn tabs_preview(layout: TabLayout, (width, height): (f32, f32), c: TileLook) -> gpui::Div {
     let frame = div()
         .w(px(width))
         .h(px(height))

@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Quiet updates: with "Update automatically" on, a new version found by the check downloads in
 //! the background and goes in at the next natural restart, the way browsers do it.
 //!
@@ -31,7 +35,7 @@ use std::time::Duration;
 use gpui::{App, Global};
 
 use crate::build_info::{self, Channel};
-use crate::update::{self, Release, UpdateError, UpdateState, Version};
+use crate::update::{self, Release, UpdateError, UpdateState};
 
 /// Tries at downloading one release before falling back to the manual flow.
 pub(crate) const TRIES: u32 = 4;
@@ -88,6 +92,20 @@ pub(crate) enum Applied {
     Interrupted,
 }
 
+/// What [`Host::apply_as_admin`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AsAdmin {
+    /// The update is in and the new version starts: quit now.
+    Quit,
+    /// Nothing changed: Windows asked for approval and didn't get it.
+    Declined,
+    /// Nothing changed: the installer couldn't be started, or stopped before it was done (it puts
+    /// the old version back itself). Why, for the log.
+    NotInstalled(String),
+    /// The update is in, but the new version didn't start; why.
+    NotStarted(String),
+}
+
 /// Network, files and processes. [`RealHost`] in the app, a fake in tests.
 pub(crate) trait Host: Send + Sync {
     /// Asks GitHub for a release newer than this one on `channel`. Blocks on the network: only
@@ -115,6 +133,12 @@ pub(crate) trait Host: Send + Sync {
     /// [`Launch::Background`] a background thread calls it, and it stops and undoes what it did
     /// once a window is asked for ([`window_wanted`]).
     fn apply(&self, file: &Path, launch: Launch) -> Result<Applied, UpdateError>;
+    /// Runs the installer `file` as administrator, which Windows asks approval for, and waits for
+    /// it to end: for a copy whose folder can't be written without approval (#2165), and only when
+    /// the user asks ("Update as administrator"). The installer doesn't start Arke afterwards: it
+    /// would run as administrator, or as the account whose password was typed in. Once the update
+    /// is in, the new version is started here, as this user. Blocks: a background thread calls it.
+    fn apply_as_admin(&self, file: &Path) -> AsAdmin;
     /// Deletes a download that is no longer wanted.
     fn discard(&self, file: &Path);
 }
@@ -124,8 +148,14 @@ struct HostGlobal(Arc<dyn Host>);
 impl Global for HostGlobal {}
 
 pub(crate) fn host(cx: &App) -> Arc<dyn Host> {
-    cx.try_global::<HostGlobal>()
-        .map_or_else(|| Arc::new(RealHost) as Arc<dyn Host>, |h| Arc::clone(&h.0))
+    cx.try_global::<HostGlobal>().map_or_else(
+        || {
+            Arc::new(RealHost {
+                channel: update::selected_channel(cx),
+            }) as Arc<dyn Host>
+        },
+        |h| Arc::clone(&h.0),
+    )
 }
 
 #[cfg(test)]
@@ -205,11 +235,32 @@ pub(crate) fn mark_resident(resident: bool, background: bool) {
 
 /// Automatic updates are on and this copy can update itself.
 fn enabled(cx: &mut App) -> bool {
-    crate::settings::SettingsStore::global(cx)
-        .read(cx)
-        .settings
-        .update_auto
-        && host(cx).can_update()
+    let store = crate::settings::SettingsStore::global(cx);
+    let s = &store.read(cx).settings;
+    s.update_auto && s.update_download && host(cx).can_update()
+}
+
+fn may_install_when_idle(cx: &mut App) -> bool {
+    enabled(cx)
+        && crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .update_idle
+}
+
+/// Retain already verified releases for a manual restart, even when a transfer is cancelled.
+pub(crate) fn preferences_changed(cx: &mut App) {
+    if enabled(cx) {
+        if let UpdateState::Available(release) = UpdateState::get(cx) {
+            found(release, cx);
+        }
+        if ready_quietly(cx) && may_install_when_idle(cx) {
+            watch_idle(cx);
+        }
+    } else if let Some(release) = cx.try_global::<Quiet>().and_then(|q| q.wanted.clone()) {
+        stop(cx);
+        show_ready_or(UpdateState::Available(release), cx);
+    }
 }
 
 /// Whether the update in [`UpdateState`] is the background download's while it runs or waits
@@ -333,6 +384,9 @@ fn on_report(release: &Release, stop: &Arc<AtomicBool>, report: Report, cx: &mut
     // Replaced by a newer one, or stopped: its reports no longer count. A finished file it left
     // goes at the next start.
     if !q.stop.as_ref().is_some_and(|s| Arc::ptr_eq(s, stop)) {
+        if let Report::Done(Ok(file)) = report {
+            update::discard_incompatible(release, &file, cx);
+        }
         return true;
     }
     match report {
@@ -398,6 +452,9 @@ fn on_report(release: &Release, stop: &Arc<AtomicBool>, report: Report, cx: &mut
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(wait).await;
                 cx.update(|cx| {
+                    if !enabled(cx) {
+                        return;
+                    }
                     let q = state(cx);
                     if q.generation == generation && q.wanted.is_some() && q.stop.is_none() {
                         start(release, true, cx);
@@ -460,7 +517,12 @@ pub(crate) fn forget(cx: &mut App) {
     }
 }
 
-/// Resume a pending stable update after a restart if automatic updates are still enabled.
+pub(crate) fn channel_changed(cx: &mut App) {
+    state(cx).restart_waiting = false;
+    forget(cx);
+}
+
+/// Resume a pending update on the selected channel after a restart if automatic updates are still enabled.
 pub(crate) fn restore(file: PathBuf, cx: &mut App) {
     let host = host(cx);
     let name = file
@@ -469,7 +531,7 @@ pub(crate) fn restore(file: PathBuf, cx: &mut App) {
         .unwrap_or_default()
         .to_owned();
     let number = update::downloaded_number(&name, &update::asset_suffix())
-        .filter(|n| Version::parse(n).is_some_and(|v| v.channel() == Channel::Stable))
+        .filter(|n| update::release_number(n, update::selected_channel(cx)).is_some())
         .map(str::to_owned);
     let Some(number) = number.filter(|_| enabled(cx)) else {
         host.discard(&file);
@@ -549,16 +611,14 @@ pub(crate) fn quit_reason() -> Option<QuitReason> {
 
 /// The download to put in place when Arke quits.
 fn to_apply(cx: &App) -> Option<PathBuf> {
-    let ready = cx.try_global::<Quiet>().and_then(|q| q.ready.clone());
-    match UpdateState::get(cx) {
-        UpdateState::Ready(_, file) if owns(&file, cx) => Some(file),
-        // An installer downloaded by hand and not run yet.
-        UpdateState::Ready(_, file) if update::is_setup(&file) => Some(file),
-        // The installer stopped (approval declined) or putting it in place failed: not again.
-        UpdateState::Canceled(..) | UpdateState::Failed(_) => None,
-        // A newer one is downloading: the one already here still goes in.
-        _ => ready.map(|(_, file)| file),
-    }
+    let (release, file) = match UpdateState::get(cx) {
+        UpdateState::Ready(release, file) if owns(&file, cx) || update::is_setup(&file) => {
+            (release, file)
+        }
+        UpdateState::Canceled(..) | UpdateState::Failed(_) => return None,
+        _ => cx.try_global::<Quiet>()?.ready.clone()?,
+    };
+    update::release_number(&release.version, update::selected_channel(cx)).map(|_| file)
 }
 
 /// Arke is quitting (on every quit, also when Windows shuts down): put a downloaded update in
@@ -589,7 +649,7 @@ pub(crate) fn on_quit(cx: &mut App) {
     let Some(file) = to_apply(cx) else {
         return;
     };
-    if owns(&file, cx) && !enabled(cx) {
+    if owns(&file, cx) && !may_install_when_idle(cx) {
         return;
     }
     if ops_running(cx) {
@@ -604,7 +664,7 @@ pub(crate) fn on_quit(cx: &mut App) {
             if session_end {
                 "Windows is shutting down"
             } else {
-                "Arke's folder can't be written without approval: only \"Restart now\" runs it"
+                "Limen's folder can't be written without approval: only \"Restart now\" runs it"
             }
         );
         return;
@@ -616,8 +676,15 @@ pub(crate) fn on_quit(cx: &mut App) {
 }
 
 /// "Restart now" for a background download: puts it in place and starts it with the tabs that
-/// were open. While file operations run it waits for them.
+/// were open. While file operations run it waits for them. An installer for a folder that can't be
+/// written without approval runs as administrator instead (`update::update_as_admin`, #2165).
 pub(crate) fn restart_now(cx: &mut App) {
+    if let Some((_, file)) = cx.try_global::<Quiet>().and_then(|q| q.ready.clone())
+        && update::needs_admin(&file, cx)
+    {
+        update::update_as_admin(&file, cx);
+        return;
+    }
     restart_when_done(apply_with_window, cx);
 }
 
@@ -746,7 +813,7 @@ fn applied_in_background(applied: Result<Applied, UpdateError>, file: &Path, cx:
 }
 
 /// Whether a background thread is putting the update in by itself.
-fn applying(cx: &App) -> bool {
+pub(crate) fn applying(cx: &App) -> bool {
     cx.try_global::<Quiet>()
         .is_some_and(|q| q.applying.is_some())
 }
@@ -775,7 +842,7 @@ fn quiet_background(cx: &App) -> bool {
 /// Returns whether it is going in now; otherwise "Restart to update" stays as the fallback.
 pub(crate) fn apply_when_idle(cx: &mut App) -> bool {
     if !ready_quietly(cx)
-        || !enabled(cx)
+        || !may_install_when_idle(cx)
         || !quiet_background(cx)
         || background_failed(cx)
         || applying(cx)
@@ -819,6 +886,9 @@ pub(crate) fn last_window_closed(cx: &mut App) {
 /// after [`IDLE_MINUTES`] (and no file operations) the update goes in and Arke starts again in
 /// the background. The fallback of [`apply_when_idle`] for a copy that was still running.
 fn watch_idle(cx: &mut App) {
+    if !may_install_when_idle(cx) {
+        return;
+    }
     let q = state(cx);
     if q.idle_watch {
         return;
@@ -842,7 +912,7 @@ fn watch_idle(cx: &mut App) {
 
 /// One minute of [`watch_idle`]; `false` once it is done.
 fn idle_tick(cx: &mut App) -> bool {
-    let waiting = ready_quietly(cx) && enabled(cx) && !background_failed(cx);
+    let waiting = ready_quietly(cx) && may_install_when_idle(cx) && !background_failed(cx);
     let busy = !quiet_background(cx) || applying(cx);
     let silently = host(cx).installs_silently();
     let installer = cx
@@ -876,7 +946,9 @@ fn idle_tick(cx: &mut App) -> bool {
 
 // ───────────────────────── The real host ─────────────────────────
 
-pub(crate) struct RealHost;
+struct RealHost {
+    channel: Channel,
+}
 
 impl Host for RealHost {
     fn check(&self, channel: Channel) -> Result<Option<Release>, UpdateError> {
@@ -884,7 +956,9 @@ impl Host for RealHost {
     }
 
     fn can_update(&self) -> bool {
-        !build_info::RELEASES_REPO.is_empty() && update::package_manager().is_none()
+        update::supports_updates()
+            && !build_info::RELEASES_REPO.is_empty()
+            && update::package_manager().is_none()
     }
 
     fn download(&self, release: Release, stop: Arc<AtomicBool>, tx: flume::Sender<Report>) {
@@ -931,11 +1005,11 @@ impl Host for RealHost {
 
     fn apply(&self, file: &Path, launch: Launch) -> Result<Applied, UpdateError> {
         if update::is_setup(file) {
-            let checked = update::check_download(file)?;
+            let checked = update::check_download(file, self.channel)?;
             if interrupted(launch) {
                 return Ok(Applied::Interrupted);
             }
-            let mut setup = update::setup_command(file);
+            let mut setup = update::setup_command(file, launch == Launch::Window);
             match launch {
                 Launch::Nothing => {}
                 Launch::Background => {
@@ -959,18 +1033,41 @@ impl Host for RealHost {
             });
         }
         if launch == Launch::Background {
-            return swap_in_background(file);
+            return swap_in_background(file, self.channel);
         }
-        let exe = update::install(file)?;
+        let exe = update::install(file, self.channel)?;
         if launch == Launch::Nothing {
             return Ok(Applied::Quit);
         }
         match new_copy(&exe).spawn() {
             Ok(_) => Ok(Applied::Quit),
-            Err(err) => {
-                let _ = update::roll_back(&exe);
-                Err(UpdateError::NotStarted(err))
+            Err(err) => Err(update::restart_failed(&exe, err)),
+        }
+    }
+
+    fn apply_as_admin(&self, file: &Path) -> AsAdmin {
+        let checked = match update::check_download(file, self.channel) {
+            Ok(checked) => checked,
+            Err(err) => return AsAdmin::NotInstalled(err.to_string()),
+        };
+        // Keep Inno's original-user broker unelevated. Its protected installer asks
+        // for consent and starts one ordinary replacement after --quit completes.
+        let ran = update::setup_command(file, true)
+            .arg(update::SETUP_LAUNCH)
+            .status();
+        drop(checked);
+        match ran {
+            Ok(status) if status.success() => {
+                if std::env::current_exe().is_ok_and(|p| p.is_file()) {
+                    AsAdmin::Quit
+                } else {
+                    AsAdmin::NotStarted("installed executable unavailable".into())
+                }
             }
+            Ok(status) if status.code() == Some(update::APPROVAL_DECLINED) => AsAdmin::Declined,
+            Ok(status) => AsAdmin::NotInstalled(format!("installer exited with {status}")),
+            Err(err) if err.raw_os_error() == Some(update::APPROVAL_DECLINED) => AsAdmin::Declined,
+            Err(err) => AsAdmin::NotInstalled(err.to_string()),
         }
     }
 
@@ -985,7 +1082,10 @@ impl Host for RealHost {
 /// Finds out on a background thread what [`Host::installs_silently`] says, which writes a file
 /// beside Arke the first time: the UI thread then only reads the answer.
 pub(crate) fn probe_install_folder() {
-    RealHost.installs_silently();
+    RealHost {
+        channel: Channel::Stable,
+    }
+    .installs_silently();
 }
 
 /// The program `exe` just put in place, told to wait until this one has ended.
@@ -999,12 +1099,12 @@ fn new_copy(exe: &Path) -> std::process::Command {
 /// [`Host::apply`] for a single program file that goes in by itself. A window asked for meanwhile
 /// stops it: the running version's file goes back, and the download stays for the next time. So it
 /// is only deleted at the end, held unchangeable until then.
-fn swap_in_background(file: &Path) -> Result<Applied, UpdateError> {
-    let checked = update::check_download(file)?;
+fn swap_in_background(file: &Path, channel: Channel) -> Result<Applied, UpdateError> {
+    let checked = update::check_download(file, channel)?;
     if interrupted(Launch::Background) {
         return Ok(Applied::Interrupted);
     }
-    let exe = update::put_in(file)?;
+    let exe = update::put_in(&checked)?;
     // Copying it can have taken a while.
     if !interrupted(Launch::Background) {
         match new_copy(&exe).arg("--background").spawn() {
@@ -1017,16 +1117,10 @@ fn swap_in_background(file: &Path) -> Result<Applied, UpdateError> {
                 }
                 let _ = child.wait();
             }
-            Err(err) => {
-                let _ = update::roll_back(&exe);
-                return Err(UpdateError::NotStarted(err));
-            }
+            Err(err) => return Err(update::restart_failed(&exe, err)),
         }
     }
-    if let Err(err) = update::roll_back(&exe) {
-        // Harmless: the next start is the new version already.
-        log::warn!("update: the running version's file didn't go back: {err}");
-    }
+    update::roll_back(&exe).map_err(UpdateError::Replace)?;
     Ok(Applied::Interrupted)
 }
 

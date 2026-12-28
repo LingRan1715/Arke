@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Home, Settings and Recycle Bin are pages owned by a single tab, so they can sit beside folder tabs
 //! as in Files. A page survives tab switches and closes only when its tab navigates away or is closed.
 
@@ -23,13 +27,6 @@ pub(super) struct Owner {
     opener: Option<EntityId>,
 }
 
-impl Owner {
-    /// The tab was opened just for this page.
-    pub(super) const fn own_tab(&self) -> bool {
-        self.own_tab
-    }
-}
-
 /// The pages open in the window's tabs, each with the tab that owns it: every tab may have its
 /// own Home, and Settings, the Recycle Bin, What's new and the welcome page are open in one tab
 /// at most. Each page's
@@ -48,6 +45,8 @@ pub(super) struct Pages {
     )>,
     /// Open Home pages, one per tab at most.
     pub(super) homes: Vec<super::home_page::HomeView>,
+    /// The favorite last moved on Home, while they are in groups.
+    pub(super) home_move: Option<super::home_page::HomeMove>,
     /// Home was off when this window was last drawn (`Settings::home_on`).
     pub(super) home_off: bool,
     /// Open What's new page.
@@ -56,8 +55,8 @@ pub(super) struct Pages {
     pub(super) welcome: Option<super::welcome::WelcomeView>,
     /// The note after a first run's Get started, saying where the welcome page is found again.
     pub(super) welcome_tip: bool,
-    /// The notice in the corner after an update that didn't open What's new by itself.
-    pub(super) updated_notice: Option<super::whats_new_page::UpdatedNotice>,
+    /// An update preview or one-time post-upgrade summary above the active tab.
+    pub(super) release_sheet: Option<super::whats_new_page::ReleaseSheet>,
     /// The tab a page tab is being opened from, until the page takes it as its opener.
     opener: Option<EntityId>,
 }
@@ -75,11 +74,11 @@ pub(super) enum PageKind {
 impl PageKind {
     fn title(self) -> String {
         let title = match self {
-            Self::Settings => rust_i18n::t!("settings.title"),
-            Self::Recycle => rust_i18n::t!("recycle.title"),
-            Self::Home => rust_i18n::t!("home.title"),
-            Self::WhatsNew => rust_i18n::t!("whats_new.title"),
-            Self::Welcome => rust_i18n::t!("onboarding.welcome"),
+            Self::Settings => t!("settings.title"),
+            Self::Recycle => t!("recycle.title"),
+            Self::Home => t!("home.title"),
+            Self::WhatsNew => t!("whats_new.title"),
+            Self::Welcome => t!("onboarding.welcome"),
         };
         title.into_owned()
     }
@@ -328,10 +327,10 @@ impl Workspace {
 
     /// Removes the page the active tab shows and returns its owner (`None` when a folder shows).
     fn take_shown_page(&mut self) -> Option<Owner> {
-        if self.home_open() {
-            self.take_home_here().map(|p| p.owner)
-        } else if self.settings_open() {
+        if self.settings_open() {
             self.pages.settings.take().map(|p| p.owner)
+        } else if self.home_open() {
+            self.take_home_here().map(|p| p.owner)
         } else if self.recycle_open() {
             self.pages.recycle.take().map(|p| p.owner)
         } else if self.whats_new_open() {
@@ -344,6 +343,10 @@ impl Workspace {
     }
 
     /// Whether a page covers the active tab.
+    pub(super) fn page_covers(&self, view: &gpui::Entity<crate::explorer::Explorer>) -> bool {
+        self.pages.kind_of(view.entity_id()).is_some()
+    }
+
     pub(super) fn page_shown(&self) -> bool {
         self.home_open()
             || self.settings_open()
@@ -462,6 +465,11 @@ impl Workspace {
         self.pages.kind_of(view).map(PageKind::icon)
     }
 
+    /// Only Home can share the window with the other side of a split tab.
+    pub(super) fn takes_whole_width(&self, view: EntityId) -> bool {
+        !matches!(self.pages.kind_of(view), None | Some(PageKind::Home))
+    }
+
     /// One page per tab: closes whatever page this tab already has before opening another.
     pub(super) fn clear_pages_here(&mut self) {
         let here = self.active_view().entity_id();
@@ -482,6 +490,17 @@ impl Workspace {
             self.activate(ix, window, cx);
         }
         true
+    }
+
+    /// The tab What's new was opened from, while it still shows a folder.
+    pub(super) fn folder_before_whats_new(&self) -> Option<usize> {
+        let opener = self.pages.whats_new.as_ref()?.owner.opener?;
+        let ix = self
+            .tabs
+            .iter()
+            .position(|t| t.panes.iter().any(|p| p.view.entity_id() == opener))?;
+        let shown = self.tabs[ix].view().entity_id();
+        self.pages.kind_of(shown).is_none().then_some(ix)
     }
 
     /// A middle click on a page's entry (Home, Settings, the Recycle Bin): the page opens in a
@@ -548,7 +567,7 @@ impl Workspace {
     /// Opens a tab for a page, at the current folder, at the end of the tabs.
     pub(super) fn open_page_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.current_dir(cx);
-        let at = self.tabs.len();
+        let at = self.end_of_tabs();
         self.pages.opener = Some(self.active_view().entity_id());
         self.open_tab(path, at, true, window, cx);
     }
@@ -585,23 +604,19 @@ impl Workspace {
     /// window titles (Listary, AutoHotkey) see it.
     pub(crate) fn window_title(&self, cx: &App) -> String {
         let view = self.active_view();
-        let page = self
-            .page_title(view.entity_id())
-            .filter(|_| {
-                self.home_open()
-                    || self.settings_open()
-                    || self.recycle_open()
-                    || self.whats_new_open()
-                    || self.welcome_open()
-            })
-            .map(|(title, _)| title);
+        let page = self.pages.kind_of(view.entity_id()).map(PageKind::title);
         if let Some(page) = page {
-            return format!("{page} - Arke");
+            // The localized welcome title already names the app. Folder names still get a suffix.
+            if self.welcome_open() {
+                return page;
+            }
+            return format!("{page} - Limen");
         }
         let explorer = view.read(cx);
-        match explorer.display_path() {
-            Some(_) => format!("{} - Arke", explorer.tab_title()),
-            None => "Arke".into(),
+        if explorer.display_path().is_some() || explorer.shows_shelf() {
+            format!("{} - Limen", explorer.tab_title())
+        } else {
+            "Limen".into()
         }
     }
 

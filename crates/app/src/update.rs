@@ -1,10 +1,14 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Auto-update: look on GitHub Releases (`build_info::RELEASES_REPO`) for a newer version, download
 //! the single exe, swap it in and restart.
 //!
-//! - This edition only offers stable releases. Pre-release versions still need to compare
-//!   correctly when updating from an older test build.
-//! - Downloads go to `%LOCALAPPDATA%\Arke\updates` and are installed only with a valid signature
-//!   from Arke's update key (`update_sig.rs`); the notes shown about an update are signed too.
+//! - Stable accepts only final versions. Opting in to Beta also allows signed `-beta.N` releases.
+//!   Other build types are recognized for ordering and migration only.
+//! - Downloads live in Limen's update cache. They require a valid signature from the independent
+//!   update key (`update_sig.rs`), as do the notes shown about an update.
 //! - Swap: a running exe can be renamed on Windows, so `arke.exe` -> `arke.exe.old` and the new one
 //!   becomes `arke.exe`, rolled back on failure. Then start the new one
 //!   (`--after-update <old pid>`, which waits for this process to exit before taking over
@@ -19,8 +23,7 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-use gpui::{App, Global};
-use rust_i18n::t;
+use gpui::{App, BorrowAppContext as _, Global};
 use sha2::{Digest, Sha256};
 
 use crate::build_info::{self, Channel};
@@ -61,6 +64,7 @@ impl Version {
     pub(crate) fn channel(&self) -> Channel {
         match self.pre.first().map(String::as_str) {
             None => Channel::Stable,
+            Some("beta") => Channel::Beta,
             Some("rc") => Channel::Rc,
             Some(_) => Channel::Nightly,
         }
@@ -129,12 +133,18 @@ pub(crate) enum UpdateError {
     /// (`update_sig.rs`): not installed.
     #[error("{}", t!("update.bad_signature"))]
     BadSignature,
+    #[cfg(windows)]
+    #[error("{}", t!("limen.check_failed"))]
+    SelfTest,
     /// The running exe could not be swapped for the new one.
     #[error("{}", t!("update.cannot_replace", error = .0))]
     Replace(#[source] std::io::Error),
     /// The new exe didn't start, so the running version went back in place.
-    #[error("{}", t!("update.rolled_back", error = .0))]
-    NotStarted(#[source] std::io::Error),
+    #[error("{}", t!("update.rolled_back", file = .1, error = .0))]
+    NotStarted(#[source] std::io::Error, String),
+    /// Neither the replacement nor the automatic restore succeeded.
+    #[error("{}", t!("update.restore_failed", file = .1, error = .0))]
+    RecoveryFailed(#[source] std::io::Error, String),
 }
 
 /// A newer release on GitHub.
@@ -164,8 +174,64 @@ pub(crate) const ARCH_SUFFIX: &str = if cfg!(target_arch = "aarch64") {
 
 /// Whether `name` is the release asset for `version` that ends in `suffix` (what follows
 /// `arke-<version>`: `.exe`, `-arm64-setup.exe`, `-linux-x86_64.tar.gz`, see [`asset_suffix`]).
-fn is_exe_for(name: &str, version: &str, suffix: &str) -> bool {
-    name.eq_ignore_ascii_case(&format!("arke-{version}{suffix}"))
+pub(crate) fn asset_prefix(current: &Version) -> &'static str {
+    if current.core < (1, 2, 0) {
+        "arke"
+    } else {
+        "limen"
+    }
+}
+
+/// Be stricter here than when parsing the version of an old installation.
+pub(crate) fn release_number(number: &str, channel: Channel) -> Option<Version> {
+    let version = Version::parse(number)?;
+    let (major, minor, patch) = version.core;
+    let canonical = match version.pre.as_slice() {
+        [] => format!("{major}.{minor}.{patch}"),
+        [kind, id] if channel == Channel::Beta && kind == "beta" => {
+            let serial = id.parse::<u64>().ok().filter(|n| *n > 0)?;
+            format!("{major}.{minor}.{patch}-beta.{serial}")
+        }
+        _ => return None,
+    };
+    (number == canonical).then_some(version)
+}
+
+fn offered_tag(tag: &str, channel: Channel) -> Option<Version> {
+    match channel {
+        Channel::Stable | Channel::Beta => release_number(tag.strip_prefix('v')?, channel),
+        Channel::Rc | Channel::Nightly => Version::parse(tag).filter(|v| v.channel() <= channel),
+    }
+}
+
+fn trusted_release(
+    repo: &str,
+    release: &Release,
+    current: &Version,
+    suffix: &str,
+    channel: Channel,
+) -> bool {
+    if repo != "LingRan1715/Arke"
+        || release_number(&release.version, channel).is_none_or(|v| v <= *current)
+    {
+        return false;
+    }
+    let expected = format!("{}-{}{suffix}", asset_prefix(current), release.version);
+    let url = format!(
+        "https://github.com/{repo}/releases/download/v{}/{expected}",
+        release.version
+    );
+    release.exe_name == expected
+        && release.exe_url == url
+        && release.sig_url == format!("{url}.minisig")
+        && release
+            .sha_url
+            .as_ref()
+            .is_none_or(|u| *u == format!("{url}.sha256"))
+}
+
+fn is_exe_for(name: &str, version: &str, suffix: &str, current: &Version) -> bool {
+    name.eq_ignore_ascii_case(&format!("{}-{version}{suffix}", asset_prefix(current)))
 }
 
 /// The end of a Linux release tarball's name; the program in it is [`TARBALL_PROGRAM`].
@@ -220,27 +286,27 @@ fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Op
     let list: serde_json::Value = serde_json::from_str(json).ok()?;
     let mut best: Option<(Version, Release)> = None;
     for item in list.as_array()? {
-        if item["draft"].as_bool() == Some(true)
-            || (channel == Channel::Stable && item["prerelease"].as_bool() == Some(true))
-        {
-            continue;
-        }
-        let Some(version) = item["tag_name"].as_str().and_then(Version::parse) else {
+        let Some(tag) = item["tag_name"].as_str() else {
             continue;
         };
-        if version.channel() > channel || version <= *current {
+        let Some(version) = offered_tag(tag, channel) else {
+            continue;
+        };
+        if item["draft"].as_bool() == Some(true)
+            || (item["prerelease"].as_bool() == Some(true) && version.channel() == Channel::Stable)
+            || version <= *current
+        {
             continue;
         }
         if best.as_ref().is_some_and(|(v, _)| *v >= version) {
             continue;
         }
         let assets = item["assets"].as_array().cloned().unwrap_or_default();
-        let tag = item["tag_name"].as_str().unwrap_or_default();
         let tag = tag.strip_prefix('v').unwrap_or(tag);
         let exe = assets.iter().find(|a| {
             a["name"]
                 .as_str()
-                .is_some_and(|n| is_exe_for(n, tag, suffix))
+                .is_some_and(|n| is_exe_for(n, tag, suffix, current))
         });
         let Some(exe) = exe else {
             continue;
@@ -256,11 +322,7 @@ fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Op
             .unwrap_or_default()
             .to_string();
         let release = Release {
-            version: item["tag_name"]
-                .as_str()
-                .unwrap_or_default()
-                .trim_start_matches('v')
-                .to_string(),
+            version: tag.to_owned(),
             sig_url: format!("{exe_url}.minisig"),
             exe_url,
             exe_name,
@@ -275,9 +337,16 @@ fn pick_for(json: &str, channel: Channel, current: &Version, suffix: &str) -> Op
 }
 
 /// Check once (background thread): `Ok(None)` means up to date.
+pub(crate) fn supports_updates() -> bool {
+    !cfg!(windows) || (installed_by_setup() && !crate::paths::is_portable())
+}
+
 pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
+    if !supports_updates() {
+        return Err(UpdateError::NoSource);
+    }
     let repo = build_info::RELEASES_REPO;
-    if repo.is_empty() {
+    if repo != "LingRan1715/Arke" || !matches!(channel, Channel::Stable | Channel::Beta) {
         return Err(UpdateError::NoSource);
     }
     let current = Version::parse(build_info::VERSION).ok_or(UpdateError::BadVersion)?;
@@ -295,12 +364,18 @@ pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
         }
         Err(err) => return Err(err.into()),
     };
-    Ok(found.map(|release| with_signed_notes(release, repo)))
+    match found {
+        Some(release) if trusted_release(repo, &release, &current, &asset_suffix(), channel) => {
+            Ok(Some(with_signed_notes(release, repo)))
+        }
+        Some(_) => Err(UpdateError::NoSource),
+        None => Ok(None),
+    }
 }
 
 /// Release asset name of the notes Arke shows about `version` (`cargo xtask publish` signs it).
 fn notes_asset(version: &str) -> String {
-    format!("arke-{version}-notes.md")
+    format!("limen-{version}-notes.md")
 }
 
 /// `release` with the notes from the signed notes file instead of the release's text, which
@@ -348,7 +423,11 @@ fn signature_at(url: &str) -> Result<String, UpdateError> {
 
 /// [`signature_at`] straight from GitHub.
 fn signature_direct(url: &str) -> Result<String, UpdateError> {
-    signature_from(crate::platform::http::get_text(url, &[]))
+    let response = match crate::update_route::fallback_proxy() {
+        None => crate::platform::http::get_text(url, &[]),
+        bypass => crate::platform::http::get_text_via(url, &[], bypass),
+    };
+    signature_from(response)
 }
 
 fn signature_from(
@@ -383,17 +462,14 @@ fn pick_from_feed_for(
         };
         let tag = &entry[at + tag_page.len()..];
         let tag = &tag[..tag.find('"').unwrap_or(tag.len())];
-        let Some(version) = Version::parse(tag) else {
+        let Some(version) = offered_tag(tag, channel) else {
             continue;
         };
-        if version.channel() > channel
-            || version <= *current
-            || best.as_ref().is_some_and(|(v, _)| *v >= version)
-        {
+        if version <= *current || best.as_ref().is_some_and(|(v, _)| *v >= version) {
             continue;
         }
         let number = tag.strip_prefix('v').unwrap_or(tag);
-        let exe_name = format!("arke-{number}{suffix}");
+        let exe_name = format!("{}-{number}{suffix}", asset_prefix(current));
         let exe_url = format!("https://github.com/{repo}/releases/download/{tag}/{exe_name}");
         let content = entry
             .split_once("<content type=\"html\">")
@@ -498,20 +574,7 @@ fn part_path(target: &Path) -> PathBuf {
     target.with_file_name(format!("{stem}.part"))
 }
 
-/// Download the new version (background thread) and verify SHA-256. `progress(downloaded, total)`.
-pub(crate) fn download(
-    release: &Release,
-    progress: &mut dyn FnMut(u64, Option<u64>),
-) -> Result<PathBuf, UpdateError> {
-    let dir = updates_dir().ok_or(UpdateError::NoUpdatesDir)?;
-    download_to(&dir, release, &mut |done, total| {
-        progress(done, total);
-        true
-    })
-}
-
-/// [`download`] into `dir`, continuing the partial download (`.part`) an earlier try left;
-/// partial downloads of other versions are stale and go. `progress` returns `false` to stop.
+/// Download into `dir`, continuing a partial download. Returning false from `progress` stops it.
 pub(crate) fn download_to(
     dir: &Path,
     release: &Release,
@@ -520,12 +583,6 @@ pub(crate) fn download_to(
     std::fs::create_dir_all(dir)?;
     let target = dir.join(&release.exe_name);
     let part = part_path(&target);
-    for entry in std::fs::read_dir(dir)?.flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|e| e == "part") && path != part {
-            let _ = std::fs::remove_file(path);
-        }
-    }
     // Through the route first; a route that hands out something else (a mirror's error page
     // with status 200) gets one more try straight from GitHub.
     let mut direct = false;
@@ -542,7 +599,7 @@ pub(crate) fn download_to(
                     &release.exe_url,
                     &mut file,
                     progress,
-                    None,
+                    crate::update_route::fallback_proxy(),
                 )?;
             } else {
                 crate::update_route::fetch(&release.exe_url, |url, proxy| {
@@ -609,15 +666,35 @@ pub(crate) fn remove_download(file: &Path) {
 /// A download that passed [`check_download`], held open until this is dropped: while it is,
 /// nothing can write, rename or delete the file, so what goes in or runs is what was checked.
 pub(crate) struct Checked {
+    source: PathBuf,
     _file: std::fs::File,
+    #[cfg(windows)]
+    digest: [u8; 32],
 }
 
 /// Checks the download `file` against the signature kept with it, right before it goes in or runs
 /// (and at startup, for one kept from before), as when it was downloaded: Arke's own, for the
 /// version its name says. A file that doesn't pass is deleted. Reads the whole file: background
 /// thread.
-pub(crate) fn check_download(file: &Path) -> Result<Checked, UpdateError> {
-    check_download_with(file, &asset_suffix(), &crate::update_sig::verify)
+pub(crate) fn check_download(file: &Path, channel: Channel) -> Result<Checked, UpdateError> {
+    if !supports_updates() {
+        return Err(UpdateError::NoSource);
+    }
+    let suffix = asset_suffix();
+    let current = Version::parse(build_info::VERSION).ok_or(UpdateError::BadVersion)?;
+    let acceptable = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            downloaded_number(name, &suffix).is_some_and(|number| {
+                is_exe_for(name, number, &suffix, &current)
+                    && release_number(number, channel).is_some_and(|v| v > current)
+            })
+        });
+    if !acceptable {
+        return Err(UpdateError::BadVersion);
+    }
+    check_download_with(file, &suffix, &crate::update_sig::verify)
 }
 
 /// What [`crate::update_sig::verify`] does: whether a signature is for these bytes, asset and
@@ -635,7 +712,12 @@ fn check_download_with(file: &Path, suffix: &str, verify: Verify) -> Result<Chec
         let mut bytes = Vec::new();
         held.read_to_end(&mut bytes).ok()?;
         match verify(&bytes, &signature, name, version) {
-            Ok(()) => Some(held),
+            Ok(()) => Some(Checked {
+                source: file.to_owned(),
+                _file: held,
+                #[cfg(windows)]
+                digest: Sha256::digest(&bytes).into(),
+            }),
             Err(err) => {
                 log::warn!("update: {name} kept for later isn't signed for it: {err}");
                 None
@@ -643,7 +725,7 @@ fn check_download_with(file: &Path, suffix: &str, verify: Verify) -> Result<Chec
         }
     })();
     if let Some(held) = checked {
-        Ok(Checked { _file: held })
+        Ok(held)
     } else {
         remove_download(file);
         Err(UpdateError::BadSignature)
@@ -667,13 +749,13 @@ fn open_held(file: &Path) -> std::io::Result<std::fs::File> {
 
 /// Replace the running exe (background thread): `arke.exe` -> `arke.exe.old`, the new one becomes
 /// `arke.exe`. Returns the new exe's path.
-pub(crate) fn install(new_exe: &Path) -> Result<PathBuf, UpdateError> {
+pub(crate) fn install(new_exe: &Path, channel: Channel) -> Result<PathBuf, UpdateError> {
     // The installer replaces the exe itself when it runs (`restart`), checked then.
     if is_setup(new_exe) {
         return Ok(new_exe.to_path_buf());
     }
-    let checked = check_download(new_exe)?;
-    let me = put_in(new_exe)?;
+    let checked = check_download(new_exe, channel)?;
+    let me = put_in(&checked)?;
     drop(checked);
     remove_download(new_exe);
     Ok(me)
@@ -681,10 +763,41 @@ pub(crate) fn install(new_exe: &Path) -> Result<PathBuf, UpdateError> {
 
 /// The swap of [`install`] alone, for a download that just passed [`check_download`] and is still
 /// held by it. The download stays, so [`roll_back`] undoes all of it. Returns the new exe's path.
-pub(crate) fn put_in(new_exe: &Path) -> Result<PathBuf, UpdateError> {
+pub(crate) fn put_in(checked: &Checked) -> Result<PathBuf, UpdateError> {
     let me = crate::paths::own_exe()?;
-    swap_in(new_exe, &me)?;
+    #[cfg(windows)]
+    test_before_swap(checked, &me, crate::candidate::test_portable)?;
+    #[cfg(not(windows))]
+    swap_in(&checked.source, &me)?;
     Ok(me)
+}
+
+#[cfg(windows)]
+fn test_before_swap(
+    checked: &Checked,
+    current: &Path,
+    probe: impl FnOnce(&Path, &str) -> bool,
+) -> Result<(), UpdateError> {
+    let candidate = &checked.source;
+    let number = candidate
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| downloaded_number(name, &format!("{ARCH_SUFFIX}.exe")))
+        .filter(|number| release_number(number, Channel::Beta).is_some())
+        .ok_or(UpdateError::BadVersion)?;
+    stage_and_swap(&DiskSteps, candidate, current, |path| {
+        // Compare against the digest computed from the *signed* bytes. Keep
+        // the exact staged file open against writers through the startup test.
+        let mut held = open_held(path)?;
+        let actual = arke_core::hash::sha256_reader(&mut held)?;
+        if actual != checked.digest {
+            return Err(UpdateError::BadHash);
+        }
+        if !probe(path, number) {
+            return Err(UpdateError::SelfTest);
+        }
+        Ok(())
+    })
 }
 
 /// The file steps that put a new program in place ([`swap_in`]) or take it back ([`roll_back`]).
@@ -716,15 +829,42 @@ impl SwapSteps for DiskSteps {
 ///
 /// Every way of updating the program file goes through here and [`roll_back`]: whatever step
 /// fails, `exe` is there afterwards, the new version or the one from before ([`keep_program`]).
+#[cfg(any(test, not(windows)))]
 fn swap_in(new_exe: &Path, exe: &Path) -> Result<(), UpdateError> {
     swap_in_with(&DiskSteps, new_exe, exe)
 }
 
 /// [`swap_in`] through `steps`.
+#[cfg(any(test, not(windows)))]
 fn swap_in_with(steps: &dyn SwapSteps, new_exe: &Path, exe: &Path) -> Result<(), UpdateError> {
-    let mut staged = exe.as_os_str().to_owned();
-    staged.push(".new");
-    let staged = PathBuf::from(staged);
+    stage_and_swap(steps, new_exe, exe, |_| Ok(()))
+}
+
+fn stage_and_swap(
+    steps: &dyn SwapSteps,
+    new_exe: &Path,
+    exe: &Path,
+    verify_copy: impl FnOnce(&Path) -> Result<(), UpdateError>,
+) -> Result<(), UpdateError> {
+    #[cfg(windows)]
+    let staged = {
+        let dir = exe.parent().ok_or(UpdateError::BadVersion)?;
+        tempfile::Builder::new()
+            .prefix("limen-check-")
+            .suffix(".exe")
+            .tempfile_in(dir)
+            .map_err(|error| {
+                keep_program(steps, exe);
+                UpdateError::Replace(error)
+            })?
+            .into_temp_path()
+    };
+    #[cfg(not(windows))]
+    let staged = {
+        let mut name = exe.as_os_str().to_owned();
+        name.push(".new");
+        PathBuf::from(name)
+    };
     let copied = if is_tarball(new_exe) {
         extract_program(new_exe, TARBALL_PROGRAM, &staged)
     } else {
@@ -734,6 +874,11 @@ fn swap_in_with(steps: &dyn SwapSteps, new_exe: &Path, exe: &Path) -> Result<(),
         let _ = std::fs::remove_file(&staged);
         keep_program(steps, exe);
         return Err(UpdateError::Replace(e));
+    }
+    if let Err(error) = verify_copy(&staged) {
+        let _ = std::fs::remove_file(&staged);
+        keep_program(steps, exe);
+        return Err(error);
     }
     let old = old_path(exe);
     // The program can be gone before anything here touched it: a security program took it, or an
@@ -896,9 +1041,16 @@ fn delete_old(exe: &Path) {
     let (Some(dir), Some(name)) = (exe.parent(), exe.file_name().and_then(|n| n.to_str())) else {
         return;
     };
+    let recovery = dir
+        .join(format!("{name}.kept.sha256"))
+        .try_exists()
+        .unwrap_or(true);
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let left = entry.file_name().to_str().is_some_and(|n| {
             n.strip_prefix(name).is_some_and(|rest| {
+                if rest == ".kept" && recovery {
+                    return false;
+                }
                 [".old", ".kept"].iter().any(|kind| {
                     rest.strip_prefix(kind)
                         .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
@@ -915,16 +1067,28 @@ fn delete_old(exe: &Path) {
 /// what the updates folder holds for
 /// this version or older (the update that ran, or one overtaken). Returns a download for a newer
 /// version, waiting to be installed (downloaded in the background before a restart).
-pub(crate) fn clean_up_old() -> Option<PathBuf> {
+pub(crate) fn clean_up_old(channel: Channel) -> Option<PathBuf> {
+    if !supports_updates() {
+        return None;
+    }
     if let Ok(me) = crate::paths::own_exe() {
         delete_old(&me);
     }
     let current = Version::parse(build_info::VERSION)?;
     let (dir, suffix) = (updates_dir()?, asset_suffix());
-    *FAILED_SETUPS.lock() = failed_setups(&dir, &current, &suffix);
-    let pending = keep_pending(&dir, &current, &suffix)?;
-    // Waits for a restart only if it is still what was downloaded.
-    check_download(&pending).ok().map(|_| pending)
+    let mut failed = failed_setups(&dir, &current, &suffix);
+    #[cfg(windows)]
+    if installed_by_setup() {
+        let marker = crate::platform::sys::failed_setup_marker();
+        remember_failed(&mut failed, &current, marker);
+    }
+    *FAILED_SETUPS.lock() = failed;
+    keep_pending(&dir, &current, &suffix, channel, |path| {
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|name| downloaded_number(name, &suffix))
+            .is_some_and(|number| !setup_failed_on(number) && check_download(path, channel).is_ok())
+    })
 }
 
 /// The versions newer than this one whose installer failed here, as found at startup.
@@ -937,6 +1101,15 @@ pub(crate) fn setup_failed_on(version: &str) -> bool {
 
 /// The version a mark in the updates folder says the installer failed on: the download's name and
 /// `.failed` (`installer/arke.iss`, `AfterFailure`).
+fn remember_failed(failed: &mut Vec<String>, current: &Version, marker: Option<String>) {
+    if let Some(version) = marker
+        && release_number(&version, Channel::Beta).is_some_and(|v| v > *current)
+        && !failed.contains(&version)
+    {
+        failed.push(version);
+    }
+}
+
 fn failed_number<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
     downloaded_number(name.strip_suffix(".failed")?, suffix)
 }
@@ -947,8 +1120,15 @@ fn failed_setups(dir: &Path, current: &Version, suffix: &str) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| Some(failed_number(e.file_name().to_str()?, suffix)?.to_owned()))
-        .filter(|n| Version::parse(n).is_some_and(|v| v > *current))
+        .filter_map(|e| {
+            let name = e.file_name();
+            let name = name.to_str()?;
+            let version = failed_number(name, suffix)?;
+            (e.file_type().ok()?.is_file()
+                && is_exe_for(name.strip_suffix(".failed")?, version, suffix, current)
+                && release_number(version, Channel::Beta)? > *current)
+                .then(|| version.to_owned())
+        })
         .collect();
     for version in &versions {
         log::warn!(
@@ -962,17 +1142,13 @@ fn failed_setups(dir: &Path, current: &Version, suffix: &str) -> Vec<String> {
     versions
 }
 
-/// What follows `arke-<version>` in the name of the asset this copy updates from: on Windows the
-/// exe (`.exe`, `-arm64.exe`), or the installer's (`-setup.exe`) when the installer put it here;
-/// elsewhere the tarball for this system and processor (`-linux-x86_64.tar.gz`).
+/// Limen for Windows accepts setup packages only, including restored downloads.
 pub(crate) fn asset_suffix() -> String {
-    if !cfg!(windows) {
-        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
-        format!("-{os}-{arch}{TARBALL_EXTENSION}")
-    } else if installed_by_setup() {
+    if cfg!(windows) {
         format!("{ARCH_SUFFIX}{SETUP_SUFFIX}.exe")
     } else {
-        format!("{ARCH_SUFFIX}.exe")
+        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+        format!("-{os}-{arch}{TARBALL_EXTENSION}")
     }
 }
 
@@ -984,7 +1160,10 @@ pub(crate) fn downloaded_version(name: &str, suffix: &str) -> Option<Version> {
 
 /// [`downloaded_version`] as written in the name (`0.4.0-rc.2`).
 pub(crate) fn downloaded_number<'a>(name: &'a str, suffix: &str) -> Option<&'a str> {
-    let version = name.strip_prefix("arke-")?.strip_suffix(suffix)?;
+    let version = name
+        .strip_prefix("limen-")
+        .or_else(|| name.strip_prefix("arke-"))?
+        .strip_suffix(suffix)?;
     // `arke-0.4.0-setup.exe` is no single exe of a version `0.4.0-setup`.
     if version.ends_with(SETUP_SUFFIX) || version.ends_with("-arm64") {
         return None;
@@ -992,45 +1171,83 @@ pub(crate) fn downloaded_number<'a>(name: &'a str, suffix: &str) -> Option<&'a s
     Some(version)
 }
 
-/// Keep the newest eligible stable download and resumable parts. An older build may have
-/// left a higher-numbered pre-release alongside the stable installer.
-/// Keep failure marks until the corresponding version is installed.
-fn keep_pending(dir: &Path, current: &Version, suffix: &str) -> Option<PathBuf> {
-    let entries: Vec<PathBuf> = std::fs::read_dir(dir)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cached {
+    Program,
+    Signature,
+    Part,
+    Failure,
+}
+
+// A portable copy can share a cache with an earlier product or an installer. Never
+// infer ownership from the extension alone, even for .part and .failed files.
+fn cached_entry(name: &str, current: &Version, suffix: &str) -> Option<(Version, Cached)> {
+    let (asset, kind) = if let Some(stem) = name.strip_suffix(".part") {
+        (format!("{stem}{}", asset_extension(suffix)), Cached::Part)
+    } else if let Some(name) = name.strip_suffix(".minisig") {
+        (name.to_owned(), Cached::Signature)
+    } else if let Some(name) = name.strip_suffix(".failed") {
+        (name.to_owned(), Cached::Failure)
+    } else {
+        (name.to_owned(), Cached::Program)
+    };
+    let number = downloaded_number(&asset, suffix)?;
+    if !is_exe_for(&asset, number, suffix, current) {
+        return None;
+    }
+    if let Some(version) = release_number(number, Channel::Beta) {
+        return Some((version, kind));
+    }
+    let version = downloaded_version(&asset, suffix)?;
+    let (major, minor, patch) = version.core;
+    let canonical = match version.pre.as_slice() {
+        [channel, id]
+            if matches!(channel.as_str(), "rc" | "nightly")
+                && !id.is_empty()
+                && id.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            format!("{major}.{minor}.{patch}-{channel}.{id}")
+        }
+        _ => return None,
+    };
+    (canonical == number).then_some((version, kind))
+}
+
+/// Verify newer candidates before retiring their predecessors. A failed newer download
+/// must not displace the most recent usable one.
+fn keep_pending(
+    dir: &Path,
+    current: &Version,
+    suffix: &str,
+    channel: Channel,
+    mut usable: impl FnMut(&Path) -> bool,
+) -> Option<PathBuf> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
-        .map(|e| e.path())
-        .collect();
-    let newest = entries
-        .iter()
-        .filter_map(|p| {
-            let name = p.file_name()?.to_str()?;
-            downloaded_version(name, suffix)
-                .filter(|v| v.channel() == Channel::Stable && v > current)
-                .map(|v| (v, p))
+        .filter_map(|entry| {
+            if !entry.file_type().ok()?.is_file() {
+                return None;
+            }
+            let (version, kind) = cached_entry(entry.file_name().to_str()?, current, suffix)?;
+            Some((version, kind, entry.path()))
         })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, p)| p.clone());
-    for path in &entries {
-        // A partial download of a newer version is continued by the next try.
-        let partial_newer = path.extension().is_some_and(|e| e == "part")
-            && path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(|s| {
-                    downloaded_version(&format!("{s}{}", asset_extension(suffix)), suffix)
-                })
-                .is_some_and(|v| v.channel() == Channel::Stable && v > *current);
-        let kept_signature = newest.as_ref().is_some_and(|n| *path == signature_path(n));
-        let failed_newer = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| failed_number(n, suffix))
-            .and_then(Version::parse)
-            .is_some_and(|v| v > *current);
-        if newest.as_ref() != Some(path) && !partial_newer && !kept_signature && !failed_newer {
-            let _ = std::fs::remove_file(path);
+        .collect();
+    entries.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    let newer = |v: &Version| v.channel() <= channel && v > current;
+    let newest = entries.iter().find_map(|(version, kind, path)| {
+        (*kind == Cached::Program && newer(version) && usable(path)).then(|| path.clone())
+    });
+    let signature = newest.as_deref().map(signature_path);
+    for (version, kind, path) in entries {
+        if newest.as_ref() == Some(&path)
+            || signature.as_ref() == Some(&path)
+            || (kind == Cached::Part && newer(&version))
+            || (kind == Cached::Failure && version.channel() <= Channel::Beta && version > *current)
+        {
+            continue;
         }
+        let _ = std::fs::remove_file(path);
     }
     newest
 }
@@ -1317,12 +1534,20 @@ pub(crate) enum UpdateState {
     Downloading(Release, u64, u64),
     /// Downloaded and swapped; "Restart" switches to the new version
     Ready(Release, PathBuf),
-    /// The downloaded installer stopped before installing (the Windows approval prompt was
-    /// declined or timed out). It is kept: "Try again" runs it again.
-    Canceled(Release, PathBuf),
+    /// The downloaded installer didn't install it; why. It is kept: "Try again" runs it again.
+    Canceled(Release, PathBuf, Stopped),
     /// What went wrong, as shown to the user (the typed error is turned into text here, where
     /// it reaches the UI).
     Failed(String),
+}
+
+/// Why an installer didn't install.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// Windows asked for approval and it was declined, or the question timed out.
+    Declined,
+    /// It ended by itself before it was done; its log says why.
+    Midway,
 }
 
 impl Global for UpdateState {}
@@ -1351,6 +1576,45 @@ impl UpdateState {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct ChannelWork {
+    canceled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    swapping: bool,
+}
+
+impl Global for ChannelWork {}
+
+pub(crate) fn selected_channel(cx: &App) -> Channel {
+    crate::settings::SettingsStore::try_global(cx).map_or(Channel::Stable, |store| {
+        store.read(cx).settings.update_channel()
+    })
+}
+
+pub(crate) fn switch_locked(cx: &App) -> bool {
+    SETUP_RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+        || crate::update_quiet::applying(cx)
+        || cx
+            .try_global::<ChannelWork>()
+            .is_some_and(|work| work.swapping)
+}
+
+/// Invalidate even a check that returns after a second switch back to the original channel.
+pub(crate) fn channel_changed(cx: &mut App) {
+    if let Some(work) = cx.try_global::<ChannelWork>() {
+        work.canceled
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+    cx.set_global(ChannelWork::default());
+    if let UpdateState::Ready(_, file) | UpdateState::Canceled(_, file, _) = UpdateState::get(cx)
+        && is_setup(&file)
+        && !crate::update_quiet::owns(&file, cx)
+    {
+        crate::update_quiet::host(cx).discard(&file);
+    }
+    crate::update_quiet::channel_changed(cx);
+    UpdateState::set(cx, UpdateState::Idle);
+}
+
 /// Check for updates in the background; results go to [`UpdateState`].
 pub(crate) fn start_check(cx: &mut App) {
     if matches!(
@@ -1361,22 +1625,33 @@ pub(crate) fn start_check(cx: &mut App) {
         return;
     }
     UpdateState::set(cx, UpdateState::Checking);
-    let (tx, rx) = flume::bounded(1);
     let host = crate::update_quiet::host(cx);
-    crate::explorer::spawn_thread("update-check", move || {
-        let _ = tx.send(host.check(Channel::Stable));
-    });
+    let channel = selected_channel(cx);
+    let canceled = std::sync::Arc::clone(&cx.default_global::<ChannelWork>().canceled);
+    let asked = crate::ask::on_thread("update-check", move || host.check(channel));
     cx.spawn(async move |cx| {
-        let Ok(result) = rx.recv_async().await else {
+        let Some(result) = asked.await else {
             return;
         };
-        cx.update(|cx| checked(result, cx));
+        cx.update(|cx| {
+            if !canceled.load(std::sync::atomic::Ordering::Acquire)
+                && selected_channel(cx) == channel
+            {
+                checked(result, cx);
+            }
+        });
     })
     .detach();
 }
 
 pub(crate) fn checked(result: Result<Option<Release>, UpdateError>, cx: &mut App) {
     match result {
+        Ok(Some(ref release))
+            if release_number(&release.version, selected_channel(cx)).is_none() =>
+        {
+            UpdateState::set(cx, UpdateState::Idle);
+            return;
+        }
         // With automatic updates on, it downloads in the background (`update_quiet.rs`).
         Ok(Some(release)) => crate::update_quiet::found(release, cx),
         Ok(None) => {
@@ -1398,54 +1673,98 @@ pub(crate) fn checked(result: Result<Option<Release>, UpdateError>, cx: &mut App
 /// Download and swap in the new version in the background; progress and result go to
 /// [`UpdateState`].
 pub(crate) fn start_download(release: Release, cx: &mut App) {
-    // Chosen by hand: a background download or its next try stops.
+    let channel = selected_channel(cx);
+    if release_number(&release.version, channel).is_none() || switch_locked(cx) {
+        return;
+    }
     crate::update_quiet::stop(cx);
     UpdateState::set(
         cx,
         UpdateState::Downloading(release.clone(), 0, release.size),
     );
+    let canceled = std::sync::Arc::clone(&cx.default_global::<ChannelWork>().canceled);
+    let stop = std::sync::Arc::clone(&canceled);
     let (tx, rx) = flume::unbounded::<Result<(u64, u64), Result<PathBuf, UpdateError>>>();
     let job = release.clone();
     crate::explorer::spawn_thread("update-download", move || {
-        let progress_tx = tx.clone();
         let mut last = std::time::Instant::now();
-        let result = download(&job, &mut |done, total| {
-            if last.elapsed() >= std::time::Duration::from_millis(150) {
-                last = std::time::Instant::now();
-                let _ = progress_tx.send(Ok((done, total.unwrap_or(job.size))));
-            }
-        })
-        .and_then(|path| install(&path));
+        let result = updates_dir()
+            .ok_or(UpdateError::NoUpdatesDir)
+            .and_then(|dir| {
+                download_to(&dir, &job, &mut |done, total| {
+                    if stop.load(std::sync::atomic::Ordering::Acquire) {
+                        return false;
+                    }
+                    if last.elapsed() >= std::time::Duration::from_millis(150) {
+                        last = std::time::Instant::now();
+                        return tx.send(Ok((done, total.unwrap_or(job.size)))).is_ok();
+                    }
+                    true
+                })
+            });
+        crate::update_quiet::probe_install_folder();
         let _ = tx.send(Err(result));
     });
     cx.spawn(async move |cx| {
         while let Ok(message) = rx.recv_async().await {
-            let done = cx.update(|cx| match message {
-                Ok((got, total)) => {
-                    UpdateState::set(cx, UpdateState::Downloading(release.clone(), got, total));
-                    false
+            if canceled.load(std::sync::atomic::Ordering::Acquire) {
+                if let Err(Ok(path)) = message {
+                    cx.update(|cx| discard_incompatible(&release, &path, cx));
                 }
-                Err(Ok(exe)) => {
-                    UpdateState::set(cx, UpdateState::Ready(release.clone(), exe));
-                    true
-                }
-                Err(Err(e)) => {
-                    UpdateState::set(cx, UpdateState::Failed(e.to_string()));
-                    true
-                }
-            });
-            if done {
-                break;
+                continue;
             }
+            let result = match message {
+                Ok((got, total)) => {
+                    cx.update(|cx| {
+                        UpdateState::set(cx, UpdateState::Downloading(release.clone(), got, total));
+                    });
+                    continue;
+                }
+                Err(Ok(path)) if !is_setup(&path) => {
+                    // Only commit the portable swap after the last channel check on the UI thread.
+                    cx.update(|cx| {
+                        cx.update_global::<ChannelWork, _>(|work, _| work.swapping = true);
+                    });
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { install(&path, channel) })
+                        .await;
+                    cx.update(|cx| {
+                        cx.update_global::<ChannelWork, _>(|work, _| work.swapping = false);
+                    });
+                    result
+                }
+                Err(result) => result,
+            };
+            cx.update(|cx| {
+                UpdateState::set(
+                    cx,
+                    match result {
+                        Ok(path) => UpdateState::Ready(release, path),
+                        Err(e) => UpdateState::Failed(e.to_string()),
+                    },
+                );
+            });
+            break;
         }
     })
     .detach();
+}
+
+pub(crate) fn discard_incompatible(release: &Release, path: &Path, cx: &App) {
+    if release_number(&release.version, selected_channel(cx)).is_none() {
+        crate::update_quiet::host(cx).discard(path);
+    }
 }
 
 /// Restart into the new version: launch the new exe (it waits for this process to exit), then quit.
 /// An installer is handled by [`run_setup`], a background download by `update_quiet.rs`. Waits
 /// for the running file operations.
 pub(crate) fn restart(exe: &Path, cx: &mut App) {
+    if needs_admin(exe, cx) {
+        update_as_admin(exe, cx);
+        return;
+    }
     if crate::update_quiet::owns(exe, cx) {
         crate::update_quiet::restart_now(cx);
         return;
@@ -1468,12 +1787,28 @@ fn restart_into(exe: &Path, cx: &mut App) {
         // The exe was already swapped: put the old one back, or Arke's next start (or the next
         // folder opened) would run what can't start.
         Err(e) => {
-            let message = match roll_back(exe) {
-                Ok(()) => t!("update.rolled_back", error = e.to_string()).into_owned(),
-                Err(undo) => format!("{e} ({undo})"),
-            };
             log::warn!("update: the new version didn't start: {e}");
+            let message = restart_failed(exe, e).to_string();
             UpdateState::set(cx, UpdateState::Failed(message));
+        }
+    }
+}
+
+/// Share the rollback decision between visible and background updates.
+/// Portable programs can be renamed. Mention the basename, never its path.
+pub(crate) fn restart_failed(exe: &Path, start: std::io::Error) -> UpdateError {
+    let file = exe
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    match roll_back(exe) {
+        Ok(()) => UpdateError::NotStarted(start, file),
+        Err(undo) => {
+            log::warn!(
+                "update: start failed ({start}), restoring the previous copy failed ({undo})"
+            );
+            UpdateError::RecoveryFailed(undo, file)
         }
     }
 }
@@ -1492,6 +1827,91 @@ pub(crate) fn release_setup() {
     SETUP_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Whether the downloaded `file` is an installer that can't go in without administrator approval:
+/// Arke's folder can't be written as this user (#2165, a per-user install put under a Program
+/// Files folder, or an install for all users). It goes in only by "Update as administrator"
+/// ([`update_as_admin`]), never by itself or as Arke quits. The folder was looked at on a
+/// background thread when the download finished or was found at startup.
+pub(crate) fn needs_admin(file: &Path, cx: &App) -> bool {
+    is_setup(file) && !crate::update_quiet::host(cx).installs_silently()
+}
+
+/// A normal quit request from Setup now waits for active transfers and hands
+/// the relaunch back to the original-user broker.
+#[derive(Default)]
+struct AdminSetup {
+    running: bool,
+}
+
+impl gpui::Global for AdminSetup {}
+
+/// Whether the installer started by "Update as administrator" is running.
+pub(crate) fn admin_setup_running(cx: &App) -> bool {
+    cx.try_global::<AdminSetup>().is_some_and(|a| a.running)
+}
+
+/// "Update as administrator" (#2165): runs the installer `file` with administrator approval, once
+/// the running file operations are done. Only when the user presses it. Installed, the new version
+/// starts as this user and this one quits; refused or failed, this version stays and the card
+/// says the update wasn't installed, with "Try again".
+pub(crate) fn update_as_admin(file: &Path, cx: &mut App) {
+    let file = file.to_path_buf();
+    crate::update_quiet::restart_when_done(move |cx| run_as_admin(&file, cx), cx);
+}
+
+fn run_as_admin(file: &Path, cx: &mut App) {
+    if !claim_setup() {
+        return;
+    }
+    let release = match UpdateState::get(cx) {
+        UpdateState::Ready(release, _) | UpdateState::Canceled(release, ..) => Some(release),
+        _ => None,
+    };
+    log::info!("update: updating as administrator, as the user asked");
+    cx.default_global::<AdminSetup>().running = true;
+    let host = crate::update_quiet::host(cx);
+    let work = cx.background_executor().spawn({
+        let file = file.to_path_buf();
+        async move { host.apply_as_admin(&file) }
+    });
+    let file = file.to_path_buf();
+    cx.spawn(async move |cx| {
+        let done = work.await;
+        cx.update(|cx| {
+            release_setup();
+            cx.default_global::<AdminSetup>().running = false;
+            let not_installed = |why: String, stopped| {
+                log::warn!("update: not installed as administrator ({why}); this version stays");
+                match release {
+                    Some(release) => UpdateState::Canceled(release, file, stopped),
+                    None => UpdateState::Failed(why),
+                }
+            };
+            match done {
+                crate::update_quiet::AsAdmin::Quit => {
+                    log::info!("update: installed as administrator, the new version starts");
+                    crate::update_quiet::quit(crate::update_quiet::QuitReason::Update, cx);
+                }
+                crate::update_quiet::AsAdmin::Declined => {
+                    let why = t!("update.declined").into_owned();
+                    UpdateState::set(cx, not_installed(why, Stopped::Declined));
+                }
+                crate::update_quiet::AsAdmin::NotInstalled(why) => {
+                    UpdateState::set(cx, not_installed(why, Stopped::Midway));
+                }
+                crate::update_quiet::AsAdmin::NotStarted(why) => {
+                    log::warn!(
+                        "update: installed as administrator, but the new version didn't start: \
+                         {why}"
+                    );
+                    UpdateState::set(cx, UpdateState::Failed(why));
+                }
+            }
+        });
+    })
+    .detach();
+}
+
 /// Run the installer without its wizard. Arke stays open: the installer closes it once it starts
 /// installing (`arke --quit`) and starts the new version when done. Windows first
 /// asks for approval for the all-users installation. If declined, the installer exits
@@ -1504,16 +1924,15 @@ fn run_setup(exe: &Path, cx: &mut App) {
     }
     let exe = exe.to_path_buf();
     // Checking reads the whole installer: not on the UI thread.
-    let (tx, rx) = flume::bounded(1);
-    crate::explorer::spawn_thread("update-setup-start", move || {
-        let started = check_download(&exe).and_then(|checked| {
-            let child = setup_command(&exe).arg(SETUP_LAUNCH).spawn()?;
+    let channel = selected_channel(cx);
+    let starting = crate::ask::on_thread("update-setup-start", move || {
+        check_download(&exe, channel).and_then(|checked| {
+            let child = setup_command(&exe, true).arg(SETUP_LAUNCH).spawn()?;
             Ok((child, checked))
-        });
-        let _ = tx.send(started);
+        })
     });
     cx.spawn(async move |cx| {
-        let Ok(started) = rx.recv_async().await else {
+        let Some(started) = starting.await else {
             return;
         };
         cx.update(|cx| match started {
@@ -1527,22 +1946,26 @@ fn run_setup(exe: &Path, cx: &mut App) {
     .detach();
 }
 
-/// The installer's flags for an update: no wizard, no questions (`installer/arke.iss`).
-pub(crate) const SETUP_SILENT: [&str; 3] = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"];
-
-/// Both update paths use the protected all-users installer, including during migration.
-pub(crate) fn setup_command(setup: &Path) -> std::process::Command {
+/// Keep unattended updates quiet. A foreground restart shows the installer's
+/// progress without asking the user to go through the setup wizard again.
+pub(crate) fn setup_command(setup: &Path, show_progress: bool) -> std::process::Command {
+    let display = if show_progress {
+        "/SILENT"
+    } else {
+        "/VERYSILENT"
+    };
+    let args = [display, "/SUPPRESSMSGBOXES", "/NORESTART"];
     log::info!(
         "update: starting all-users setup (installed by setup: {}, flags: {})",
         installed_by_setup(),
-        SETUP_SILENT.join(" ")
+        args.join(" ")
     );
     let mut command = std::process::Command::new(setup);
-    command.args(SETUP_SILENT);
+    command.args(args);
     command
 }
 
-fn setup_failed_log() -> Option<PathBuf> {
+pub(crate) fn setup_failed_log() -> Option<PathBuf> {
     crate::crashlog::log_path().map(|log| log.with_file_name("setup-failed.log"))
 }
 
@@ -1550,6 +1973,10 @@ fn setup_failed_log() -> Option<PathBuf> {
 pub(crate) const SETUP_LAUNCH: &str = "/LAUNCH";
 /// With [`SETUP_LAUNCH`]: in the background instead, no window (`--background`).
 pub(crate) const SETUP_BACKGROUND: &str = "/BACKGROUND";
+
+/// The exit code of an installer that asked for approval and didn't get it (Windows'
+/// `ERROR_CANCELLED`).
+pub(crate) const APPROVAL_DECLINED: i32 = 1223;
 
 /// An installer's exit code once it ends, from a background thread.
 pub(crate) type SetupExit = flume::Receiver<std::io::Result<Option<i32>>>;
@@ -1597,11 +2024,17 @@ pub(crate) fn watch_installer(rx: SetupExit, cx: &mut App) {
                         setup_failed_log()
                             .map_or_else(|| "?".to_owned(), |log| log.display().to_string())
                     );
+                    let stopped = if code == Some(APPROVAL_DECLINED) {
+                        Stopped::Declined
+                    } else {
+                        Stopped::Midway
+                    };
                     // Keep the downloaded installer, the notice and the badge, so the user sees
                     // why nothing happened and can try again.
                     let state = match UpdateState::get(cx) {
-                        UpdateState::Ready(release, exe) | UpdateState::Canceled(release, exe) => {
-                            UpdateState::Canceled(release, exe)
+                        UpdateState::Ready(release, exe)
+                        | UpdateState::Canceled(release, exe, _) => {
+                            UpdateState::Canceled(release, exe, stopped)
                         }
                         _ => UpdateState::Failed(t!("update.setup_canceled").into_owned()),
                     };
@@ -1675,6 +2108,9 @@ const CHECK_EVERY_SECS: u64 = 50 * 60;
 /// Automatic check after startup and on the hourly timer: when enabled and at least
 /// [`CHECK_EVERY_SECS`] since the last check.
 pub(crate) fn auto_check(cx: &mut App) {
+    if std::env::var_os("ARKE_NO_UPDATES").is_some() {
+        return;
+    }
     landed_while_resident(cx);
     let settings = crate::settings::SettingsStore::global(cx)
         .read(cx)
@@ -1715,13 +2151,12 @@ pub(crate) fn landed_while_resident(cx: &mut App) {
     let Some(exe) = crate::platform::sys::replaced_program() else {
         return;
     };
-    let (tx, rx) = flume::bounded(1);
-    crate::explorer::spawn_thread("update-replaced", move || {
+    let asked = crate::ask::on_thread("update-replaced", move || {
         let version = program_version(&exe);
-        let _ = tx.send((exe, version));
+        (exe, version)
     });
     cx.spawn(async move |cx| {
-        let Ok((exe, version)) = rx.recv_async().await else {
+        let Some((exe, version)) = asked.await else {
             return;
         };
         cx.update(|cx| {
@@ -1771,6 +2206,9 @@ fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
+
+#[cfg(test)]
+mod legacy_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1834,13 +2272,210 @@ mod tests {
     }
 
     #[test]
+    fn the_beta_channel_requires_a_numbered_tag_sourced_from_limen() {
+        let repo = "LingRan1715/Arke";
+        let current = v("2.0.3-beta.1");
+        for bad in [
+            "2.0.3-beta",
+            "2.0.3-beta.0",
+            "2.0.3-beta.01",
+            "2.0.3-Beta.1",
+            "2.0.3-beta.+1",
+            "2.0.3-beta.1.extra",
+            "2.0.3-beta.2+x",
+            "2.0.3-rc.2",
+            "2.0.3-nightly.20261227",
+            "02.0.3-beta.2",
+            "2.0.3.0",
+            "v2.0.3-beta.1",
+            "2.0.3-beta.2 ",
+        ] {
+            assert!(release_number(bad, Channel::Beta).is_none(), "{bad}");
+        }
+        for suffix in [".exe", "-arm64-setup.exe"] {
+            let item = |number: &str| {
+                let name = format!("limen-{number}{suffix}");
+                let url = format!("https://github.com/{repo}/releases/download/v{number}/{name}");
+                serde_json::json!({
+                    "tag_name": format!("v{number}"),
+                    "prerelease": number.contains('-'),
+                    "assets": [{"name": name, "browser_download_url": url}],
+                })
+            };
+            let mut rows = [
+                "2.0.2",
+                "2.0.3-beta.2",
+                "2.0.3-beta.10",
+                "2.0.4-rc.1",
+                "2.0.5-nightly.3",
+                "2.0.6-beta.03",
+            ]
+            .map(item)
+            .to_vec();
+            let mut feed = String::new();
+            for row in &rows {
+                use std::fmt::Write as _;
+                let tag = row["tag_name"].as_str().unwrap();
+                write!(
+                    feed,
+                    r#"<entry><link href="https://github.com/{repo}/releases/tag/{tag}"/></entry>"#
+                )
+                .unwrap();
+            }
+            let mut draft = item("3.0.0-beta.1");
+            draft["draft"] = true.into();
+            rows.push(draft);
+            let mut disguised = item("3.0.1");
+            disguised["prerelease"] = true.into();
+            rows.push(disguised);
+            let json = serde_json::to_string(&rows).unwrap();
+            assert!(pick_for(&json, Channel::Stable, &current, suffix).is_none());
+            assert!(pick_from_feed_for(&feed, repo, Channel::Stable, &current, suffix).is_none());
+            for mut found in [
+                pick_for(&json, Channel::Beta, &current, suffix).unwrap(),
+                pick_from_feed_for(&feed, repo, Channel::Beta, &current, suffix).unwrap(),
+            ] {
+                assert_eq!(found.version, "2.0.3-beta.10");
+                assert!(trusted_release(
+                    repo,
+                    &found,
+                    &current,
+                    suffix,
+                    Channel::Beta
+                ));
+                assert!(!trusted_release(
+                    repo,
+                    &found,
+                    &current,
+                    suffix,
+                    Channel::Stable
+                ));
+                found.sig_url.push_str(".bak");
+                assert!(!trusted_release(
+                    repo,
+                    &found,
+                    &current,
+                    suffix,
+                    Channel::Beta
+                ));
+            }
+            rows.push(item("2.0.3"));
+            let json = serde_json::to_string(&rows).unwrap();
+            for channel in [Channel::Stable, Channel::Beta] {
+                assert_eq!(
+                    pick_for(&json, channel, &current, suffix).unwrap().version,
+                    "2.0.3"
+                );
+                assert!(pick_for(&json, channel, &v("2.0.3"), suffix).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn stable_drops_a_signed_beta_but_remembers_its_failed_install() {
+        let key = crate::update_sig::tests::TestKey::new();
+        let public = key.public();
+        let verify = |data: &[u8], sig: &str, asset: &str, version: &str| {
+            crate::update_sig::verify_with(&[&public], data, sig, asset, version)
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let current = v("2.0.2");
+        let name = "limen-2.0.3-beta.2.exe";
+        let exe = dir.join(name);
+        let foreign = dir.join("limen-2.0.3-beta.02.exe");
+        let failed = dir.join("limen-2.0.3-beta.1.exe.failed");
+        for file in [&exe, &foreign, &failed] {
+            std::fs::write(file, b"beta").unwrap();
+        }
+        let signature = signature_path(&exe);
+        std::fs::write(&signature, key.sign(b"beta", name, "2.0.3")).unwrap();
+        assert!(check_download_with(&exe, ".exe", &verify).is_err());
+        std::fs::write(&exe, b"beta").unwrap();
+        std::fs::write(&signature, key.sign(b"beta", name, "2.0.3-beta.2")).unwrap();
+        let kept = keep_pending(dir, &current, ".exe", Channel::Beta, |path| {
+            check_download_with(path, ".exe", &verify).is_ok()
+        });
+        assert_eq!(kept.as_ref(), Some(&exe));
+        assert!(keep_pending(dir, &current, ".exe", Channel::Stable, |_| true).is_none());
+        assert!(!exe.exists() && !signature.exists());
+        assert_eq!(failed_setups(dir, &current, ".exe"), ["2.0.3-beta.1"]);
+        assert_eq!(std::fs::read(foreign).unwrap(), b"beta");
+    }
+
+    #[test]
+    fn legacy_and_new_clients_choose_only_their_own_signed_transport() {
+        let repo = "LingRan1715/Arke";
+        for (old, target, expected) in [
+            ("1.1.6", "1.2.0", "arke"),
+            ("1.1.1", "1.3.0", "arke"),
+            ("1.2.0", "1.3.0", "limen"),
+        ] {
+            let current = v(old);
+            let url = format!("https://github.com/{repo}/releases/download/v{target}");
+            let assets = ["limen", "arke"].into_iter().flat_map(|product| {
+                let url = &url;
+                [".exe", "-setup.exe"].map(|suffix| {
+                    let name = format!("{product}-{target}{suffix}");
+                    serde_json::json!({"browser_download_url": format!("{url}/{name}"), "name": name})
+                })
+            }).collect::<Vec<_>>();
+            let json = serde_json::json!([{"tag_name":format!("v{target}"), "prerelease":false, "assets":assets}]);
+            for suffix in [".exe", "-setup.exe"] {
+                let r = pick_for(&json.to_string(), Channel::Stable, &current, suffix).unwrap();
+                assert_eq!(r.exe_name, format!("{expected}-{target}{suffix}"));
+                assert!(trusted_release(repo, &r, &current, suffix, Channel::Stable));
+                assert!(!trusted_release(
+                    "Koimsurai/Arke",
+                    &r,
+                    &current,
+                    suffix,
+                    Channel::Stable
+                ));
+                let mut changed = r.clone();
+                changed.exe_url.push_str("?redirect");
+                assert!(!trusted_release(
+                    repo,
+                    &changed,
+                    &current,
+                    suffix,
+                    Channel::Stable
+                ));
+                let mut changed = r;
+                changed.version = "1.3.0-rc.1".into();
+                assert!(!trusted_release(
+                    repo,
+                    &changed,
+                    &current,
+                    suffix,
+                    Channel::Stable
+                ));
+                let mut rc = json.clone();
+                rc[0]["prerelease"] = true.into();
+                assert!(pick_for(&rc.to_string(), Channel::Stable, &current, suffix).is_none());
+            }
+        }
+        let mut failures = vec![];
+        for marker in [
+            "1.1.0",
+            "1.2.0",
+            "1.3.0-rc.1",
+            "1.3.0.1",
+            "1.3.0+foo",
+            "1.3.0",
+            "1.3.0",
+        ] {
+            remember_failed(&mut failures, &v("1.2.0"), Some(marker.into()));
+        }
+        assert_eq!(failures, ["1.3.0"]);
+    }
+
+    #[test]
     fn installer_updates_keep_windows_protection_and_use_the_fixed_scope() {
-        let cmd = setup_command(Path::new("test-setup.exe"));
-        assert!(cmd.get_args().eq(SETUP_SILENT));
-        assert_eq!(
-            SETUP_SILENT,
-            ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
-        );
+        for (visible, flag) in [(true, "/SILENT"), (false, "/VERYSILENT")] {
+            let cmd = setup_command(Path::new("test-setup.exe"), visible);
+            assert!(cmd.get_args().eq([flag, "/SUPPRESSMSGBOXES", "/NORESTART"]));
+        }
     }
 
     #[test]
@@ -2041,7 +2676,7 @@ mod tests {
     #[ignore = "network"]
     fn live_download_through_a_proxy() {
         let proxy = std::env::var("ARKE_TEST_PROXY").expect("ARKE_TEST_PROXY=host:port");
-        crate::update_route::set(&proxy);
+        crate::update_route::set(&proxy, false);
         let url = "https://github.com/Koimsurai/Arke/releases/download/v0.8.1/arke-0.8.1-setup.exe";
         let tmp_dir = tempfile::tempdir().unwrap();
         let path = tmp_dir.path().join("arke-live-route.exe");
@@ -2067,7 +2702,7 @@ mod tests {
         })
         .unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        crate::update_route::set("");
+        crate::update_route::set("", false);
         let actual = arke_core::format::hex(&Sha256::digest(&bytes));
         assert_eq!(
             sha.split_whitespace().next().map(str::to_ascii_lowercase),
@@ -2192,13 +2827,8 @@ mod tests {
     fn this_copy_updates_from_its_own_kind_of_file() {
         let suffix = asset_suffix();
         if cfg!(windows) {
-            // As a whole name: the x64 exe's suffix is `.exe` alone, which Path reads as a hidden
-            // name without an extension.
-            assert_eq!(
-                Path::new(&format!("arke-0.14.0{suffix}")).extension(),
-                Some("exe".as_ref()),
-                "{suffix}"
-            );
+            assert_eq!(suffix, format!("{ARCH_SUFFIX}-setup.exe"));
+            assert!(downloaded_number("limen-2.0.3-beta.1.exe", &suffix).is_none());
         } else {
             assert_eq!(
                 suffix,
@@ -2444,6 +3074,58 @@ mod tests {
         );
     }
 
+    #[test]
+    fn startup_ignores_foreign_cache_entries_and_uses_the_newest_verified_download() {
+        let key = crate::update_sig::tests::TestKey::new();
+        let public = key.public();
+        let verify = |data: &[u8], sig: &str, asset: &str, version: &str| {
+            crate::update_sig::verify_with(&[&public], data, sig, asset, version)
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let untouched = [
+            "arke-99.0.0.exe",
+            "arke-99.0.0.exe.minisig",
+            "arke-1.3.0.exe.failed",
+            "arke-0.6.0-setup.exe",
+            "limen-1.4.0-setup.exe",
+            "limen-1.5.0-arm64.exe",
+            "limen-1.7.0.exe.failed.txt",
+            "limen-3.0.0.extra.exe",
+            "limen-1.3.0-photo.exe",
+            "notes.txt",
+            "other.part",
+            "limen-notes.part",
+        ];
+        for name in untouched {
+            std::fs::write(dir.join(name), b"keep").unwrap();
+        }
+        let good = dir.join("limen-1.3.0.exe");
+        let broken = dir.join("limen-1.4.0.exe");
+        for (version, path) in [("1.3.0", &good), ("1.4.0", &broken)] {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            std::fs::write(path, b"candidate").unwrap();
+            std::fs::write(signature_path(path), key.sign(b"candidate", name, version)).unwrap();
+        }
+        std::fs::write(&broken, b"truncated").unwrap();
+        let current = v("1.2.0");
+        assert!(failed_setups(dir, &current, ".exe").is_empty());
+        let mut attempts = Vec::new();
+        let kept = keep_pending(dir, &current, ".exe", Channel::Stable, |path| {
+            attempts.push(path.to_owned());
+            check_download_with(path, ".exe", &verify).is_ok()
+        });
+        assert_eq!(kept.as_ref(), Some(&good));
+        assert_eq!(attempts, [broken.clone(), good.clone()]);
+        assert!(!broken.exists());
+        assert!(!signature_path(&broken).exists());
+        assert_eq!(std::fs::read(&good).unwrap(), b"candidate");
+        assert!(check_download_with(&good, ".exe", &verify).is_ok());
+        for name in untouched {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"keep", "{name}");
+        }
+    }
+
     /// At startup the newest download newer than this version stays for the next restart (and a
     /// newer partial one for the next try); what went in already or was overtaken goes.
     #[test]
@@ -2462,7 +3144,6 @@ mod tests {
             "arke-0.9.0-nightly.20261201.part",
             "arke-0.7.0.part",
             "arke-0.2.0.part",
-            "arke-0.6.0-setup.exe",
             // The installer failed on these (a mark is only for a version still to come).
             "arke-0.6.0.exe.failed",
             "arke-0.3.0.exe.failed",
@@ -2470,7 +3151,7 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         assert_eq!(failed_setups(&dir, &v("0.4.0"), ".exe"), ["0.6.0"]);
-        let kept = keep_pending(&dir, &v("0.4.0"), ".exe");
+        let kept = keep_pending(&dir, &v("0.4.0"), ".exe", Channel::Stable, |_| true);
         assert_eq!(kept, Some(dir.join("arke-0.6.0.exe")));
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
@@ -2486,7 +3167,11 @@ mod tests {
                 "arke-0.7.0.part"
             ]
         );
-        assert_eq!(keep_pending(&dir, &v("0.7.0"), ".exe"), None, "all went in");
+        assert_eq!(
+            keep_pending(&dir, &v("0.7.0"), ".exe", Channel::Stable, |_| true),
+            None,
+            "all went in"
+        );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         // The same for Linux's tarballs.
         let linux = "-linux-x86_64.tar.gz";
@@ -2500,7 +3185,7 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         assert_eq!(
-            keep_pending(&dir, &v("0.4.0"), linux),
+            keep_pending(&dir, &v("0.4.0"), linux, Channel::Stable, |_| true),
             Some(dir.join("arke-0.5.0-linux-x86_64.tar.gz"))
         );
         let mut left: Vec<String> = std::fs::read_dir(&dir)
@@ -2519,6 +3204,45 @@ mod tests {
     }
 
     /// The new exe goes in by two renames after the copy, the old one stays as `.old`.
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_window_probe_preserves_the_running_program_and_download() {
+        let root = tempfile::tempdir().unwrap();
+        let me = root.path().join("limen.exe");
+        let future = root.path().join(format!("limen-1.2.3{ARCH_SUFFIX}.exe"));
+        std::fs::write(&me, b"current").unwrap();
+        std::fs::write(&future, b"next").unwrap();
+        let mut held = Checked {
+            source: future.clone(),
+            _file: open_held(&future).unwrap(),
+            digest: [0; 32],
+        };
+        let other = root.path().join("limen.exe.new");
+        std::fs::write(&other, b"unrelated").unwrap();
+        assert!(matches!(
+            test_before_swap(&held, &me, |_, _| panic!("unverified file")),
+            Err(UpdateError::BadHash)
+        ));
+        assert_eq!(std::fs::read(&me).unwrap(), b"current");
+        held.digest = Sha256::digest(b"next").into();
+        let result = test_before_swap(&held, &me, |file, version| {
+            assert_ne!(file, future);
+            assert_eq!(std::fs::read(file).unwrap(), b"next");
+            assert_eq!(version, "1.2.3");
+            assert!(std::fs::write(file, b"changed").is_err());
+            false
+        });
+        assert!(matches!(result, Err(UpdateError::SelfTest)));
+        assert_eq!(std::fs::read(&me).unwrap(), b"current");
+        assert_eq!(std::fs::read(&future).unwrap(), b"next");
+        assert!(!old_path(&me).exists());
+        test_before_swap(&held, &me, |_, _| true).unwrap();
+        assert_eq!(std::fs::read(&me).unwrap(), b"next");
+        assert_eq!(std::fs::read(old_path(&me)).unwrap(), b"current");
+        assert_eq!(std::fs::read(other).unwrap(), b"unrelated");
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 4);
+    }
+
     #[test]
     fn swaps_the_exe_keeping_the_old_one() {
         let tmp_dir = tempfile::tempdir().unwrap();
@@ -2711,6 +3435,27 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
     }
 
+    #[test]
+    fn installed_recovery_copy_survives_the_startup_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for name in [
+            "limen.exe",
+            "limen.exe.old",
+            "limen.exe.kept",
+            "limen.exe.kept.sha256",
+            "limen.exe.kept2",
+        ] {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        delete_old(&dir.join("limen.exe"));
+        assert!(!dir.join("limen.exe.old").exists());
+        assert!(!dir.join("limen.exe.kept2").exists());
+        for name in ["limen.exe", "limen.exe.kept", "limen.exe.kept.sha256"] {
+            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), name);
+        }
+    }
+
     /// A download kept for later goes in or runs only while it is still what was downloaded:
     /// signed for the version its name says, with the signature kept beside it. While it goes in
     /// it can't be changed, moved or deleted. Anything else is deleted, signature and all.
@@ -2735,6 +3480,19 @@ mod tests {
         };
         let gone = |file: &Path| !file.exists() && !signature_path(file).exists();
 
+        for suffix in [".exe", "-setup.exe"] {
+            let name = format!("limen-1.3.0{suffix}");
+            let old = format!("arke-1.3.0{suffix}");
+            for target in [&name, &old] {
+                let file = signed(target, b"same", (target, "1.3.0"));
+                drop(check_download_with(&file, suffix, &verify).unwrap());
+            }
+            for (asset, version) in [(&old, "1.3.0"), (&name, "1.2.0")] {
+                let invalid = signed(&name, b"same", (asset, version));
+                assert!(check_download_with(&invalid, suffix, &verify).is_err());
+                assert!(gone(&invalid));
+            }
+        }
         let good = signed("arke-0.9.0.exe", b"new arke", ("arke-0.9.0.exe", "0.9.0"));
         let held = check_download_with(&good, ".exe", &verify).unwrap();
         #[cfg(windows)]

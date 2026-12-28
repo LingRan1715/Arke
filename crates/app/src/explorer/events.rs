@@ -1,8 +1,11 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! The tab's event loop: results from the background (listings, watcher changes, places,
 //! search, folder sizes...) handled on the UI thread, and arriving at a folder once its listing
 //! is in.
 
-use rust_i18n::t;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +21,25 @@ use super::{
     cloud, short_path, spawn_thread,
 };
 use crate::shell::{Place, PlaceKind};
+
+/// Why `path` couldn't be opened, for the message over the folder that stays on screen.
+fn refused_text(path: &Path, error: String, kind: FailKind) -> String {
+    if kind == FailKind::Offline {
+        // The reason names the server already; with the path in front as well, the toast runs past
+        // its four lines and gets cut off.
+        return error;
+    }
+    t!("error.open_failed", name = short_path(path), error = error).into_owned()
+}
+
+/// What helps with `path` that couldn't be opened, if anything does.
+fn refused_action(path: &Path, kind: FailKind) -> Option<ErrorAction> {
+    match kind {
+        FailKind::Offline => Some(ErrorAction::Retry(path.to_path_buf())),
+        FailKind::NeedsLogin => Some(ErrorAction::Login(path.to_path_buf())),
+        FailKind::Declined | FailKind::Other => None,
+    }
+}
 
 impl Explorer {
     #[expect(clippy::too_many_lines, reason = "one short arm per background event")]
@@ -52,7 +74,7 @@ impl Explorer {
                 }
                 self.set_places(places.into());
                 self.refresh_network_space();
-                self.refresh_locked_drives();
+                crate::drive_looks::refresh(&self.services.shell, &self.places, cx);
                 self.folder_view_on_places(cx);
                 cx.notify();
             }
@@ -82,13 +104,16 @@ impl Explorer {
                     cx.notify();
                 }
             }
+            AppEvent::DriveReached { root, reached } => {
+                crate::drive_looks::set_unconnected(&root, !reached, cx);
+            }
             AppEvent::DriveLocked(path) => self.drive_is_locked(&path, cx),
             AppEvent::DriveNotLocked => self.restore_after_failed_drive(cx),
             AppEvent::DriveBroken { root, fault } => self.drive_is_broken(&root, &fault, cx),
-            AppEvent::LockedDrivesChanged => cx.notify(),
+            AppEvent::DiscUnlisted { root, blank } => self.disc_is_unlisted(&root, blank, cx),
             AppEvent::FolderGone { gone, to } => self.leave_gone_folder(&gone, to, cx),
             AppEvent::DriveUnlocked(path) => {
-                crate::locked_drives::set(&path, false);
+                crate::drive_looks::set_locked(&path, false, cx);
                 cx.notify();
                 // Only while this is still what failed: not after another folder was opened.
                 let waiting = self.failed.as_ref().is_some_and(|f| f.path == path)
@@ -157,9 +182,12 @@ impl Explorer {
                 None => self.navigate(path, NavKind::New, cx),
             },
             AppEvent::Io(event) => self.handle_io(event, cx),
-            AppEvent::CloudScan { dir, version, scan } => {
-                self.handle_cloud_scan(dir, version, scan, cx);
-            }
+            AppEvent::CloudScan {
+                dir,
+                version,
+                rows,
+                scan,
+            } => self.handle_cloud_scan(dir, version, rows, scan, cx),
             AppEvent::CloudFolderHint(dir) => self.cloud_folder_hint(&dir),
             AppEvent::CloudPinned(paths) => self.cloud_pinned(&paths),
             AppEvent::CloudItems {
@@ -193,6 +221,9 @@ impl Explorer {
                 parent,
                 names,
             } => self.handle_clipboard_set(result, cut, count, parent, names, cx),
+            AppEvent::CutLeft { from, seq, left } => {
+                super::ops::CutMarks::keep(from, seq, &left, cx);
+            }
             AppEvent::OpFinished {
                 verb,
                 result,
@@ -229,16 +260,27 @@ impl Explorer {
                 result,
                 name,
                 dest,
+                placed,
             } => {
-                self.handle_compress_done(job, result, name, dest, cx);
+                if !self.placing_refused(job, &placed, cx) {
+                    let undo = !matches!(placed, super::menu::Placed::AsAdmin(_));
+                    self.handle_compress_done(job, result, name, dest, undo, cx);
+                }
             }
             AppEvent::ExtractDone {
                 job,
                 result,
                 folder,
+                placed,
                 undo,
             } => {
-                self.handle_extract_done(job, result, folder, undo, cx);
+                if !self.placing_refused(job, &placed, cx) {
+                    self.handle_extract_done(job, result, folder, undo, cx);
+                }
+            }
+            AppEvent::ArchiveJobPlacing(job) => {
+                crate::op_center::OpCenter::placing(cx, job);
+                cx.notify();
             }
             AppEvent::ArchiveJobDropped(job) => self.handle_archive_job_dropped(job, cx),
             AppEvent::ArchiveUnlocked => self.handle_archive_unlocked(cx),
@@ -248,9 +290,12 @@ impl Explorer {
             | AppEvent::PreviewText { .. }
             | AppEvent::PreviewCreated { .. }
             | AppEvent::PreviewMedia { .. }
-            | AppEvent::PreviewImages { .. }
+            | AppEvent::PreviewProgram { .. }
+            | AppEvent::PreviewPicture { .. }
+            | AppEvent::PreviewMarkdown { .. }
             | AppEvent::PreviewFolderTotal { .. }
-            | AppEvent::ZoomImage { .. }) => self.preview_result(event, cx),
+            | AppEvent::ZoomImage { .. }
+            | AppEvent::ZoomSvg { .. }) => self.preview_result(event, cx),
             AppEvent::PathFolders {
                 request,
                 dir,
@@ -327,8 +372,12 @@ impl Explorer {
                 }
                 self.after_content_change(cx);
                 if complete {
+                    if !cached {
+                        crate::drive_looks::answered(&path, cx);
+                    }
                     // Mostly pictures and videos: Icons (#916), from this listing.
                     self.folder_view_on_listed(cx);
+                    self.hand_over_printers();
                 }
             }
             IoEvent::ListFailed {
@@ -381,6 +430,7 @@ impl Explorer {
             return;
         }
         self.announce_folders(&delta, cx);
+        self.tags_appeared(&delta, cx);
         // With folders expanded, rows above the screen may come and go: keep the view.
         let anchor = self.scroll_anchor(None);
         let Some(model) = self.model.as_mut().filter(|m| m.generation == generation) else {
@@ -563,20 +613,13 @@ impl Explorer {
             // The user said no to the question for an archive's password: everything stays as it
             // was, and nothing went wrong.
             self.error = None;
-        } else if kind == FailKind::Offline {
-            // The reason names the server already; with the path in front as well, the toast
-            // runs past its four lines and gets cut off.
-            self.error = Some(error);
         } else {
-            self.error =
-                Some(t!("error.open_failed", name = short_path(&path), error = error).into_owned());
+            self.error = Some(refused_text(&path, error, kind));
         }
         self.error_action = match kind {
-            FailKind::Offline => Some(ErrorAction::Retry(path.clone())),
-            FailKind::NeedsLogin => Some(ErrorAction::Login(path.clone())),
             // The page in its place offers to ask again.
             FailKind::Declined if self.failed.is_some() => Some(ErrorAction::Retry(path.clone())),
-            FailKind::Declined | FailKind::Other => None,
+            _ => refused_action(&path, kind),
         };
         let offline = kind == FailKind::Offline;
         if offline && let Some(failed) = self.failed.as_mut() {
@@ -615,6 +658,16 @@ impl Explorer {
         if drive_failed {
             crate::drive_check::check(&self.services.shell, cx);
         }
+        // A mapped drive's server may have gone away: then it is marked as such (#3029).
+        if self.places.iter().any(|place| {
+            let mapped = matches!(
+                place.kind,
+                crate::shell::PlaceKind::Drive { remote: true, .. }
+            );
+            mapped && path.starts_with(&place.path)
+        }) {
+            self.refresh_network_space();
+        }
         // Server unreachable: reopen automatically when it comes back (e.g. VPN connects).
         if offline {
             self.schedule_auto_retry(path, cx);
@@ -625,6 +678,20 @@ impl Explorer {
             // Listing the folder shown again failed: it may have been deleted.
             self.ask_if_gone(path);
         }
+        cx.notify();
+    }
+
+    /// The sidebar's tree couldn't connect the drive `path` the user expanded there (#1972): what
+    /// the pane shows stays, and it says why, with what helps.
+    pub(crate) fn expand_failed(
+        &mut self,
+        path: &Path,
+        error: String,
+        kind: FailKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = Some(refused_text(path, error, kind));
+        self.error_action = refused_action(path, kind);
         cx.notify();
     }
 
@@ -680,11 +747,26 @@ impl Explorer {
         let shell = Arc::clone(&self.services.shell);
         let tx = self.events_tx.clone();
         spawn_thread("drive-locked", move || {
-            if shell.is_drive_locked(&root) {
+            // Neither is asked about the network: a mapped drive that couldn't be connected has
+            // said why already, and has no disk here to unlock or format.
+            let network = shell
+                .net_probe()
+                .is_some_and(|probe| probe.unc(&root).is_some());
+            if network {
+                if restore {
+                    let _ = tx.send(AppEvent::DriveNotLocked);
+                }
+            } else if shell.is_drive_locked(&root) {
                 let _ = tx.send(AppEvent::DriveLocked(root));
             } else if let Some(fault) = shell.drive_fault(&root) {
                 // A failing drive may take many seconds to answer: here, on a thread of its own.
-                let _ = tx.send(AppEvent::DriveBroken { root, fault });
+                let _ = tx.send(if shell.is_optical(&root) {
+                    log::info!("the disc in {} can't be listed: {fault:?}", root.display());
+                    let blank = shell.disc_media(&root) == crate::shell::DiscMedia::Blank;
+                    AppEvent::DiscUnlisted { root, blank }
+                } else {
+                    AppEvent::DriveBroken { root, fault }
+                });
             } else if restore {
                 let _ = tx.send(AppEvent::DriveNotLocked);
             }
@@ -708,12 +790,12 @@ impl Explorer {
     /// This PC) lands on that page too, as File Explorer lands on its unlock prompt, instead of
     /// staying where it was.
     fn drive_is_locked(&mut self, path: &Path, cx: &mut Context<Self>) {
-        crate::locked_drives::set(path, true);
+        crate::drive_looks::set_locked(path, true, cx);
         let action = ErrorAction::Unlock(path.to_path_buf());
         self.drive_page(path, t!("error.drive_locked").into_owned(), action, cx);
     }
 
-    /// `path` is a drive Windows can't read (#1516): its page says why, with Try again and Format.
+    /// A drive Windows can't read (#1516). Only ordinary disks offer Format.
     /// Reached as for a locked drive.
     fn drive_is_broken(
         &mut self,
@@ -722,12 +804,38 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         use crate::shell::DriveFault;
-        let reason = match fault {
-            DriveFault::Unformatted => t!("error.drive_unformatted").into_owned(),
-            DriveFault::Unreadable(why) => t!("error.drive_unreadable", error = why).into_owned(),
+        let (reason, action) = match fault {
+            DriveFault::Optical => (
+                t!("error.drive_optical"),
+                ErrorAction::Retry(path.to_path_buf()),
+            ),
+            DriveFault::Unformatted => (
+                t!("error.drive_unformatted"),
+                ErrorAction::BrokenDrive(path.to_path_buf()),
+            ),
+            DriveFault::Unreadable(why) => (
+                t!("error.drive_unreadable", error = why),
+                ErrorAction::BrokenDrive(path.to_path_buf()),
+            ),
         };
-        let action = ErrorAction::BrokenDrive(path.to_path_buf());
-        self.drive_page(path, reason, action, cx);
+        self.drive_page(path, reason.into_owned(), action, cx);
+    }
+
+    /// The disc in the drive `path` can't be listed. A blank one gets the note `probe_disc` shows,
+    /// whose own answer comes too late when the listing fails at once. For any other the page says
+    /// what may be wrong. File Explorer is offered, which burns; Format is not, which makes a disc
+    /// to be written to like a stick and not what was put in the drive.
+    fn disc_is_unlisted(&mut self, path: &Path, blank: bool, cx: &mut Context<Self>) {
+        let reason = if blank {
+            t!("list.blank_disc")
+        } else {
+            t!("error.disc_unlisted")
+        };
+        let action = ErrorAction::UnlistedDisc(path.to_path_buf());
+        self.drive_page(path, reason.into_owned(), action, cx);
+        if blank && self.failed.as_ref().is_some_and(|f| f.path == path) {
+            self.blank_disc = Some(path.to_path_buf());
+        }
     }
 
     /// The page of a drive that can't be listed, with `reason` and `action`: on the page already, or
@@ -774,6 +882,7 @@ impl Explorer {
         self.model = None;
         self.selection = Selection::default();
         self.cursor = None;
+        self.stop_filling_tags();
         self.tree_clear();
         self.filter.result = None;
         self.error = None;
@@ -808,13 +917,14 @@ impl Explorer {
     pub(super) fn arrived_at_plain_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let pending = self.pending.take();
         let kind = pending.as_ref().map_or(NavKind::New, |p| p.kind);
+        let selecting = pending.as_ref().is_some_and(|p| !p.select.is_empty());
         if let Some(pending) = pending {
             self.folder_view_on_fail(pending.folder_view, cx);
         }
         self.show_loading = false;
         self.loading_task = None;
-        // A refresh of a folder that has since become a file only shows the folder around it.
-        let kind = if kind == NavKind::Refresh {
+        // A parent that became a file during a refresh or reveal must not be launched.
+        let kind = if kind == NavKind::Refresh || selecting {
             NavKind::New
         } else {
             self.open_file(path.clone(), cx);
@@ -902,9 +1012,11 @@ impl Explorer {
         }
         if pending.kind != NavKind::Refresh {
             // Going up selects the folder we came from (not from a page, Home: the folder under
-            // it was not entered from); "Open file location" selects the given item.
+            // it was not entered from); "Open file location" selects the given item. Going up by a
+            // click in a column of the column view leaves the folder clicked the one picked.
             let mut keep = pending.select;
             if keep.is_empty()
+                && !self.has_level_pick()
                 && let Some(came_from) = previous
                     .as_deref()
                     .filter(|_| !from_page)
@@ -923,6 +1035,7 @@ impl Explorer {
                 self.selection.set_cursor_name(Some(first));
             }
             self.cursor = None;
+            self.stop_filling_tags();
             self.tree_clear();
         } else if !pending.select.is_empty() {
             // A "Show in folder" came while the refresh was listing: it asked to select these

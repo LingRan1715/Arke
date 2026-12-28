@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Follows Arke's own exe while the resident Arke runs.
 //!
 //! A running exe can be renamed, or moved to another folder of its drive (a move to another drive
@@ -8,7 +12,7 @@
 //! The exe's folder is watched, with the same directory watch a listing uses (nothing polls).
 //! When a change names the exe, or changes were lost, the file system is asked where the open exe
 //! is now (`own_exe::image_now`, one query). A new place is followed only when it is a move of
-//! Arke's own ([`follows`]): an update sets the running exe aside as `arke.exe.old` and puts the
+//! Arke's own ([`follows`]): an update sets the running exe aside as `limen.exe.old` and puts the
 //! new version at its path, and the installer sets it aside as `.kept`; those are not moves. Then
 //! the watch goes to the new folder, `own_exe` notes the path for everything that starts or names
 //! the exe from then on, and the caller is told (the folder handler registers the new path).
@@ -27,6 +31,10 @@ use parking_lot::Mutex;
 pub(crate) trait Image: Send + Sync {
     /// Where it is now; `None` when that can't be told.
     fn now(&self) -> Option<PathBuf>;
+    /// Recovery copied the running backup to its normal name. This is not a rename.
+    fn restored(&self, _dir: &Path) -> bool {
+        false
+    }
     /// It was followed to `path`.
     fn moved_to(&self, path: &Path) {
         let _ = path;
@@ -41,6 +49,14 @@ impl Image for OwnImage {
         // Opened the first time, at the start of the resident Arke.
         arke_platform::windows::own_exe::hold();
         arke_platform::windows::own_exe::image_now()
+    }
+
+    fn restored(&self, dir: &Path) -> bool {
+        use arke_platform::windows::install_dir;
+
+        install_dir::is_registered(dir)
+            && install_dir::recovery_allowed(dir)
+            && install_dir::program::restored(dir)
     }
 
     fn moved_to(&self, path: &Path) {
@@ -60,6 +76,28 @@ pub(crate) fn follow(
 }
 
 fn run(fs: &dyn Fs, image: &dyn Image, mut at: PathBuf, moved: &dyn Fn(&Path)) {
+    if let Some(original) = name_before_setup(&at) {
+        // A protected install can resume from the permanent backup. Recovery
+        // restores a copy, so the open image itself never moves. Subscribe
+        // before checking in case the name has already been put back.
+        if let Some(dir) = at.parent() {
+            let names = Arc::new(Mutex::new(names_of(&at, &original)));
+            let (look, looks) = flume::bounded::<()>(1);
+            let _watch = watch_folder(fs, &at, &names, &look);
+            drop(look);
+            loop {
+                if image.restored(dir) {
+                    image.moved_to(&original);
+                    moved(&original);
+                    break;
+                }
+                if looks.recv().is_err() {
+                    break;
+                }
+            }
+        }
+        return;
+    }
     // What the file system called the exe at the last look. It can differ from `at`, the path the
     // exe was started by (a junction on the way, a short name), without any move.
     let Some(mut known) = image.now() else {
@@ -117,7 +155,7 @@ fn names_of(at: &Path, known: &Path) -> Vec<String> {
 }
 
 /// Whether the exe the file system has at `now` is Arke's own, moved: its name is still an Arke
-/// exe's (an update sets the running exe aside as `arke.exe.old`, the installer as `.kept`), and
+/// exe's (an update sets the running exe aside as `limen.exe.old`, the installer as `.kept`), and
 /// nothing is at the path it was followed at before (`old_still_there`: an update put the new
 /// version there).
 fn follows(now: &Path, old_still_there: bool) -> bool {
@@ -125,6 +163,14 @@ fn follows(now: &Path, old_still_there: bool) -> bool {
         && now
             .file_name()
             .is_some_and(|name| arke_core::folder_handler::is_arke_exe(&name.to_string_lossy()))
+}
+
+/// #3043. Setup may resume the verified backup while Recovery restores the
+/// original name. Never register that temporary launch path for folder opening.
+pub(crate) fn name_before_setup(exe: &Path) -> Option<PathBuf> {
+    exe.file_name()?
+        .eq_ignore_ascii_case("limen.exe.kept")
+        .then(|| exe.with_file_name("limen.exe"))
 }
 
 /// The same path but for letter case, as Windows compares them.
@@ -155,7 +201,7 @@ fn watch_folder(
             WatchEvent::Rescan | WatchEvent::Partial => true,
         };
         if ours {
-            let _ = look.send(());
+            let _ = look.try_send(());
         }
     });
     fs.watch(folder, on_event)
@@ -191,21 +237,117 @@ mod tests {
         }
     }
 
+    /// A copy creates a directory event but leaves the running backup at the same path.
+    #[test]
+    fn a_recovered_copy_is_followed_once_even_if_already_restored() {
+        use arke_platform::windows::install_dir::program::{self, CURRENT, SAVED};
+        use std::fs;
+
+        struct Backup(PathBuf, Mutex<Option<PathBuf>>);
+        impl Image for Backup {
+            fn now(&self) -> Option<PathBuf> {
+                Some(self.0.clone())
+            }
+            fn restored(&self, dir: &Path) -> bool {
+                program::restored(dir)
+            }
+            fn moved_to(&self, path: &Path) {
+                *self.1.lock() = Some(path.to_owned());
+            }
+        }
+
+        for ready in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            let saved = dir.join(SAVED);
+            let current = dir.join(CURRENT);
+            fs::write(&saved, b"original").unwrap();
+            let digest = program::fingerprint(&saved).unwrap();
+            fs::write(dir.join("limen.exe.kept.sha256"), &digest).unwrap();
+            fs::write(dir.join("limen.exe.sha256"), &digest).unwrap();
+            if ready {
+                fs::copy(&saved, &current).unwrap();
+            } else {
+                fs::write(&current, b"new version").unwrap();
+                assert!(!program::restored(dir));
+                fs::write(
+                    dir.join("limen.exe.sha256"),
+                    program::fingerprint(&current).unwrap(),
+                )
+                .unwrap();
+                assert!(!program::restored(dir));
+                fs::write(dir.join("limen.exe.sha256"), &digest).unwrap();
+                fs::remove_file(&current).unwrap();
+            }
+            let fake = FakeFs::new();
+            fake.insert_dir(dir, Vec::new());
+            let image = Arc::new(Backup(saved.clone(), Mutex::new(None)));
+            let (tx, moves) = flume::unbounded::<PathBuf>();
+            follow(
+                Arc::clone(&fake) as Arc<dyn Fs>,
+                Arc::clone(&image) as Arc<dyn Image>,
+                saved.clone(),
+                move |path| {
+                    let _ = tx.send(path.to_path_buf());
+                },
+            );
+            if !ready {
+                wait_until("waiting for the recovery copy", || {
+                    fake.watcher_count(dir) == 1
+                });
+                assert!(moves.is_empty());
+                fs::copy(&saved, &current).unwrap();
+                fake.emit_changed(dir, &[CURRENT]);
+            }
+            assert_eq!(moves.recv_timeout(Duration::from_secs(5)).unwrap(), current);
+            wait_until("the protected copy no longer needs a watch", || {
+                fake.watcher_count(dir) == 0
+            });
+            assert_eq!(*image.1.lock(), Some(current.clone()));
+            assert_eq!(image.now(), Some(saved.clone()));
+            assert_eq!(fs::read(&saved).unwrap(), b"original");
+            assert_eq!(fs::read(&current).unwrap(), b"original");
+            assert!(moves.is_empty());
+        }
+    }
+
+    /// #3043: only a program the installer set aside has a name to go back to.
+    #[test]
+    fn a_program_set_aside_knows_its_name() {
+        assert_eq!(
+            name_before_setup(Path::new("D:/Limen/limen.exe.kept")),
+            Some("D:/Limen/limen.exe".into())
+        );
+        for other in [
+            "D:/Limen/limen.exe",
+            "D:/Limen/limen.exe.old",
+            "D:/notes.kept",
+            "D:/Arke/arke.exe.kept",
+            "D:/other.exe.kept",
+        ] {
+            assert_eq!(name_before_setup(Path::new(other)), None, "{other}");
+        }
+    }
+
     /// A rename or a move is followed; what an update or the installer sets aside is not, nor a
     /// name that isn't Arke's, nor a place where a new version took the old path.
     #[test]
     fn only_a_move_of_arkes_own_is_followed() {
-        let moved = Path::new(r"D:\Tools\arke.exe");
+        let moved = Path::new(r"D:\Tools\limen.exe");
         assert!(follows(moved, false));
         assert!(follows(
-            Path::new(r"C:\Users\me\Desktop\arke-0.14.2.exe"),
+            Path::new(r"C:\Users\me\Desktop\limen-1.2.0.exe"),
             false
         ));
         assert!(!follows(moved, true), "a new version is at the old path");
         for aside in [
-            r"C:\Users\me\Desktop\arke.exe.old",
-            r"C:\Users\me\Desktop\arke.exe.old3",
-            r"C:\Program Files\Arke\arke.exe.kept",
+            r"D:\Tools\arke.exe",
+            r"D:\Tools\arke-portable.exe",
+            r"D:\Tools\limen-recovery.exe",
+            r"D:\Tools\limen-indexd.exe",
+            r"C:\Users\me\Desktop\limen.exe.old",
+            r"C:\Users\me\Desktop\limen.exe.old3",
+            r"C:\Program Files\Limen\limen.exe.kept",
             r"C:\Users\me\Desktop\files.exe",
         ] {
             assert!(!follows(Path::new(aside), false), "{aside}");
@@ -222,13 +364,13 @@ mod tests {
         let fs = FakeFs::new();
         fs.insert_dir(&desktop, Vec::new());
         fs.insert_dir(&tools, Vec::new());
-        fs.add_file(&desktop, "arke.exe", 1);
-        let image = Arc::new(FakeImage(Mutex::new(desktop.join("arke.exe"))));
+        fs.add_file(&desktop, "limen.exe", 1);
+        let image = Arc::new(FakeImage(Mutex::new(desktop.join("limen.exe"))));
         let (tx, moves) = flume::unbounded::<PathBuf>();
         follow(
             Arc::clone(&fs) as Arc<dyn Fs>,
             Arc::clone(&image) as Arc<dyn Image>,
-            desktop.join("arke.exe"),
+            desktop.join("limen.exe"),
             move |path| {
                 let _ = tx.send(path.to_path_buf());
             },
@@ -244,11 +386,11 @@ mod tests {
         fs.emit_changed(&desktop, &["notes.txt"]);
 
         // Renamed in its folder.
-        fs.remove(&desktop, "arke.exe");
-        fs.add_file(&desktop, "arke-portable.exe", 1);
-        *image.0.lock() = desktop.join("arke-portable.exe");
-        fs.emit_changed(&desktop, &["arke.exe", "arke-portable.exe"]);
-        assert_eq!(next(), desktop.join("arke-portable.exe"));
+        fs.remove(&desktop, "limen.exe");
+        fs.add_file(&desktop, "limen-portable.exe", 1);
+        *image.0.lock() = desktop.join("limen-portable.exe");
+        fs.emit_changed(&desktop, &["limen.exe", "limen-portable.exe"]);
+        assert_eq!(next(), desktop.join("limen-portable.exe"));
         assert_eq!(
             fs.watcher_count(&desktop),
             1,
@@ -256,37 +398,37 @@ mod tests {
         );
 
         // Moved to another folder of the drive.
-        fs.remove(&desktop, "arke-portable.exe");
-        fs.add_file(&tools, "arke-portable.exe", 1);
-        *image.0.lock() = tools.join("arke-portable.exe");
-        fs.emit_changed(&desktop, &["arke-portable.exe"]);
-        assert_eq!(next(), tools.join("arke-portable.exe"));
+        fs.remove(&desktop, "limen-portable.exe");
+        fs.add_file(&tools, "limen-portable.exe", 1);
+        *image.0.lock() = tools.join("limen-portable.exe");
+        fs.emit_changed(&desktop, &["limen-portable.exe"]);
+        assert_eq!(next(), tools.join("limen-portable.exe"));
         wait_until("the new folder is watched", || {
             fs.watcher_count(&tools) == 1 && fs.watcher_count(&desktop) == 0
         });
 
         // An update sets the running exe aside and puts the new version at its path. The look
         // asks whether something is at the old path; once it has, the look is done.
-        fs.add_file(&tools, "arke-portable.exe.old", 1);
-        *image.0.lock() = tools.join("arke-portable.exe.old");
+        fs.add_file(&tools, "limen-portable.exe.old", 1);
+        *image.0.lock() = tools.join("limen-portable.exe.old");
         let statted = fs.statted().len();
-        fs.emit_changed(&tools, &["arke-portable.exe", "arke-portable.exe.old"]);
+        fs.emit_changed(&tools, &["limen-portable.exe", "limen-portable.exe.old"]);
         wait_until("the update's look", || fs.statted().len() > statted);
 
         // Then the new version is deleted and the running one renamed back as Arke: followed,
         // and it is the first move told since, so the update's was not.
-        fs.remove(&tools, "arke-portable.exe");
-        fs.remove(&tools, "arke-portable.exe.old");
-        fs.add_file(&tools, "arke.exe", 1);
-        *image.0.lock() = tools.join("arke.exe");
-        fs.emit_changed(&tools, &["arke-portable.exe.old", "arke.exe"]);
-        assert_eq!(next(), tools.join("arke.exe"));
+        fs.remove(&tools, "limen-portable.exe");
+        fs.remove(&tools, "limen-portable.exe.old");
+        fs.add_file(&tools, "limen.exe", 1);
+        *image.0.lock() = tools.join("limen.exe");
+        fs.emit_changed(&tools, &["limen-portable.exe.old", "limen.exe"]);
+        assert_eq!(next(), tools.join("limen.exe"));
 
         // Lost changes make it look too.
-        fs.remove(&tools, "arke.exe");
-        fs.add_file(&tools, "arke-2.exe", 1);
-        *image.0.lock() = tools.join("arke-2.exe");
+        fs.remove(&tools, "limen.exe");
+        fs.add_file(&tools, "limen-2.exe", 1);
+        *image.0.lock() = tools.join("limen-2.exe");
         fs.emit(&tools, &WatchEvent::Rescan);
-        assert_eq!(next(), tools.join("arke-2.exe"));
+        assert_eq!(next(), tools.join("limen-2.exe"));
     }
 }

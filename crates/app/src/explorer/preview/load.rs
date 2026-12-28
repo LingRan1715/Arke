@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Reading what the preview shows: each kind of file on a background thread (`load`), the PDF
 //! pages kept, and the preview's side of it (`PreviewPane::show` starts a read, the
 //! `handle_preview*` methods take the results, which are dropped when a newer read started).
@@ -8,21 +12,21 @@ use std::sync::Arc;
 
 use arke_core::archive::{ArchiveListing, archive_kind};
 use arke_core::archive_path::in_archive;
-use arke_core::filetype::{FileKind, file_kind, known_kind, sniffed_kind};
+use arke_core::filetype::{FileKind, file_kind, known_kind, preview_kind, sniffed_kind};
 use arke_core::format::format_size;
 use arke_core::site::off_disk;
 use arke_core::text::decode_text;
 use arke_core::{Entry, Fs};
 use gpui::{Context, Pixels, point, px};
-use rust_i18n::t;
 
 use super::super::{AppEvent, spawn_thread};
+use super::markdown::{MdHead, MdView, Page, can_parse};
 use super::office::{SlidesView, WorkbookView, load_office};
 use super::pane::PreviewPane;
 use super::text::{Reader, TextDoc, TextHead, TextSource, TextUpdate};
 use super::{
-    ARCHIVE_ITEMS, FOLDER_ITEMS, GzipInner, IMAGE_SIDE, LOADING_GRACE, MdImage, MdImages,
-    PREVIEW_DELAY, PageTurn, PdfPage, PdfView, Preview, PreviewBody, PreviewData, Saved, TEXT_HEAD,
+    ARCHIVE_ITEMS, FOLDER_ITEMS, GzipInner, IMAGE_SIDE, LOADING_GRACE, MdImage, PREVIEW_DELAY,
+    PageTurn, PdfPage, PdfView, Preview, PreviewBody, PreviewData, Saved, TEXT_HEAD,
     markdown_lines, saved_since, split_lines, turned,
 };
 use crate::shell::Shell;
@@ -298,6 +302,25 @@ pub(super) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+/// The SVG at `path` (`size` bytes) parsed, if it is one the preview draws: not empty or too big,
+/// and nothing in it is fetched from elsewhere. Shared by the preview and Quick Look's zoom, which
+/// draws it again at the size shown.
+pub(super) fn parse_svg_file(
+    fs: &dyn Fs,
+    renderer: &gpui::SvgRenderer,
+    path: &Path,
+    size: u64,
+) -> Option<gpui::ParsedSvg> {
+    if size == 0 || size > SVG_MAX_SOURCE {
+        return None;
+    }
+    let bytes = fs.read(path, SVG_MAX_SOURCE).ok()?;
+    if !svg_is_self_contained(&bytes) {
+        return None;
+    }
+    renderer.parse_svg(&bytes).ok()
+}
+
 /// An SVG rendered to `IMAGE_SIDE` on its long side by GPUI's renderer (resvg). It is parsed once
 /// and rendered twice: a small render shows whether it is portrait or landscape, since the
 /// renderer fits a width. Fonts come from the system; the file is never run or fetched from.
@@ -308,17 +331,8 @@ pub(super) fn load_svg(
     size: u64,
 ) -> PreviewData {
     use gpui::{DevicePixels, SvgSize};
-    if size == 0 || size > SVG_MAX_SOURCE {
-        return PreviewData::Nothing;
-    }
     let device = |v: u32| DevicePixels(i32::try_from(v).unwrap_or(i32::MAX));
-    let Ok(bytes) = fs.read(path, SVG_MAX_SOURCE) else {
-        return PreviewData::Nothing;
-    };
-    if !svg_is_self_contained(&bytes) {
-        return PreviewData::Nothing;
-    }
-    let Ok(parsed) = renderer.parse_svg(&bytes) else {
+    let Some(parsed) = parse_svg_file(fs, renderer, path, size) else {
         return PreviewData::Nothing;
     };
     let Ok(probe) = renderer.render_parsed(
@@ -409,66 +423,52 @@ pub(super) fn gzip_summary(inner: &GzipInner) -> String {
     }
 }
 
-/// A Markdown file's preview: images show their description, or a localized placeholder (#547).
-pub(super) fn markdown_preview(text: &str) -> PreviewData {
+/// A Markdown file's text laid out: images show their description, or a localized placeholder
+/// (#547).
+pub(super) fn markdown_page(text: &str) -> Page {
     let placeholder = t!("preview.md_image");
-    PreviewData::Markdown(arke_core::markdown::parse_with(
+    Page::new(arke_core::markdown::parse_with(
         &markdown_lines(text),
         &placeholder,
     ))
 }
 
-/// Most pictures read for one Markdown preview (a source used twice is read once).
-pub(super) const MD_IMAGES_MAX: usize = 24;
 /// Long side a Markdown picture is decoded at: the preview shows it no larger than the pane, and
 /// Quick Look's page is narrower than this.
 const MD_IMAGE_SIDE: u32 = 1000;
 
-/// The pictures of a Markdown file in `dir`: each source that [`local_image_path`] accepts, read
-/// and decoded like an image preview (same size limit and decoder, shrunk to [`MD_IMAGE_SIDE`]).
-/// A picture that is missing, too big, damaged, or not really inside `dir` (a link or junction
-/// leading out of it) is left out and shows its description. On a server and in an archive
-/// nothing is read. Background thread.
+/// The picture `src` of a Markdown file in `dir` (`inside` with its links resolved), if
+/// [`local_image_path`] accepts it, read and decoded like an image preview (same size limit and
+/// decoder, shrunk to [`MD_IMAGE_SIDE`]). None when it is missing, too big, damaged, or not really
+/// inside `dir` (a link or junction leading out of it): its description stays. Background thread.
 ///
 /// [`local_image_path`]: arke_core::markdown::local_image_path
-pub(super) fn load_markdown_images(
+pub(super) fn markdown_picture(
     fs: &dyn Fs,
     dir: &Path,
-    sources: &[String],
-) -> Vec<(String, MdImage)> {
-    if off_disk(dir) {
-        return Vec::new();
+    inside: Option<&Path>,
+    src: &str,
+) -> Option<MdImage> {
+    let path = dir.join(arke_core::markdown::local_image_path(src)?);
+    // Resolving links: what a link under the folder points at must be under it too. A path that
+    // doesn't resolve isn't on the disk, and reading it fails (or, for the test file system, is
+    // what the test wants read).
+    if let (Ok(real), Some(inside)) = (std::fs::canonicalize(&path), inside)
+        && !real.starts_with(inside)
+    {
+        return None;
     }
-    let inside = std::fs::canonicalize(dir).ok();
-    sources
-        .iter()
-        .take(MD_IMAGES_MAX)
-        .filter_map(|src| {
-            let path = dir.join(arke_core::markdown::local_image_path(src)?);
-            // Resolving links: what a link under the folder points at must be under it too. A
-            // path that doesn't resolve isn't on the disk, and reading it fails (or, for the
-            // test file system, is what the test wants read).
-            if let (Ok(real), Some(inside)) = (std::fs::canonicalize(&path), inside.as_ref())
-                && !real.starts_with(inside)
-            {
-                return None;
-            }
-            let bytes = fs
-                .read(&path, arke_core::filetype::MAX_THUMBNAIL_SOURCE)
-                .ok()?;
-            let photo = arke_core::thumbs::decode_photo(&bytes, MD_IMAGE_SIDE).ok()?;
-            let (width, height) = (photo.image.width, photo.image.height);
-            let image = crate::media::to_render_image(photo.image)?;
-            Some((
-                src.clone(),
-                MdImage {
-                    image,
-                    width,
-                    height,
-                },
-            ))
-        })
-        .collect()
+    let bytes = fs
+        .read(&path, arke_core::filetype::MAX_THUMBNAIL_SOURCE)
+        .ok()?;
+    let photo = arke_core::thumbs::decode_photo(&bytes, MD_IMAGE_SIDE).ok()?;
+    let (width, height) = (photo.image.width, photo.image.height);
+    let image = crate::media::to_render_image(photo.image)?;
+    Some(MdImage {
+        image,
+        width,
+        height,
+    })
 }
 
 /// A picture that stands for the file (a video's frame, cover art, a design file's thumbnail),
@@ -497,22 +497,42 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
     })
 }
 
-/// A picture Arke has no decoder for (HEIC, AVIF, JPEG XL): the picture Windows' provider for it
-/// makes (#1392, #1657), at the preview's size, in the thumbnail host. With no provider there is
-/// none and the preview is empty. That picture's size isn't the file's ([`shows_pixel_size`]),
-/// but JPEG XL's own is read from its header (#1661) and given instead, so the details and the
-/// zoom are the file's; a file whose header can't be read has no size to give, and no preview.
+/// Cases [`shell_picture`] logged as having no size to give in this run.
+static NO_SIZE_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
+
+/// A picture Arke has no decoder for (HEIC, AVIF, JPEG XL), or can't decode (too big, or damaged
+/// as far as it is concerned): the picture Windows' provider for it makes (#1392, #1657), at the
+/// preview's size, in the thumbnail host. With no provider there is none and the preview is
+/// empty. That picture's size isn't the file's ([`shows_pixel_size`]), but the file's own is read
+/// from its header where Arke reads that (JPEG XL's, #1661, and a picture it decodes elsewhere)
+/// and given instead, so the details and the zoom are the file's. A JPEG XL file whose header
+/// can't be read has no size to give, and no preview; another picture then keeps the size of
+/// the one Windows made.
 fn shell_picture(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
     let Some(picture) = shell.video_thumbnail(path, IMAGE_SIDE).ok().flatten() else {
         return PreviewData::Nothing;
     };
-    if !arke_core::filetype::is_jxl_extension(entry.extension()) {
+    let jxl = arke_core::filetype::is_jxl_extension(entry.extension());
+    if !jxl && !arke_core::filetype::can_read_photo_header(entry) {
         return picture_data(picture);
     }
     let cache = crate::media::thumb_cache();
     let meta = arke_core::photo_meta::load(cache, fs, path, entry.modified, entry.size);
     if meta.aspect().is_none() {
-        return PreviewData::Nothing;
+        return if jxl {
+            // Windows made a picture but there is no size to give it: say so once, so the log
+            // tells this from a picture Windows made none of.
+            if NO_SIZE_LOGGED.first("jxl") {
+                log::info!(
+                    "preview: {} has no readable size (header not a JPEG XL one, or the read \
+                     failed), so no preview; it is read again next time",
+                    path.display()
+                );
+            }
+            PreviewData::Nothing
+        } else {
+            picture_data(picture)
+        };
     }
     crate::media::to_render_image(picture).map_or(PreviewData::Nothing, |image| {
         PreviewData::Image {
@@ -552,7 +572,10 @@ fn unseen_size(
 /// the preview (JPEG XL's is given the file's, [`shell_picture`]).
 pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
     let ext = entry.extension();
-    !matches!(known_kind(path, entry), FileKind::Video | FileKind::Audio)
+    let kind = known_kind(path, entry);
+    !matches!(kind, FileKind::Video | FileKind::Audio | FileKind::Font)
+        // A type Arke doesn't know shows the picture its program makes, unless it holds one.
+        && (kind == FileKind::Image || !arke_core::filetype::is_unknown_type(entry))
         && ext != "svg"
         && (!arke_core::filetype::is_shell_image_extension(ext)
             || arke_core::filetype::is_jxl_extension(ext))
@@ -561,14 +584,12 @@ pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
 
 /// Media details already read, per file as listed (path, modified, size): moving back to a video
 /// shows them at once. `None` values are files with none.
-type MediaDetailsCache = std::collections::HashMap<
+type MediaDetailsCache = arke_core::recent::Recent<
     (PathBuf, Option<std::time::SystemTime>, u64),
     Option<arke_core::media_info::MediaDetails>,
 >;
 static MEDIA_DETAILS: std::sync::LazyLock<parking_lot::Mutex<MediaDetailsCache>> =
-    std::sync::LazyLock::new(parking_lot::Mutex::default);
-/// Forgotten past this many.
-pub(super) const MEDIA_DETAILS_MAX: usize = 512;
+    std::sync::LazyLock::new(|| parking_lot::Mutex::new(MediaDetailsCache::new(256)));
 
 /// A video's or audio file's details (#574), from the shell (Windows: the property system, in the
 /// thumbnail host), cached like the pictures. `None` for other files, files that aren't here
@@ -594,12 +615,7 @@ pub(in crate::explorer) fn media_details_of(
     }
     // The host couldn't be asked: nothing is remembered, so the next look asks again.
     let read = shell.media_details(path).ok()?;
-    let mut known = MEDIA_DETAILS.lock();
-    if known.len() >= MEDIA_DETAILS_MAX {
-        known.clear();
-    }
-    known.insert(key, read);
-    drop(known);
+    MEDIA_DETAILS.lock().insert(key, read);
     read
 }
 
@@ -725,8 +741,9 @@ pub(super) fn load(
     pdf_target: (u32, u32),
     svg: &gpui::SvgRenderer,
 ) -> PreviewData {
-    // A `.ts` recording is a video (D703), told by its first bytes.
-    let kind = sniffed_kind(fs, path, entry);
+    // A `.ts` recording is a video (D703), told by its first bytes; so is what a file of a type
+    // Arke doesn't know holds (#1037).
+    let kind = preview_kind(fs, path, entry);
     let size = entry.size;
     if entry.is_dir_like() {
         return load_folder(fs, path, show_hidden, sort);
@@ -747,8 +764,10 @@ pub(super) fn load(
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
         .filter(|_| !off_disk(path))
     {
+        // None of its own: the picture the type's provider makes (the program that made the file
+        // registers one), as the icons view asks it.
         return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
-            .map_or(PreviewData::Nothing, picture_data);
+            .map_or_else(|| windows_picture(fs, shell, path, entry), picture_data);
     }
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.
@@ -756,19 +775,44 @@ pub(super) fn load(
         return arke_core::thumbs::raw_photo(fs, path, IMAGE_SIDE)
             .map_or(PreviewData::Nothing, photo_data);
     }
+    if let Some(picture) = handler_picture(fs, shell, path, entry, kind) {
+        return picture;
+    }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
         FileKind::Image if arke_core::filetype::can_shell_image_thumbnail(entry) => {
+            shell_picture(fs, shell, path, entry)
+        }
+        // Too big for Arke to decode itself: Windows' picture, as the thumbnail is (#824). Not on a
+        // server, where making it could fetch all of the file.
+        FileKind::Image
+            if arke_core::filetype::can_oversized_thumbnail(entry) && !off_disk(path) =>
+        {
             shell_picture(fs, shell, path, entry)
         }
         FileKind::Image if size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE => {
             let Ok(bytes) = fs.read(path, arke_core::filetype::MAX_THUMBNAIL_SOURCE) else {
                 return PreviewData::Nothing;
             };
-            arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE)
-                .map_or(PreviewData::Nothing, photo_data)
+            match arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE) {
+                Ok(photo) => photo_data(photo),
+                Err(error) => {
+                    note_undecoded(path, size, &error);
+                    // The thumbnail asks Windows for a picture Arke can't decode (#751, #824);
+                    // so does the preview.
+                    windows_picture(fs, shell, path, entry)
+                }
+            }
         }
-        FileKind::Pdf => load_pdf(shell, path, 0, pdf_target),
+        FileKind::Pdf => match load_pdf(shell, path, 0, pdf_target) {
+            // Windows can't draw it, or lacks what it draws PDFs with: the first page as a PDF
+            // program's thumbnail provider makes it (#2608), as in the icons view.
+            PreviewData::Unreadable(why) => match windows_picture(fs, shell, path, entry) {
+                PreviewData::Nothing => PreviewData::Unreadable(why),
+                picture => picture,
+            },
+            page => page,
+        },
         // A frame, or an audio file's cover art, as in the icons view (made by Windows in the
         // thumbnail host). The picture's size is not the file's, so no dimensions are shown for
         // it ([`shows_pixel_size`]).
@@ -777,48 +821,114 @@ pub(super) fn load(
             .ok()
             .flatten()
             .map_or(PreviewData::Nothing, picture_data),
-        FileKind::Text | FileKind::Code => {
-            let Ok(bytes) = fs.read_head(path, TEXT_HEAD) else {
-                return PreviewData::Nothing;
-            };
-            // Detect the encoding (legacy code pages like Big5 go to the system decoder); skip
-            // binary-looking files.
-            let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
-            let decoded = decode_text(&bytes, &decode);
-            note_decoding(
-                path,
-                &bytes,
-                decoded.as_ref().map(|(_, encoding)| *encoding),
-            );
-            let Some((text, encoding)) = decoded else {
-                return PreviewData::Nothing;
-            };
-            if is_markdown(path) {
-                return markdown_preview(&text);
-            }
-            let lang = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .and_then(arke_core::highlight::lang_for);
-            let marks = lang.map_or_default(|lang| arke_core::highlight::highlight(&text, lang));
-            // A local file may go on past its head: the rest is read as it is scrolled to. A
-            // file on a server or a network share is read only this far, as before: indexing
-            // would read all of it over the network.
-            let more = bytes.len() as u64 >= TEXT_HEAD
-                && !off_disk(path)
-                && !arke_core::fs::is_network_path(path);
-            PreviewData::Text(TextHead {
-                lines: split_lines(&text, &marks),
-                encoding,
-                source: more.then(|| TextSource {
-                    path: path.to_path_buf(),
-                    first: arke_core::text::bom_len(&bytes) as u64,
-                    encoding,
-                    lang,
-                }),
-            })
-        }
+        FileKind::Text | FileKind::Code => load_text(fs, shell, path, entry),
         _ => PreviewData::Nothing,
+    }
+}
+
+/// The picture the program that made the file makes for Windows, where one is registered for its
+/// type (#365), as in the icons view: for what Arke doesn't show by itself, or only as text. A
+/// font has Windows' own.
+fn handler_picture(
+    fs: &dyn Fs,
+    shell: &dyn Shell,
+    path: &Path,
+    entry: &Entry,
+    kind: FileKind,
+) -> Option<PreviewData> {
+    let asks = matches!(
+        kind,
+        FileKind::Other | FileKind::Font | FileKind::Text | FileKind::Code
+    ) && arke_core::filetype::can_handler_thumbnail(entry)
+        && crate::type_facts::THUMBNAILS.look_up(entry.extension());
+    asks.then(|| windows_picture(fs, shell, path, entry))
+        .filter(|picture| !matches!(picture, PreviewData::Nothing))
+}
+
+/// The start of a text file, its code colored.
+fn load_text(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+    let Ok(bytes) = fs.read_head(path, TEXT_HEAD) else {
+        return PreviewData::Nothing;
+    };
+    // Detect the encoding (legacy code pages like Big5 go to the system decoder); skip
+    // binary-looking files.
+    let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
+    let decoded = decode_text(&bytes, &decode);
+    note_decoding(
+        path,
+        &bytes,
+        decoded.as_ref().map(|(_, encoding)| *encoding),
+    );
+    // Of a type Arke doesn't know, all that was read has to look like text: a few unlucky bytes of
+    // something else would show as gibberish.
+    let decoded = decoded.filter(|(text, _)| {
+        !arke_core::filetype::is_unknown_type(entry)
+            || text
+                .chars()
+                .all(|c| arke_core::filetype::is_text_unit(c.into()))
+    });
+    let Some((text, encoding)) = decoded else {
+        return PreviewData::Nothing;
+    };
+    // A file that goes on past its head is read whole once it is scrolled that far.
+    let goes_on = entry.size.max(bytes.len() as u64) > TEXT_HEAD;
+    if is_markdown(path) && (!goes_on || can_parse(entry.size)) {
+        return PreviewData::Markdown(MdHead {
+            page: markdown_page(&text),
+            rest: goes_on.then(|| path.to_path_buf()),
+        });
+    }
+    let lang = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(arke_core::highlight::lang_for);
+    let marks = lang.map_or_default(|lang| arke_core::highlight::highlight(&text, lang));
+    // A local file may go on past its head, and one in an archive (#2940): the rest is read as it
+    // is scrolled to. A file on a server or a network share is read only this far, as before:
+    // indexing would read all of it over the network.
+    let more = bytes.len() as u64 >= TEXT_HEAD && {
+        let file = arke_core::archive_path::holding_file(path);
+        !off_disk(&file) && !arke_core::fs::is_network_path(&file)
+    };
+    PreviewData::Text(TextHead {
+        lines: split_lines(&text, &marks),
+        encoding,
+        source: more.then(|| TextSource {
+            path: path.to_path_buf(),
+            first: arke_core::text::bom_len(&bytes) as u64,
+            encoding,
+            lang,
+        }),
+    })
+}
+
+/// Files [`note_undecoded`] already logged in this run.
+static UNDECODED_LOGGED: arke_core::once::Seen = arke_core::once::Seen::new();
+
+/// Logs why an ordinary picture could not be decoded for the preview, once per file: the preview
+/// is made again as the selection comes back to it.
+fn note_undecoded(path: &Path, size: u64, error: &arke_core::thumbs::DecodeError) {
+    if UNDECODED_LOGGED.first(&format!("{} {size}", path.display())) {
+        log::info!(
+            "preview: {} ({size} bytes) not decoded: {error}",
+            path.file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+        );
+    }
+}
+
+/// The picture Windows makes ([`shell_picture`]) of a file Arke has none of itself, for a file on
+/// this disk (not a server, and not a cloud placeholder, which making it would download) of a
+/// size Windows is asked about for a thumbnail. Nothing for any other, or without a provider.
+fn windows_picture(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+    let may_try = !off_disk(path)
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && entry.size <= arke_core::filetype::MAX_OVERSIZED_SOURCE;
+    if may_try {
+        shell_picture(fs, shell, path, entry)
+    } else {
+        PreviewData::Nothing
     }
 }
 
@@ -1012,6 +1122,8 @@ impl PreviewPane {
             if !still {
                 return;
             }
+            // It may have come with tags nobody told of (`tags/outside.rs`).
+            cx.update(|cx| crate::tags::ask_of(&path, cx));
             spawn_thread("preview", move || {
                 // Search hits come without a creation time; a local stat is cheap, a server
                 // round trip isn't worth it for one row.
@@ -1054,12 +1166,6 @@ impl PreviewPane {
                     pdf_target,
                     &svg,
                 );
-                // The pictures a Markdown file shows from its folder (#554) come after its text,
-                // which shows first.
-                let pictures = match &data {
-                    PreviewData::Markdown(doc) => doc.local_images(),
-                    _ => Vec::new(),
-                };
                 let unseen = matches!(data, PreviewData::Nothing);
                 let _ = tx.send(AppEvent::Preview { generation, data });
                 if unseen && let Some(details) = unseen_size(fs.as_ref(), &path, &target) {
@@ -1068,13 +1174,13 @@ impl PreviewPane {
                         details,
                     });
                 }
-                if !pictures.is_empty()
-                    && let Some(dir) = path.parent()
+                if arke_core::filetype::can_read_version(&target)
+                    && let Some(program) = shell.program_version(&file)
                 {
-                    let images = load_markdown_images(fs.as_ref(), dir, &pictures);
-                    if !images.is_empty() {
-                        let _ = tx.send(AppEvent::PreviewImages { generation, images });
-                    }
+                    let _ = tx.send(AppEvent::PreviewProgram {
+                        generation,
+                        program,
+                    });
                 }
                 // A video's or audio file's details after its picture, which shows first.
                 if let Some(details) = media_details_of(shell.as_ref(), &file, &target) {
@@ -1163,11 +1269,11 @@ impl PreviewPane {
                 ..
             }) => view.drop_thumb(cx),
             Some(Preview {
-                body: PreviewBody::Markdown(_, images),
+                body: PreviewBody::Markdown(view),
                 ..
             }) => {
-                for picture in images.values() {
-                    crate::media::drop_image_later(Arc::clone(&picture.image), cx);
+                for image in view.take_pictures() {
+                    crate::media::drop_image_later(image, cx);
                 }
             }
             _ => {}
@@ -1207,6 +1313,11 @@ impl PreviewPane {
         // What was loading is in: the picture kept on the stage meanwhile goes.
         self.release_leaving(cx);
         let folder = matches!(data, PreviewData::Folder { .. });
+        let reader = Reader {
+            fs: Arc::clone(&self.services.fs),
+            shell: Arc::clone(&self.services.shell),
+            tx: self.events_tx.clone(),
+        };
         if let Some(preview) = self.preview.as_mut() {
             preview.body = match data {
                 PreviewData::Image {
@@ -1222,15 +1333,7 @@ impl PreviewPane {
                 },
                 PreviewData::Text(head) => PreviewBody::Text {
                     encoding: head.encoding,
-                    doc: Rc::new(TextDoc::new(
-                        generation,
-                        head,
-                        Some(Reader {
-                            fs: Arc::clone(&self.services.fs),
-                            shell: Arc::clone(&self.services.shell),
-                            tx: self.events_tx.clone(),
-                        }),
-                    )),
+                    doc: Rc::new(TextDoc::new(generation, head, Some(reader))),
                     inner: None,
                 },
                 PreviewData::Gzip { inner, text } => match text {
@@ -1266,9 +1369,12 @@ impl PreviewPane {
                         pane: super::pdf_pane::PanePages::default(),
                     })
                 }
-                PreviewData::Markdown(doc) => {
-                    PreviewBody::Markdown(Arc::new(doc), MdImages::default())
-                }
+                PreviewData::Markdown(head) => PreviewBody::Markdown(Rc::new(MdView::new(
+                    generation,
+                    &preview.path,
+                    head,
+                    reader,
+                ))),
                 PreviewData::Archive(listing) => PreviewBody::Archive(Arc::new(listing)),
                 PreviewData::Folder { entries, total } => PreviewBody::Folder {
                     entries: Arc::new(entries),
@@ -1291,29 +1397,53 @@ impl PreviewPane {
         }
     }
 
-    /// The pictures of the Markdown file on screen, decoded after its text (#554).
-    pub(in crate::explorer) fn handle_preview_images(
-        &mut self,
+    /// The Markdown document on screen, if it is the one of `generation`.
+    fn markdown_shown(&self, generation: u64) -> Option<Rc<MdView>> {
+        match &self.preview.as_ref()?.body {
+            PreviewBody::Markdown(view) if view.generation == generation => Some(Rc::clone(view)),
+            _ => None,
+        }
+    }
+
+    /// A picture of the Markdown file on screen that came into view, decoded (#554).
+    pub(in crate::explorer) fn handle_preview_picture(
+        &self,
         generation: u64,
-        images: Vec<(String, MdImage)>,
+        src: String,
+        picture: MdImage,
         cx: &mut Context<Self>,
     ) {
-        if generation == self.previewer.generation
-            && let Some(Preview {
-                body: PreviewBody::Markdown(_, shown),
-                ..
-            }) = self.preview.as_mut()
-        {
-            *shown = Arc::new(images.into_iter().collect());
-            // The pictures cut the text into other pieces: a selection made before would
-            // point into the wrong ones.
-            self.reset_text_selection();
-            cx.notify();
+        let gone = match self.markdown_shown(generation) {
+            Some(view) => {
+                cx.notify();
+                view.add_picture(src, picture)
+            }
+            None => vec![picture.image],
+        };
+        for image in gone {
+            crate::media::drop_image_later(image, cx);
+        }
+    }
+
+    /// The Markdown file on screen, read whole.
+    pub(in crate::explorer) fn handle_preview_markdown(
+        &self,
+        generation: u64,
+        page: Page,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.markdown_shown(generation) else {
             return;
+        };
+        let selects = [&self.previewer.pane_select, &self.previewer.look_select];
+        let last = selects
+            .iter()
+            .filter_map(|s| s.selected())
+            .map(|(_, to)| to.piece);
+        if !view.set_whole(page, last.max()) {
+            self.reset_text_selection();
         }
-        for (_, picture) in images {
-            crate::media::drop_image_later(picture.image, cx);
-        }
+        cx.notify();
     }
 
     /// More of the text on screen, read by its document's reader thread.
@@ -1364,6 +1494,28 @@ impl PreviewPane {
         }
         self.previewer.media = Some((generation, details));
         cx.notify();
+    }
+
+    /// A program's version arrived for the preview (#865).
+    pub(in crate::explorer) fn handle_preview_program(
+        &mut self,
+        generation: u64,
+        program: crate::shell::ProgramVersion,
+        cx: &mut Context<Self>,
+    ) {
+        if generation == self.previewer.generation {
+            self.previewer.program = Some((generation, program));
+            cx.notify();
+        }
+    }
+
+    /// The version of the program previewed, once read.
+    pub(super) fn program_shown(&self) -> Option<&crate::shell::ProgramVersion> {
+        self.previewer
+            .program
+            .as_ref()
+            .filter(|(generation, _)| *generation == self.previewer.generation)
+            .map(|(_, program)| program)
     }
 
     /// The details of the video or audio file previewed, once read; the size of a picture that

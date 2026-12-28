@@ -782,8 +782,9 @@ pub struct Background {
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
     pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    // Reuse the reserved word so other renderers retain the solid fill and ABI.
+    #[serde(rename = "pad", default)]
+    backdrop: u32,
 }
 
 impl std::fmt::Debug for Background {
@@ -818,7 +819,7 @@ impl Default for Background {
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
             colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            backdrop: 0,
         }
     }
 }
@@ -908,6 +909,20 @@ impl LinearColorStop {
 }
 
 impl Background {
+    /// A solid tint over a locally blurred backdrop on DirectX. Other renderers draw the tint.
+    pub fn frosted(tint: impl Into<Hsla>) -> Self {
+        Self {
+            solid: tint.into(),
+            backdrop: 1,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the renderer needs a copy of the already drawn pixels under this fill.
+    pub fn is_frosted(&self) -> bool {
+        self.tag == BackgroundTag::Solid && self.backdrop == 1 && self.solid.a < 1.0
+    }
+
     /// Returns the solid color if this is a solid background, None otherwise.
     pub fn as_solid(&self) -> Option<Hsla> {
         if self.tag == BackgroundTag::Solid {

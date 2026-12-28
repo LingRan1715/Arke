@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! Phones and other portable devices are reached from a process of their own, `arke.exe
 //! --phone-host`, which runs the WPD backend (`arke_remote::wpd`). Arke's side is [`PhoneHost`],
 //! the [`Portable`] the remote hub is given on Windows.
@@ -775,7 +779,7 @@ impl Read for Pieces {
                 Err(_) => {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::BrokenPipe,
-                        "Arke stopped sending the file",
+                        "Limen stopped sending the file",
                     ));
                 }
             }

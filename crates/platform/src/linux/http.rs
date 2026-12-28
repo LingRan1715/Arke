@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! HTTPS GETs for update checks and downloads, and the HTTP agent WebDAV uses ([`super::dav`]).
 //! Pure Rust (ureq with rustls); the certificates are the distribution's own store, through
 //! `rustls-platform-verifier`, and the proxy is the one the environment names
@@ -75,7 +79,11 @@ pub fn agent(
         .timeout_per_read(Some(Duration::from_secs(30)))
         .timeout_per_write(Some(Duration::from_secs(30)));
     if let Some(proxy) = proxy {
-        builder = builder.proxy(Some(ureq::Proxy::new(&proxy_url(proxy))?));
+        // An explicit empty proxy disables environment lookup for this agent alone.
+        let named = (!proxy.is_empty())
+            .then(|| ureq::Proxy::new(&proxy_url(proxy)))
+            .transpose()?;
+        builder = builder.proxy(named);
     }
     Ok(ureq::Agent::new_with_config(builder.build()))
 }

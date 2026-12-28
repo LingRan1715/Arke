@@ -41,6 +41,8 @@ minisign-verify.workspace = true
 # HWND of the GPUI window, so shell dialogs are owned by it
 raw-window-handle = "0.6"
 image.workspace = true
+# The small pictures kept as workspaces' icons, in their JSON file (`workspace_icon.rs`)
+base64.workspace = true
 parking_lot.workspace = true
 percent-encoding.workspace = true
 thiserror.workspace = true
@@ -59,6 +61,7 @@ arke-indexd.workspace = true
 # Arke is Windows-only for now; on other targets build.rs stops with a clear message instead of
 # these failing to build (#57).
 [target.'cfg(windows)'.dependencies]
+tempfile.workspace = true
 arke-indexd.workspace = true
 gpui_windows.workspace = true
 windows-core.workspace = true
@@ -93,6 +96,8 @@ features = [
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_TaskScheduler",
+    # The keys held as a folder was opened (folder_com.rs)
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_System_Time",
     "Win32_System_Variant",
@@ -103,7 +108,7 @@ features = [
 ]
 
 [build-dependencies]
-embed-resource = "3"
+embed-resource.workspace = true
 # Packs the texts for `texts.rs`; the translations are read as `rust_i18n::i18n!` reads them
 flate2.workspace = true
 rust-i18n-support = { version = "4", features = ["codegen"] }

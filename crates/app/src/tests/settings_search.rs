@@ -1,5 +1,11 @@
+// Copyright (C) 2026 Koimsurai
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under section 7 of the license: see NOTICE.
+
 //! GPUI tests for the Settings search box (#400, `workspace/settings_panel/search.rs`).
 
+// A few frames: the lit row scrolls into view on the frame after it is first drawn.
+use super::kit::refresh as settle;
 use super::*;
 
 /// A window on `C:\s`, a little shorter than the Browsing page, with Settings open.
@@ -39,14 +45,6 @@ fn in_box(cx: &mut VisualTestContext) -> bool {
 
 fn typed(cx: &mut VisualTestContext) -> String {
     search_box(cx).1
-}
-
-/// Draws a few frames (the lit row scrolls into view on the frame after it is first drawn).
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..3 {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-    }
 }
 
 /// Ctrl+F, then `query` typed into the box.
@@ -93,19 +91,46 @@ fn target(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, Option<
 }
 
 /// The pages' locale keys, in order.
-const PAGES: [&str; 11] = [
-    "settings.page_general",
+pub(super) const PAGES: [&str; 25] = [
     "settings.appearance",
+    "settings.group_startup",
     "settings.page_browsing",
     "settings.page_tabs_windows",
     "settings.page_sidebar_home",
     "settings.page_file_ops",
     "settings.search",
-    "settings.context_menu",
     "settings.shortcuts",
+    "limen.access",
     "settings.page_integration",
-    "settings.about",
+    "studio.animation",
+    "studio.history",
+    "studio.rules",
+    "settings.page_general",
+    "settings.context_menu",
+    "studio.accessory",
+    "studio.transfers",
+    "studio.quick",
+    "studio.thresholds",
+    "studio.version",
+    "studio.updates",
+    "studio.download",
+    "studio.support",
+    "studio.maintenance",
+    "studio.licenses",
 ];
+
+pub(super) fn hub_for(page: &str) -> String {
+    let index = PAGES
+        .iter()
+        .position(|key| t!(*key) == page)
+        .expect("known settings page");
+    match index {
+        0..14 => t!("settings.title"),
+        14..19 => t!("studio.components"),
+        _ => t!("settings.about"),
+    }
+    .into_owned()
+}
 
 /// The names of the pages, in order.
 fn page_names() -> Vec<String> {
@@ -162,23 +187,40 @@ fn the_network_thumbnails_setting_is_found_by_nas_and_network_drive(cx: &mut Tes
     }
 }
 
-/// The categories are the eleven pages, in their order.
+/// Each hub lists its own categories, in order.
 #[gpui::test]
 fn the_pages_are_listed_in_order(cx: &mut TestAppContext) {
     let (_ws, cx) = settings_window(cx);
     screen::connect(cx);
-    let screen = screen::Screen::read(cx);
-    let list = screen
-        .with_role("TabList")
-        .find(|n| n.label() == t!("settings.title"))
-        .expect("the categories are a list of tabs");
-    let tabs: Vec<String> = list
-        .descendants()
-        .into_iter()
-        .filter(|n| n.role() == "Tab")
-        .map(|n| n.label().to_owned())
-        .collect();
-    assert_eq!(tabs, page_names());
+    let tabs = |cx: &mut VisualTestContext, list: &str| {
+        screen::Screen::read(cx)
+            .with_role("TabList")
+            .find(|n| n.label() == list)
+            .expect("a named settings list")
+            .descendants()
+            .into_iter()
+            .filter(|n| n.role() == "Tab")
+            .map(|n| n.label().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let hubs = [
+        "studio.common",
+        "settings.title",
+        "studio.components",
+        "settings.about",
+    ]
+    .map(|k| t!(k).into_owned());
+    press_as(cx, "Tab", &hubs[0]);
+    assert_eq!(tabs(cx, &t!("studio.hubs")), hubs);
+    assert_eq!(
+        tabs(cx, &t!("settings.title")),
+        [t!("studio.favorites"), t!("studio.modified")]
+    );
+    for (hub, sections) in hubs[1..].iter().zip([0..14, 14..19, 19..25]) {
+        press_as(cx, "Tab", hub);
+        assert_eq!(tabs(cx, &t!("studio.hubs")), hubs);
+        assert_eq!(tabs(cx, &t!("settings.title")), page_names()[sections]);
+    }
 }
 
 /// The names of the start at login and application menu rows, in each system's words (as
@@ -197,6 +239,7 @@ const START_MENU: &str = if cfg!(windows) {
 /// The rows that change only what Windows does: other systems don't show them, so their search
 /// doesn't find them either.
 const WINDOWS_ONLY: &[&str] = &[
+    "limen.access",
     "settings.fast_copy",
     "settings.fast_recycle",
     "settings.win_e",
@@ -212,20 +255,13 @@ const WINDOWS_ONLY: &[&str] = &[
 fn every_page_is_searched(cx: &mut TestAppContext) {
     let (_ws, cx) = settings_window(cx);
     let cases: &[(usize, &[&str])] = &[
+        (1, &[AUTOSTART, "settings.keep_running"]),
+        (13, &["backup.title", "settings.reset_all"]),
+        (15, &["settings.tray"]),
         (
             0,
             &[
                 "settings.language",
-                AUTOSTART,
-                "settings.tray",
-                "settings.keep_running",
-                "backup.title",
-                "settings.reset_all",
-            ],
-        ),
-        (
-            1,
-            &[
                 "settings.theme",
                 "settings.dark_style",
                 "settings.accent",
@@ -258,10 +294,7 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.sort_by",
                 "settings.sort_direction",
                 "settings.folders",
-                "settings.folder_views",
                 "settings.columns",
-                "settings.dates",
-                "settings.size_units",
                 "settings.group_rows",
                 "settings.details_tree",
             ],
@@ -308,31 +341,38 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
                 "settings.skip_build_dirs",
                 "settings.service",
                 "settings.search_network_auto",
+            ],
+        ),
+        (7, &["settings.shortcuts"]),
+        (8, &["limen.access"]),
+        (10, &["studio.motion"]),
+        (
+            11,
+            &[
+                "settings.size_units",
+                "settings.kb_sizes",
+                "studio.net_unit",
+                "settings.dates",
                 "settings.search_history",
             ],
         ),
-        (7, &["openwith.title"]),
-        (8, &["settings.shortcuts"]),
+        (12, &["settings.folder_views"]),
+        (14, &["openwith.title"]),
+        (9, &["settings.takeover", "settings.win_e", START_MENU]),
+        (16, &["settings.external_copy"]),
+        (17, &["settings.external_preview"]),
         (
-            9,
+            18,
             &[
-                "settings.takeover",
-                "settings.win_e",
-                START_MENU,
-                "settings.external_preview",
-                "settings.external_copy",
+                "studio.disk_level",
+                "studio.warn_stall",
+                "studio.transfer_failures",
             ],
         ),
-        (
-            10,
-            &[
-                "settings.settings_file",
-                "whats_new.link",
-                "whats_new.auto",
-                "onboarding.settings_title",
-                "report.title",
-            ],
-        ),
+        (19, &["whats_new.link"]),
+        (20, &["whats_new.auto"]),
+        (22, &["report.title"]),
+        (23, &["settings.settings_file", "onboarding.settings_title"]),
     ];
     cx.simulate_keystrokes("ctrl-f");
     for (page, keys) in cases {
@@ -365,7 +405,7 @@ fn a_row_is_found_by_its_extra_words(cx: &mut TestAppContext) {
     let found = search(cx, "quicklook");
     assert_eq!(
         found,
-        [(9, t!("settings.external_preview").into_owned())],
+        [(17, t!("settings.external_preview").into_owned())],
         "{found:?}"
     );
 }
@@ -375,7 +415,7 @@ fn a_row_is_found_by_its_extra_words(cx: &mut TestAppContext) {
 #[gpui::test]
 fn enter_shows_the_page_and_lights_the_setting(cx: &mut TestAppContext) {
     let (ws, cx) = settings_window(cx);
-    assert_eq!(target(&ws, cx), (0, None), "General first");
+    assert_eq!(target(&ws, cx), (0, None), "Appearance first");
     // The last row of the longest page.
     let title = t!("settings.details_tree").into_owned();
     let found = search(cx, &title.to_lowercase());
@@ -425,13 +465,13 @@ fn arrows_pick_a_hit_and_a_click_goes_there(cx: &mut TestAppContext) {
     assert_eq!(target(&ws, cx), (page, lit));
 
     let found = search(cx, &t!(AUTOSTART).to_lowercase());
-    assert_eq!(found.first().map(|h| h.0), Some(0), "{found:?}");
+    assert_eq!(found.first().map(|h| h.0), Some(1), "{found:?}");
     let bounds = cx
         .debug_bounds("settings-search-hit 0")
         .expect("the first hit is drawn");
     cx.simulate_click(bounds.center(), gpui::Modifiers::none());
     settle(cx);
-    assert_eq!(target(&ws, cx), (0, Some(t!(AUTOSTART).into_owned())));
+    assert_eq!(target(&ws, cx), (1, Some(t!(AUTOSTART).into_owned())));
 }
 
 /// Esc empties the box and the page shows again; Esc in the empty box gives the focus back to the
@@ -487,4 +527,54 @@ fn the_drag_default_setting_is_found(cx: &mut TestAppContext) {
         (5, Some(title)),
         "File operations, with the row lit"
     );
+}
+
+#[gpui::test]
+fn closed_dropdown_leaves_home_and_end_to_the_search_field(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_window(cx);
+    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_input("is");
+    cx.simulate_keystrokes("home");
+    cx.simulate_input("d");
+    cx.simulate_keystrokes("end");
+    cx.simulate_input("k");
+    settle(cx);
+    assert_eq!(typed(cx), "disk");
+    assert!(in_box(cx));
+}
+
+#[gpui::test]
+fn a_conditional_setting_enters_and_leaves_an_active_query(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_window(cx);
+    let title = t!("settings.point_to_select").into_owned();
+    let target = (2, title.clone());
+    assert!(!search(cx, &title).contains(&target));
+    for on in [true, false] {
+        cx.update(|_, cx| {
+            crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(|s| s.single_click = on, cx);
+            });
+        });
+        settle(cx);
+        assert_eq!(typed(cx), title);
+        assert_eq!(hits(cx).contains(&target), on);
+    }
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn finding_the_eyedropper_opens_the_controls_but_never_samples(cx: &mut TestAppContext) {
+    let (_ws, cx) = settings_window(cx);
+    assert!(cx.debug_bounds("pick-screen-color").is_none());
+    let found = search(cx, "eyedropper");
+    assert_eq!(found, [(0, t!("studio.eyedropper").into_owned())]);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let button = cx.debug_bounds("pick-screen-color").unwrap();
+    let body = cx.debug_bounds("settings-body").unwrap();
+    assert!(
+        body.contains(&button.center()),
+        "{button:?} outside {body:?}"
+    );
+    assert!(cx.debug_bounds("picker-overlay").is_none());
 }
