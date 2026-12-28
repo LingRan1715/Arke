@@ -57,7 +57,7 @@ Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan
 | 需要什么 | 去哪里找 |
 | --- | --- |
 | 已正式发布的版本 | [个人版发布记录](https://github.com/LingRan1715/Limen/releases) · [下载校验](SECURITY.md) |
-| 2.0.4 正式版 | [安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [对应源码](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-source.zip) |
+| 2.0.4 正式版 | [安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [对应源码](https://github.com/LingRan1715/Limen/archive/refs/tags/v2.0.4.zip) |
 | 本地构建 | [构建与验证](docs/lingran-release.md) · [源码架构](docs/architecture.md) |
 | 原作 | [Koimsurai 的发布页](https://github.com/Koimsurai/Arke/releases) |
 

@@ -15,15 +15,15 @@
 
 个人版发布在 [LingRan1715/Limen 的发布页](https://github.com/LingRan1715/Limen/releases)。请核对仓库所有者与版本。要找原版，请前往 [Koimsurai/Arke 的发布页](https://github.com/Koimsurai/Arke/releases)。
 
-个人版使用 Minisign 验证更新，发布时附带 SHA-256 校验值。Windows 的发布者证书是另一套机制，系统可能显示“未知发布者”。来源不明或验证失败的文件请勿运行。
+个人版使用 Minisign 验证更新。安装包旁的 `.minisig` 是签名文件，安装时无需打开。Windows 的发布者证书是另一套机制，系统可能显示“未知发布者”。来源不明或验证失败的文件请勿运行。
 
 ### 比对文件内容
 
-从 [2.0.4 正式发布页](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) 下载安装包及同名的 `.sha256` 文件，在下载目录打开 PowerShell。下面的命令只读取这两个文件。旧客户端使用的 `arke-2.0.4-setup.exe` 内容相同，验证时请使用与文件名匹配的校验文件和签名。
+从 [2.0.4 正式发布页](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) 下载 `limen-2.0.4-setup.exe`，在下载目录打开 PowerShell。下面的校验值仅适用于 2.0.4。旧客户端使用的 `arke-2.0.4-setup.exe` 内容相同，检查它时请改用相应文件名。其他版本请使用对应发布正文中的校验值。
 
 ```powershell
 $file = 'limen-2.0.4-setup.exe'
-$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
+$expected = '6300ac0d9baa0af121a960e94dc634442a0060cf3083fcb5b270a18bc804c5d1'
 $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $expected -match '^[0-9a-fA-F]{64}$' -and $actual -eq $expected
 ```
