@@ -1428,7 +1428,8 @@ fn build_setup(iscc: &Path, version: &str, arch: Arch, exe: &Path, dist: &Path) 
 // Reject them before compiling, reading credentials, or writing release files.
 fn ensure_upstream_packaging(repo: &str) -> Result<()> {
     ensure!(
-        !repo.eq_ignore_ascii_case("LingRan1715/Arke"),
+        !repo.eq_ignore_ascii_case("LingRan1715/Arke")
+            && !repo.eq_ignore_ascii_case("LingRan1715/Limen"),
         "Limen ships only the Windows installer. Use tools/build-lingran.ps1 and sign-windows."
     );
     Ok(())
@@ -2503,6 +2504,7 @@ mod tests {
     #[test]
     fn limen_cannot_use_upstreams_standalone_package_paths() {
         assert!(ensure_upstream_packaging("lingran1715/arke").is_err());
+        assert!(ensure_upstream_packaging("lingran1715/limen").is_err());
         assert!(ensure_upstream_packaging("Koimsurai/Arke").is_ok());
     }
 

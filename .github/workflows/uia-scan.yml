@@ -34,7 +34,7 @@ env:
 
 jobs:
   scan:
-    if: github.repository != 'LingRan1715/Arke'
+    if: github.repository != 'LingRan1715/Arke' && github.repository != 'LingRan1715/Limen'
     name: UI Automation scan
     runs-on: windows-latest
     env:

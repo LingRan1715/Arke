@@ -1,8 +1,8 @@
 # Limen 的构建与更新
 
-本分支是 [LingRan1715](https://github.com/LingRan1715/Arke/tree/lingran) 维护的 Windows x64 个人适配版，从 1.0.0 开始独立编号。1.0.1 基于原版 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，1.0.2 已合入 [v0.13.0-rc.3](https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f)。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
+本分支是 [LingRan1715](https://github.com/LingRan1715/Limen/tree/lingran) 维护的 Windows x64 个人适配版，从 1.0.0 开始独立编号。1.0.1 基于原版 [v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)，1.0.2 已合入 [v0.13.0-rc.3](https://github.com/Koimsurai/Arke/tree/b7254b96c246b9927871c9611f3a24505cf2d61f)。许可为 [AGPL-3.0-only](../LICENSE)。修改说明见 [NOTICE](../NOTICE)。
 
-1.0.3 沿用 1.0.2 的上游基线，曾提供[实验性文件选择窗口](https://github.com/LingRan1715/Arke/blob/v1.0.3/docs/system-changes.md#使用-arke-选择文件)。1.1.0 继续使用同一上游基线，已移除该功能。
+1.0.3 沿用 1.0.2 的上游基线，曾提供[实验性文件选择窗口](https://github.com/LingRan1715/Limen/blob/v1.0.3/docs/system-changes.md#使用-arke-选择文件)。1.1.0 继续使用同一上游基线，已移除该功能。
 
 1.1.1 已合入上游 [v0.13.2](https://github.com/Koimsurai/Arke/tree/4cad40ee2b63a7b6bec084c3e57eff5e8dc6f7a3)，保留个人版的桌面菜单、安装路径和独立签名更新渠道。
 
@@ -16,7 +16,7 @@
 
 1.1.6 修复了窗口关闭时无效尺寸覆盖正常记录的问题。升级后若原记录已失效，窗口会默认居中打开，重新调整大小即可，无需清空会话或重装。
 
-**[2.0.4 正式版](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4)** 采用独立名称和标志，合入上游 [v0.14.2](https://github.com/Koimsurai/Arke/tree/a272bf9becaae11a505f73b8811899d1f848b0ef) 及 [0.15 开发快照](https://github.com/Koimsurai/Arke/tree/c80bbd879b38dbe0a1bc2a6e6d7269d19cc1cc96) 的适用 Windows 改动。更新仓库、签名信任源和安装器升级标识沿用个人版。应用标识、配置、凭据、索引服务和窗口类名已分开。完整登录实验只随源码提供，日常安装包不含实验宿主。
+**[2.0.4 正式版](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4)** 采用独立名称和标志，合入上游 [v0.14.2](https://github.com/Koimsurai/Arke/tree/a272bf9becaae11a505f73b8811899d1f848b0ef) 及 [0.15 开发快照](https://github.com/Koimsurai/Arke/tree/c80bbd879b38dbe0a1bc2a6e6d7269d19cc1cc96) 的适用 Windows 改动。更新仓库、签名信任源和安装器升级标识沿用个人版。应用标识、配置、凭据、索引服务和窗口类名已分开。完整登录实验只随源码提供，日常安装包不含实验宿主。
 
 2.0.4在此基础上补齐了 0.15.0 余项、0.15.1 和 `perf/whole-app` 固定快照 `23a319f4` 的适用改动。详见[工作区与文件操作](workspaces-and-files.md)和[跨版本说明](../CHANGELOG.zh-CN.md#204-2026-12-28)。
 
@@ -32,7 +32,7 @@
 
 从 1.1.0 起固定为所有用户安装，移除管理员常驻选项。安装和更新需要 Windows 授权。先阅读[权限与迁移](admin-preview.md)，特别是旧版安装在用户目录的情况。
 
-1. 打开[个人版发布页](https://github.com/LingRan1715/Arke/releases)，核对正式发布的版本。Limen 使用 `limen-版本号-setup.exe`，1.1.x 及更早版本使用 `arke-版本号-setup.exe`。目前仅提供 Windows x64 版本。
+1. 打开[个人版发布页](https://github.com/LingRan1715/Limen/releases)，核对正式发布的版本。Limen 使用 `limen-版本号-setup.exe`，1.1.x 及更早版本使用 `arke-版本号-setup.exe`。目前仅提供 Windows x64 版本。
 2. 完成文件操作，分别备份 `%APPDATA%\Arke` 和已存在的 `%APPDATA%\Limen`。已为所有用户安装的个人版可在原登记目录升级。早期仅当前用户安装请先按迁移说明处理。首次迁移要核对可能共用过的旧资料，不要让两个程序同时接管同一入口。详见[迁移步骤](installation.md)。
 3. 在“关于与更新”确认显示 LingRan1715、lingran 分支和当前版本。桌面右键由“组件 → 右键菜单”控制。按住 Shift 再右键可使用 Windows 菜单。
 4. 可从 Windows 的“已安装的应用”卸载。Limen 2.0.4 保留设置时也保留现有的连接凭据。旧卸载程序的行为不同，升级前请确认能重新连接。
@@ -53,7 +53,7 @@ pwsh -NoProfile -File .\tools\build-lingran.ps1 -Iscc 'C:\Program Files (x86)\In
 
 ### 本机调试缓存
 
-本机在 `C:\Arke` 或其子目录加载 `C:\DevTools\Use-DevTools.ps1` 时，以及运行 `tools\build-lingran.ps1` 准备打包时检查。直接用 Cargo 编译不触发检查。没有后台进程或定时任务。
+本机在 `C:\Limen` 或其子目录加载 `C:\DevTools\Use-DevTools.ps1` 时，以及运行 `tools\build-lingran.ps1` 准备打包时检查。直接用 Cargo 编译不触发检查。没有后台进程或定时任务。
 
 启用后，只有 `target\debug\incremental` 和 `target\debug\build` 合计**超过 20 GiB** 才会清理这两处。正在编译、锁被占用、发现链接或无法识别的文件时，跳过本次清理。便携版和数据、备份、调试主程序、正式构建和安装包均保留。清理后第一次调试编译会慢一些。
 
@@ -87,7 +87,7 @@ git config --local arke.autoCleanDebugCache true
 
 - 在“关于与更新 → 版本与更新 → 更新通道”选择通道。稳定版只接收正式版，Beta 版还接收版本号以 `-beta.N` 结尾的测试版，N 为从 1 开始的正整数。切回稳定版会取消旧通道的待安装状态，等待比当前版本更新的正式版。相同主版本、次版本和修订号下，正式版高于所有 Beta 版。
 - 首次使用且没有配置的 Beta 构建默认选择 Beta。已有普通配置缺少有效选项时默认稳定版，导入备份不会更改当前选择。未发布的本地测试包只能手动安装，选择通道本身不会触发安装。
-- 两个通道只从 `LingRan1715/Arke` 的 GitHub Releases 获取相应版本。更新程序会核对下载文件的内容、文件名和版本号。两个通道都只使用 `-setup.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
+- 两个通道只从 `LingRan1715/Limen` 的 GitHub Releases 获取相应版本。更新程序会核对下载文件的内容、文件名和版本号。两个通道都只使用 `-setup.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
 - 可用 `Get-FileHash -Algorithm SHA256 -LiteralPath '安装包路径'` 与同名 `.sha256` 文件比对。用可信副本中 [更新公钥列表](../crates/app/src/update_sig.rs)中的相应公钥和同名 `.minisig` 文件执行 `minisign -Vm 文件名 -P 公钥`，检查签名内的文件名及版本号。
 - 维护者发版时同步更新工作区版本、Cargo.lock、三份更新日志和修改声明，提交并验证源码后再构建。更新软件依赖时按 [CONTRIBUTING.md](../CONTRIBUTING.md) 重新生成第三方许可文本。
 - 每次推送版本更新时，同步核对 [README.md](../README.md) 顶部的版本状态，写明最新版本号、日期、主要变化和使用入口，并核对发布页及完整更新日志链接。首页只保留最近一版的日志，历史版本保留在更新日志中。

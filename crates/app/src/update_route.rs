@@ -158,7 +158,7 @@ impl Connection {
     fn probe(&self, request: impl FnOnce(&str, Option<&str>) -> Option<String>) -> bool {
         // Do not use fetch(): a successful fallback would hide a broken mirror/proxy.
         let repo = crate::build_info::RELEASES_REPO;
-        if repo != "LingRan1715/Arke" {
+        if repo != "LingRan1715/Limen" {
             return false;
         }
         let url = format!("https://api.github.com/repos/{repo}/releases?per_page=1");
@@ -306,10 +306,10 @@ mod tests {
         service.route = Route::parse("https://mirror.invalid/").unwrap();
         service.bypass = false;
         assert_eq!(service.proxy(), None);
-        if crate::build_info::RELEASES_REPO == "LingRan1715/Arke" {
+        if crate::build_info::RELEASES_REPO == "LingRan1715/Limen" {
             assert!(service.probe(|url, proxy| {
                 assert!(url.starts_with(
-                    "https://mirror.invalid/https://api.github.com/repos/LingRan1715/Arke/"
+                    "https://mirror.invalid/https://api.github.com/repos/LingRan1715/Limen/"
                 ));
                 assert_eq!(proxy, None);
                 Some(r#"[{"tag_name":"v1"}]"#.to_owned())

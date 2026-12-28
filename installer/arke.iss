@@ -39,9 +39,9 @@ AppName=Limen
 AppVersion={#AppVersion}
 AppVerName={cm:EditionName} {#AppVersion}
 AppPublisher=LingRan1715
-AppPublisherURL=https://github.com/LingRan1715/Arke/tree/lingran
-AppSupportURL=https://github.com/LingRan1715/Arke/blob/lingran/docs/desktop-menu.md
-AppUpdatesURL=https://github.com/LingRan1715/Arke/releases
+AppPublisherURL=https://github.com/LingRan1715/Limen/tree/lingran
+AppSupportURL=https://github.com/LingRan1715/Limen/blob/lingran/docs/desktop-menu.md
+AppUpdatesURL=https://github.com/LingRan1715/Limen/releases
 VersionInfoVersion={#Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)}
 VersionInfoTextVersion={#AppVersion}
 VersionInfoProductTextVersion={#AppVersion}
@@ -1105,7 +1105,7 @@ begin
     CustomMessage('Later')], 0);
   case Choice of
     IDYES: Target := 'ms-settings:appsfeatures';
-    IDNO: Target := 'https://github.com/LingRan1715/Arke/blob/lingran/docs/admin-preview.md';
+    IDNO: Target := 'https://github.com/LingRan1715/Limen/blob/lingran/docs/admin-preview.md';
   else
     Exit;
   end;

@@ -12,10 +12,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LingRan1715/Arke/releases/download/v2.0.4/limen-2.0.4-setup.exe"><strong>下载 Limen 2.0.4 · Windows x64</strong></a> ·
-  <a href="https://github.com/LingRan1715/Arke/releases/tag/v2.0.4">正式发布页</a> ·
+  <a href="https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe"><strong>下载 Limen 2.0.4 · Windows x64</strong></a> ·
+  <a href="https://github.com/LingRan1715/Limen/releases/tag/v2.0.4">正式发布页</a> ·
   <a href="SECURITY.md">验证下载</a>
 </p>
+
+> **已安装 2.0.4 的用户请注意**　仓库已更名为 Limen。2.0.4 会校验旧仓库地址，无法自动安装下一版。现在无需重装。新版发布后，请从 [Limen 发布页](https://github.com/LingRan1715/Limen/releases/latest) 下载新版的 Windows x64 安装包，沿用原目录手动升级一次。此后即可继续在应用内更新。
 
 Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan1715) 基于 [Arke](https://github.com/Koimsurai/Arke) 独立维护的非官方版本。原作版权 © 2026 Koimsurai。修改记录见 [NOTICE](NOTICE)。
 
@@ -54,8 +56,8 @@ Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan
 
 | 需要什么 | 去哪里找 |
 | --- | --- |
-| 已正式发布的版本 | [个人版发布记录](https://github.com/LingRan1715/Arke/releases) · [下载校验](SECURITY.md) |
-| 2.0.4 正式版 | [安装包](https://github.com/LingRan1715/Arke/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [对应源码](https://github.com/LingRan1715/Arke/releases/download/v2.0.4/limen-2.0.4-source.zip) |
+| 已正式发布的版本 | [个人版发布记录](https://github.com/LingRan1715/Limen/releases) · [下载校验](SECURITY.md) |
+| 2.0.4 正式版 | [安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [对应源码](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-source.zip) |
 | 本地构建 | [构建与验证](docs/lingran-release.md) · [源码架构](docs/architecture.md) |
 | 原作 | [Koimsurai 的发布页](https://github.com/Koimsurai/Arke/releases) |
 

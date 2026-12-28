@@ -81,7 +81,7 @@ fn detail(icon: Icon, label: String) -> Div {
 fn details(release: &update::Release, state: &UpdateState, ready: bool) -> Div {
     let from = release
         .exe_url
-        .starts_with("https://github.com/LingRan1715/Arke/releases/download/");
+        .starts_with("https://github.com/LingRan1715/Limen/releases/download/");
     let mut line = div()
         .flex_none()
         .flex()

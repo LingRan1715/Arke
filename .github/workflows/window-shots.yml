@@ -22,7 +22,7 @@ env:
 
 jobs:
   shots:
-    if: github.repository != 'LingRan1715/Arke'
+    if: github.repository != 'LingRan1715/Arke' && github.repository != 'LingRan1715/Limen'
     name: window shots (Server 2022)
     runs-on: windows-2022
     timeout-minutes: 60

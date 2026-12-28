@@ -1,6 +1,8 @@
 # 安装 Limen 和从旧版升级
 
-Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4 正式安装包](https://github.com/LingRan1715/Arke/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [发布页及对应源码](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4) · [签名校验](../SECURITY.md)
+Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4 正式安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [发布页及对应源码](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) · [签名校验](../SECURITY.md)
+
+> **已安装 2.0.4 的用户请注意**　仓库已更名为 Limen。2.0.4 会校验旧仓库地址，无法自动安装下一版。现在无需重装。新版发布后，请从 [Limen 发布页](https://github.com/LingRan1715/Limen/releases/latest) 下载新版的 Windows x64 安装包，沿用原目录手动升级一次。此后即可继续在应用内更新。
 
 ## 选择安装方式
 
@@ -83,7 +85,7 @@ Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4
 
 **怎样确认打开的是 Limen？**
 
-打开“设置 → 关于与更新”，查看源代码链接是否指向 [LingRan1715/Arke 的 lingran 分支](https://github.com/LingRan1715/Arke/tree/lingran)。要回到原作者发布的版本，请先关闭个人版的系统集成，退出该程序，再从[原版发布页](https://github.com/Koimsurai/Arke/releases)获取原版。
+打开“设置 → 关于与更新”，查看源代码链接是否指向 [LingRan1715/Limen 的 lingran 分支](https://github.com/LingRan1715/Limen/tree/lingran)。要回到原作者发布的版本，请先关闭个人版的系统集成，退出该程序，再从[原版发布页](https://github.com/Koimsurai/Arke/releases)获取原版。
 
 ## 继续阅读
 

@@ -69,7 +69,7 @@
 
 ## 网络访问
 
-启用自动更新后，程序会定期向 GitHub 查询 [LingRan1715/Arke 的发布列表](https://github.com/LingRan1715/Arke/releases)，通常约每小时一次。可在“关于与更新 → 更新偏好”选择稳定版或 Beta 版。只有 Beta 通道也会接收测试版。主动打开网络共享、FTP、SFTP 和 WebDAV 时也会连接相应服务。
+启用自动更新后，程序会定期向 GitHub 查询 [LingRan1715/Limen 的发布列表](https://github.com/LingRan1715/Limen/releases)，通常约每小时一次。可在“关于与更新 → 更新偏好”选择稳定版或 Beta 版。只有 Beta 通道也会接收测试版。主动打开网络共享、FTP、SFTP 和 WebDAV 时也会连接相应服务。
 
 “下载线路”可以填写更新用的 HTTPS 镜像前缀或 HTTP 代理 `主机:端口`。留空时直连 GitHub。所选服务可能看到你的 IP 和请求的版本。线路不可用时程序可回退至直连，并在设置中提示。下载的更新要通过此分支的签名验证。
 

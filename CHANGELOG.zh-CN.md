@@ -1,6 +1,6 @@
 # Limen 更新日志
 
-[个人版首页](README.md) · [下载与对应源码](https://github.com/LingRan1715/Arke/releases) · [原作者 Koimsurai 的项目](https://github.com/Koimsurai/Arke) · [繁体中文](CHANGELOG.zh-TW.md)
+[个人版首页](README.md) · [下载与对应源码](https://github.com/LingRan1715/Limen/releases) · [原作者 Koimsurai 的项目](https://github.com/Koimsurai/Arke) · [繁体中文](CHANGELOG.zh-TW.md)
 
 **1.0.0 起为 LingRan1715 独立维护的 Windows x64 个人版。** 0.13.0-rc.1 及更早条目保留原作者的发布历史，其中提到的其他平台、打包渠道和问题编号属于原项目。
 
@@ -219,7 +219,7 @@
 - 桌面空白处的“更多选项”补回桌面专用的软件命令，例如“通过 Code 打开”和 NVIDIA App。实际内容取决于已安装的软件及其注册的菜单项。
 - 桌面“新建”会列出 Windows 提供的快捷方式、办公文档、图片和压缩文件等类型。按住 Shift 再右键仍可临时使用系统菜单。
 - 桌面和文件夹共用“复制路径的格式”设置，可保留原样、加引号或改用正斜杠。
-- “关于与更新”只接收 LingRan1715/Arke 的签名正式版，移除了 RC 和 Nightly 选项。仍可手动检查更新或关闭自动更新。
+- “关于与更新”只接收 LingRan1715/Limen 的签名正式版，移除了 RC 和 Nightly 选项。仍可手动检查更新或关闭自动更新。
 - 保留可选的管理员常驻模式。窗口间转交请求时会核对 Windows 账户，管理员会话继续限制外部操作。
 - 本版合入 Koimsurai/Arke v0.13.0-rc.3。搜索支持 *.png、报告?.docx 等通配符。可将文件加入收藏，单独隐藏侧边栏中的磁盘或云盘。
 - 详细信息视图可按另一列分组，右键组标题可全部折叠或展开，Ctrl+数字小键盘加号可自动调整所有列宽。日期跟随 Windows 区域格式。
@@ -246,7 +246,7 @@
 - 此版本由 LingRan1715 基于 Koimsurai/Arke v0.13.0-rc.1 修改，面向 Windows x64，采用独立版本号。
 - 在设置 → 集成中启用桌面右键菜单。“更多选项”展开 Arke 子菜单。按住 Shift 再右键可临时使用 Windows 菜单。
 - 安装程序可在原目录升级之前的整合版，沿用已有设置。现在可以在 Windows 已安装的应用中找到并卸载此版本。
-- “关于与更新”链接到 lingran 分支。程序从 LingRan1715/Arke 获取更新，安装前会验证本分支的更新签名。
+- “关于与更新”链接到 lingran 分支。程序从 LingRan1715/Limen 获取更新，安装前会验证本分支的更新签名。
 
 ## 0.12.3 (2026-12-10)
 

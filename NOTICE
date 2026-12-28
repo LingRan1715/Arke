@@ -46,7 +46,7 @@ On 2026-12-13 LingRan1715 added an opt-in Windows administrator session,
 account-specific logon and restricted folder navigation in version 1.0.1.
 The portable preview was a separate developer build at that time.
 The matching source and build instructions accompany each release at
-https://github.com/LingRan1715/Arke/releases .
+https://github.com/LingRan1715/Limen/releases .
 
 On 2026-12-14 LingRan1715 integrated Koimsurai/Arke v0.13.0-rc.3
 (b7254b96) with the desktop menus and administrator session. The unofficial

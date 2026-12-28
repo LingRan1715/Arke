@@ -211,7 +211,7 @@ fn trusted_release(
     suffix: &str,
     channel: Channel,
 ) -> bool {
-    if repo != "LingRan1715/Arke"
+    if repo != "LingRan1715/Limen"
         || release_number(&release.version, channel).is_none_or(|v| v <= *current)
     {
         return false;
@@ -346,7 +346,7 @@ pub(crate) fn check(channel: Channel) -> Result<Option<Release>, UpdateError> {
         return Err(UpdateError::NoSource);
     }
     let repo = build_info::RELEASES_REPO;
-    if repo != "LingRan1715/Arke" || !matches!(channel, Channel::Stable | Channel::Beta) {
+    if repo != "LingRan1715/Limen" || !matches!(channel, Channel::Stable | Channel::Beta) {
         return Err(UpdateError::NoSource);
     }
     let current = Version::parse(build_info::VERSION).ok_or(UpdateError::BadVersion)?;
@@ -2273,7 +2273,7 @@ mod tests {
 
     #[test]
     fn the_beta_channel_requires_a_numbered_tag_sourced_from_limen() {
-        let repo = "LingRan1715/Arke";
+        let repo = "LingRan1715/Limen";
         let current = v("2.0.3-beta.1");
         for bad in [
             "2.0.3-beta",
@@ -2405,7 +2405,7 @@ mod tests {
 
     #[test]
     fn legacy_and_new_clients_choose_only_their_own_signed_transport() {
-        let repo = "LingRan1715/Arke";
+        let repo = "LingRan1715/Limen";
         for (old, target, expected) in [
             ("1.1.6", "1.2.0", "arke"),
             ("1.1.1", "1.3.0", "arke"),

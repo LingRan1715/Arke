@@ -6,20 +6,20 @@
 
 请勿在公开问题、评论、提交记录或截图中公布未修复的漏洞、私人文件、密钥、令牌或完整日志。
 
-- **个人版特有的问题**　先查看[本仓库的安全页面](https://github.com/LingRan1715/Arke/security)。若没有私密报告入口，请先保留复现记录，等维护者提供私密渠道后再发送。请勿把个人版特有的问题提交给原作者。
+- **个人版特有的问题**　先查看[本仓库的安全页面](https://github.com/LingRan1715/Limen/security)。若没有私密报告入口，请先保留复现记录，等维护者提供私密渠道后再发送。请勿把个人版特有的问题提交给原作者。
 - **原版也存在的问题**　确认受影响的原版版本后，按[原项目的安全说明](https://github.com/Koimsurai/Arke/security/policy)联系原作者。
 
 私密报告可注明受影响的版本、Windows 版本、安装方式、窗口是否显示管理员盾牌、最小复现步骤及影响。用测试目录和虚构文件名代替真实数据。提交前检查日志中的账户、网络地址和路径。
 
 ## 下载安装包
 
-个人版发布在 [LingRan1715/Arke 的发布页](https://github.com/LingRan1715/Arke/releases)。请核对仓库所有者与版本。要找原版，请前往 [Koimsurai/Arke 的发布页](https://github.com/Koimsurai/Arke/releases)。
+个人版发布在 [LingRan1715/Limen 的发布页](https://github.com/LingRan1715/Limen/releases)。请核对仓库所有者与版本。要找原版，请前往 [Koimsurai/Arke 的发布页](https://github.com/Koimsurai/Arke/releases)。
 
 个人版使用 Minisign 验证更新，发布时附带 SHA-256 校验值。Windows 的发布者证书是另一套机制，系统可能显示“未知发布者”。来源不明或验证失败的文件请勿运行。
 
 ### 比对文件内容
 
-从 [2.0.4 正式发布页](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4) 下载安装包及同名的 `.sha256` 文件，在下载目录打开 PowerShell。下面的命令只读取这两个文件。旧客户端使用的 `arke-2.0.4-setup.exe` 内容相同，验证时请使用与文件名匹配的校验文件和签名。
+从 [2.0.4 正式发布页](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) 下载安装包及同名的 `.sha256` 文件，在下载目录打开 PowerShell。下面的命令只读取这两个文件。旧客户端使用的 `arke-2.0.4-setup.exe` 内容相同，验证时请使用与文件名匹配的校验文件和签名。
 
 ```powershell
 $file = 'limen-2.0.4-setup.exe'

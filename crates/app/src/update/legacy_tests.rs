@@ -10,7 +10,7 @@ use crate::update_sig::{tests::TestKey, verify_with};
 
 #[test]
 fn a_legacy_client_can_find_both_kinds_and_skip_versions() {
-    let repo = "LingRan1715/Arke";
+    let repo = "LingRan1715/Limen";
     for (installed, target) in [("1.1.6", "1.2.0"), ("1.1.1", "1.3.0")] {
         let current = Version::parse(installed).unwrap();
         let tag = format!("https://github.com/{repo}/releases/tag/v{target}");

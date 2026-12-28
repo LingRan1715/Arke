@@ -1,23 +1,23 @@
 # Limen 更新日志
 
-**[阅读完整的简体中文更新日志](CHANGELOG.zh-CN.md)** · [繁体中文](CHANGELOG.zh-TW.md) · [下载个人版](https://github.com/LingRan1715/Arke/releases/latest) · [返回首页](README.md)
+**[阅读完整的简体中文更新日志](CHANGELOG.zh-CN.md)** · [繁体中文](CHANGELOG.zh-TW.md) · [下载个人版](https://github.com/LingRan1715/Limen/releases/latest) · [返回首页](README.md)
 
 这是 [LingRan1715](https://github.com/LingRan1715) 基于 [Koimsurai/Arke](https://github.com/Koimsurai/Arke) 的个人适配版。个人版从 1.0.0 开始独立编号。0.13.0-rc.1 及更早的记录来自原项目。
 
 | 个人版 | 主要改动 |
 | --- | --- |
-| [2.0.4](https://github.com/LingRan1715/Arke/releases/tag/v2.0.4) | 更名为 Limen，新增独立资料目录、设置导航和恢复工具，改进文件操作、搜索、安装与更新 |
-| [1.1.6](https://github.com/LingRan1715/Arke/releases/tag/v1.1.6) | 修复窗口重新打开时缩到屏幕左上角的问题，自动忽略旧会话里的无效尺寸 |
-| [1.1.5](https://github.com/LingRan1715/Arke/releases/tag/v1.1.5) | 分盘保存搜索索引，优化后台资源占用、右键菜单、文件传输和更新恢复 |
-| [1.1.4](https://github.com/LingRan1715/Arke/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
-| [1.1.3](https://github.com/LingRan1715/Arke/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
-| [1.1.2](https://github.com/LingRan1715/Arke/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
-| [1.1.1](https://github.com/LingRan1715/Arke/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
-| [1.1.0](https://github.com/LingRan1715/Arke/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
-| [1.0.3](https://github.com/LingRan1715/Arke/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
-| [1.0.2](https://github.com/LingRan1715/Arke/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
-| [1.0.1](https://github.com/LingRan1715/Arke/releases/tag/v1.0.1) | 可选的管理员常驻、按账户登录启动、窗口权限标记和外部请求限制 |
-| [1.0.0](https://github.com/LingRan1715/Arke/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
+| [2.0.4](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) | 更名为 Limen，新增独立资料目录、设置导航和恢复工具，改进文件操作、搜索、安装与更新 |
+| [1.1.6](https://github.com/LingRan1715/Limen/releases/tag/v1.1.6) | 修复窗口重新打开时缩到屏幕左上角的问题，自动忽略旧会话里的无效尺寸 |
+| [1.1.5](https://github.com/LingRan1715/Limen/releases/tag/v1.1.5) | 分盘保存搜索索引，优化后台资源占用、右键菜单、文件传输和更新恢复 |
+| [1.1.4](https://github.com/LingRan1715/Limen/releases/tag/v1.1.4) | 修复桌面右键框选、连续右键和反馈日志刷新，改进批量文件操作与多选 |
+| [1.1.3](https://github.com/LingRan1715/Limen/releases/tag/v1.1.3) | 合入上游 v0.14.0-rc.1，支持自定义右键菜单布局、ZIP 编辑与撤销、搜索高亮和独立分组 |
+| [1.1.2](https://github.com/LingRan1715/Limen/releases/tag/v1.1.2) | 修复高权限桌面常驻，恢复安装位置选择，补上旧版迁移提示 |
+| [1.1.1](https://github.com/LingRan1715/Limen/releases/tag/v1.1.1) | 合入上游 v0.13.2，支持多层右键菜单和批量打开文件夹，改进文件传输和更新失败恢复 |
+| [1.1.0](https://github.com/LingRan1715/Limen/releases/tag/v1.1.0) | 统一桌面和窗口菜单，改用普通权限常驻，统一为所有用户安装，移除文件选择窗口接管 |
+| [1.0.3](https://github.com/LingRan1715/Limen/releases/tag/v1.0.3) | 新增可选的 Arke 文件选择窗口，可为 Codex、Chrome 和 Edge 选择文件、文件夹或保存位置 |
+| [1.0.2](https://github.com/LingRan1715/Limen/releases/tag/v1.0.2) | 补全桌面右键和新建菜单，仅接收正式版更新，合入上游列表视图、文件夹视图记忆和文件操作改进 |
+| [1.0.1](https://github.com/LingRan1715/Limen/releases/tag/v1.0.1) | 可选的管理员常驻、按账户登录启动、窗口权限标记和外部请求限制 |
+| [1.0.0](https://github.com/LingRan1715/Limen/releases/tag/v1.0.0) | 桌面右键和“更多选项”子菜单、独立安装项、“关于与更新”及签名更新渠道 |
 
 下方为程序英文界面读取的原始版本数据。中文版请查看[完整中文记录](CHANGELOG.zh-CN.md)。开发者可参考[更新条目格式](.changeset/README.md)。
 
@@ -234,7 +234,7 @@ Find your frequent settings, edit the context menu in place and review each upda
 - More options on the desktop now includes desktop-specific commands such as Open with Code and NVIDIA App when those apps register them.
 - New on the desktop lists the shortcuts, documents, images and archives available through Windows. Shift+right-click still opens the Windows desktop menu.
 - Copy path on the desktop and in folders follows the same preference for plain paths, quotes or forward slashes.
-- About & updates now accepts only signed stable releases from LingRan1715/Arke. The RC and Nightly options are gone. You can still check manually or turn off automatic updates.
+- About & updates now accepts only signed stable releases from LingRan1715/Limen. The RC and Nightly options are gone. You can still check manually or turn off automatic updates.
 - The optional administrator session remains available. Arke checks the Windows account on incoming requests and continues to restrict external operations in elevated sessions.
 - This release integrates Koimsurai/Arke v0.13.0-rc.3. Search supports wildcards such as *.png and report?.docx. Add files to Favorites and hide individual drives or cloud folders in the sidebar.
 - Group by a different column in Details, right-click a group heading to collapse or expand all groups, or press Ctrl+numpad plus to fit all columns. Dates follow Windows regional settings.
@@ -261,7 +261,7 @@ Find your frequent settings, edit the context menu in place and review each upda
 - Based on Koimsurai/Arke v0.13.0-rc.1. This unofficial Windows x64 fork has independent version numbers.
 - Enable desktop context menus in Settings → Integration. More options opens Arke's submenu. Hold Shift while right-clicking to use the Windows menu.
 - Install over the previous integrated build to keep settings. Windows now lists the app and its uninstaller under Installed apps.
-- About links to the lingran branch. Updates are downloaded from LingRan1715/Arke and require the fork's signature.
+- About links to the lingran branch. Updates are downloaded from LingRan1715/Limen and require the fork's signature.
 
 ## 0.12.3 (2026-12-10)
 
