@@ -1,8 +1,8 @@
 # Limen 桌面右键菜单
 
-[LingRan1715/Limen 的 lingran 分支](https://github.com/LingRan1715/Limen/tree/lingran)最初基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序，并为非官方增强版加入独立安装程序和更新签名。沿用原项目的 [AGPL-3.0-only](../LICENSE) 和 [版权声明](../NOTICE)。
+在 **设置 → 组件 → 右键菜单** 中开启桌面菜单，桌面和文件窗口就能共用同一套排序和隐藏偏好。按住 Shift 再右键，可临时打开 Windows 菜单。
 
-正式发行后从[个人版发布页](https://github.com/LingRan1715/Limen/releases)下载以 `-setup.exe` 结尾的 Windows x64 安装包。已有整合版可选择原目录直接升级。请勿同时启用原版和增强版的系统接管功能，2.0.4 将设置、索引和文件夹登记独立存放，同一入口仍应交给一个应用处理。发布页同时提供相应版本的源码、构建说明、校验值和更新签名。
+从 [Limen 发布页](https://github.com/LingRan1715/Limen/releases) 下载 Windows x64 安装包。[从 1.1.6 升级](installation.md#从-116-升级)时可以沿用原安装目录。如果电脑上同时安装了其他文件管理器，同一个系统入口只交给一个应用处理。
 
 ![桌面右键菜单的“更多选项”子菜单示意](../.github/assets/lingran-desktop.svg)
 
@@ -96,3 +96,5 @@ cargo clippy --locked -p arke-app --lib --tests --no-deps -- -D warnings
 - “新建”加载期间或系统菜单读取失败时，仍可新建文件夹和文本文档，同名时自动编号。其他类型交给 Windows 的原命令创建。选择“快捷方式”会打开系统向导，可在向导中取消。
 - 无法定位的混合选择和超大选择只提供安全可用的命令。第三方桌面整理工具可能会先收到右键事件。
 - Limen 由独立维护者发布，不会自动更新到上游发行版。需要回到原版时，先关闭个人版的系统接管并退出，再按[安装指南](installation.md)切换。
+
+LingRan1715 于 2026-12-13 将桌面菜单整合进 Windows 主程序，最初基于 [Koimsurai/Arke v0.13.0-rc.1](https://github.com/Koimsurai/Arke/tree/3f40e8d707e8379b17cb75acae7b71041bde3f3f)。[许可](../LICENSE) · [版权与修改声明](../NOTICE)

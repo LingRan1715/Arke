@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="920" height="386" viewBox="0 0 920 386" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">Arke 桌面增强版的右键菜单示意</title>
+  <title id="title">Limen 桌面右键菜单示意</title>
   <desc id="desc">在桌面选择“更多选项”可展开扩展命令。按住 Shift 再右键可打开 Windows 桌面菜单。</desc>
   <defs>
     <linearGradient id="paper" x2="1" y2=".62">
@@ -44,7 +44,7 @@
         <text x="47" y="67">粘贴</text><text x="247" y="67" fill="#77716d" font-size="15" text-anchor="end">Ctrl+V</text>
         <text x="47" y="108">查看</text><use href="#chevron" x="243" y="97"/>
         <text x="47" y="143">刷新</text><text x="247" y="143" fill="#77716d" font-size="15" text-anchor="end">F5</text>
-        <text x="47" y="186">在 Arke 中打开桌面</text>
+        <text x="47" y="186">在 Limen 中打开桌面</text>
         <text x="47" y="221">在终端中打开</text>
         <text x="47" y="255">显示设置</text>
         <rect x="6" y="271" width="256" height="34" rx="8" fill="#ffebdd"/>

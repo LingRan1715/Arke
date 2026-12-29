@@ -23,13 +23,13 @@
 
 ## 2.0.4 (2026-12-28)
 
-From Arke Desktop Enhanced 1.1.6 to Limen 2.0.4
+Upgrading from 1.1.6 to Limen 2.0.4
 
-This personal edition has a new name and icon. Keep using tabs and split panes to organize files, or save a layout as a workspace. Here are the changes to look for when coming directly from 1.1.6.
+Keep using tabs and split panes to organize files, or save a layout as a workspace. Here are the changes to look for when coming directly from 1.1.6.
 
 ### Upgrade notes
 
-- **Bring your settings** Check the source before copying an older profile, especially if both editions used it. Limen keeps its own settings directory and leaves the original data in place.
+- **Bring your settings** Check the source before copying an older profile, especially if you used several versions on this PC. Limen keeps its own settings directory and leaves the original data in place.
 - **Review Windows integration** Confirm login startup, folder handling, Win+E and desktop menus separately. Set up external commands and connection credentials again as needed.
 - **Find the app** Search Start for Limen. An upgrade keeps the existing installation path, which may still include Arke. Only the Windows x64 installer is distributed.
 

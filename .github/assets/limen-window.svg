@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="676" viewBox="0 0 1200 676" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Limen 文件窗口示意图</title>
+  <desc id="desc">打开旅行相册和待分享两个标签，在文件列表里选择灯塔照片，右侧预览图片和详细信息。</desc>
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".82">
+      <stop stop-color="#a6c9fb"/><stop offset=".48" stop-color="#d9e4fb"/><stop offset="1" stop-color="#ffddbb"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#5966b0"/><stop offset=".45" stop-color="#ec9c9b"/><stop offset=".68" stop-color="#ffcb89"/><stop offset="1" stop-color="#fe927e"/>
+    </linearGradient>
+    <linearGradient id="sea" x2=".1" y2="1">
+      <stop stop-color="#8d8cbd"/><stop offset=".42" stop-color="#586c9f"/><stop offset="1" stop-color="#294676"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".5">
+      <stop stop-color="#e2ecfa"/><stop offset="1" stop-color="#fbf5f1"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="17" flood-color="#243861" flood-opacity=".24"/>
+    </filter>
+    <clipPath id="frame"><rect width="1200" height="676" rx="23"/></clipPath>
+    <clipPath id="photo"><rect width="308" height="280" rx="8"/></clipPath>
+    <g id="folder">
+      <path fill="#e89d23" d="M0 2Q0 0 2 0H8L11 3H21Q23 3 23 5V16H0Z"/>
+      <rect y="5" width="23" height="13" fill="#f9c858" rx="2"/>
+    </g>
+    <g id="photoIcon">
+      <rect width="22" height="18" rx="3" fill="#d8a6e5"/>
+      <circle cx="15.7" cy="5" r="2" fill="#a558a4"/>
+      <path d="M0 13L7 6.5 13 12 17 9 22 14V15Q22 18 19 18H3Q0 18 0 15Z" fill="#9f559f"/>
+    </g>
+    <g id="doc"><path fill="#a1c8fb" d="M2 0H14L20 6V21H2Z"/><path d="M14 0V6H20M6 10H16M6 14H16" stroke="#407bd7" stroke-width="2" fill="none"/></g>
+    <g id="pc"><rect width="22" height="14" rx="2" fill="#4ab7df"/><path fill="none" stroke="#157cac" stroke-width="2" d="M0 13H22M11 14V18M5 18H17"/></g>
+    <g id="down"><path d="M11 0V13M5 7L11 13 17 7" fill="none" stroke="#218947" stroke-width="3"/><rect y="15" width="22" height="5" rx="1" fill="#77be89"/></g>
+    <g id="tool" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0H14M7 -7V7M49 -6H59M49 0H63M49 6H55M93 -6H109M93 0H109M93 6H109"/>
+      <rect x="139" y="-8" width="20" height="16" rx="2"/><path d="M152 -8V8"/>
+    </g>
+    <style>
+      text{font:16px "Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#1a2b40}
+      .hint{font-size:14px;fill:#57667b}.key{font-weight:600}.nav{font-size:15px}.blue{fill:#0667be}.white{fill:#fcfdff}
+      .rule{stroke:#d5dee9;fill:none}.line{fill:none;stroke:#46556a;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+    </style>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="676" fill="url(#paper)"/>
+    <path d="M0 460Q380 -30 1200 0V310L0 720Z" fill="#fff" opacity=".25"/>
+    <path d="M0 610Q720 700 1200 180V676H0Z" fill="#a388d8" opacity=".17"/>
+    <rect x="55" y="44" width="1090" height="588" rx="14" fill="url(#glass)" stroke="#ffffff" filter="url(#shadow)"/>
+    <g transform="translate(75 60) scale(.17)"><rect width="128" height="128" rx="24" fill="#000"/><path id="el" fill="#fff" d="M30 14H34A6 6 0 0 1 40 20V92A6 6 0 0 0 46 98H70A6 6 0 0 1 76 104V108A6 6 0 0 1 70 114H46A22 22 0 0 1 24 92V20A6 6 0 0 1 30 14Z"/><use xlink:href="#el" transform="rotate(180 64 64)"/></g>
+    <g class="line">
+      <path d="M124 71H140M131 64L124 71 131 78M168 71H184M177 64L184 71 177 78"/>
+      <path d="M229 69A8 8 0 1 0 228 76M229 63V69H223"/>
+      <rect x="262" y="63" width="19" height="16" rx="2"/><path d="M269 64V79M1009 71H1022M1101 65L1113 77M1101 77L1113 65"/>
+      <rect x="1056" y="65" width="12" height="12" rx="2"/>
+    </g>
+    <rect x="410" y="53" width="383" height="36" rx="9" fill="#364866" opacity=".065"/>
+    <g class="line"><circle cx="432" cy="70" r="6"/><path d="M436 74L441 79"/></g>
+    <text x="453" y="77" class="hint">搜索 旅行相册</text>
+    <!-- Sidebar and tabs -->
+    <path class="line" d="M81 121L90 113 99 121M84 119V129H96V119"/>
+    <text x="111" y="127">主页</text>
+    <path class="rule" d="M77 147H258M77 373H258"/>
+    <text x="82" y="180" class="key">收藏夹</text>
+    <use xlink:href="#pc" x="98" y="204"/><use xlink:href="#down" x="193" y="203"/>
+    <use xlink:href="#doc" x="98" y="274"/><use xlink:href="#photoIcon" x="193" y="276"/>
+    <g text-anchor="middle"><text x="109" y="247" class="nav">桌面</text><text x="204" y="247" class="nav">下载</text>
+      <text x="109" y="318" class="nav">文档</text><text x="204" y="318" class="nav">图片</text></g>
+    <text x="82" y="407" class="key">此电脑</text>
+    <rect x="84" y="434" width="21" height="14" rx="3" fill="#647c97"/><path d="M88 442H100" stroke="#eff4fa" stroke-width="2"/>
+    <text x="117" y="447" class="nav">本地磁盘 (C:)</text>
+    <rect x="117" y="460" width="129" height="4" rx="2" fill="#cbd6e5"/><rect x="117" y="460" width="72" height="4" rx="2" fill="#0070c6"/>
+    <g class="line"><path d="M82 594H101M82 602H101"/><circle cx="88" cy="594" r="2.6" fill="#edf4fa"/><circle cx="96" cy="602" r="2.6" fill="#edf4fa"/></g>
+    <text x="115" y="604" class="nav">设置</text>
+    <rect x="285" y="102" width="198" height="38" rx="8" class="white" stroke="#d5dee9"/>
+    <use xlink:href="#folder" x="299" y="112"/><text x="334" y="127" class="key">旅行相册</text>
+    <use xlink:href="#folder" x="505" y="112"/><text x="539" y="127">待分享</text>
+    <path class="line" d="M455 117L464 126M455 126L464 117M684 121H698M691 114V128"/>
+    <rect x="276" y="151" width="862" height="474" rx="10" class="white" stroke="#d1dbe7"/>
+    <rect x="325" y="163" width="595" height="37" rx="7" fill="#edf1f6"/>
+    <path class="line" d="M303 189V174M296 181L303 174 310 181M403 177L408 182 403 187"/>
+    <text x="349" y="188" class="nav">图片</text><text x="426" y="188" class="key">旅行相册</text>
+    <use xlink:href="#tool" x="949" y="181" color="#46556a"/>
+    <path class="rule" d="M276 211H1138M791 211V624M277 254H791"/>
+    <text x="305" y="238" class="hint">名称</text><text x="565" y="238" class="hint">修改时间</text><text x="735" y="238" class="hint">大小</text>
+    <rect x="285" y="393" width="497" height="43" rx="6" fill="#d7eaff"/><rect x="285" y="402" width="4" height="25" rx="2" fill="#0667be"/>
+
+    <use xlink:href="#folder" x="305" y="268"/><text x="340" y="282">原片</text>
+    <text x="565" y="282" class="hint">12/08 17:53</text>
+    <use xlink:href="#folder" x="305" y="314"/><text x="340" y="328">精选</text>
+    <text x="565" y="328" class="hint">12/08 17:50</text>
+    <use xlink:href="#photoIcon" x="305" y="360"/><text x="340" y="374">晨雾.jpg</text>
+    <text x="565" y="374" class="hint">12/08 07:43</text><text x="765" y="374" text-anchor="end" class="hint">2.7 MB</text>
+    <use xlink:href="#photoIcon" x="305" y="406"/><text x="340" y="420" class="key blue">海岸灯塔.jpg</text>
+    <text x="565" y="420" class="hint">12/08 17:22</text><text x="765" y="420" text-anchor="end" class="hint">3.2 MB</text>
+    <use xlink:href="#photoIcon" x="305" y="452"/><text x="340" y="466">晚霞.jpg</text>
+    <text x="565" y="466" class="hint">12/08 17:43</text><text x="765" y="466" text-anchor="end" class="hint">4.1 MB</text>
+    <use xlink:href="#photoIcon" x="305" y="498"/><text x="340" y="512">岛屿.jpg</text>
+    <text x="565" y="512" class="hint">12/08 11:47</text><text x="765" y="512" text-anchor="end" class="hint">2.5 MB</text>
+    <use xlink:href="#doc" x="305" y="544"/><text x="340" y="558">路线.md</text>
+    <text x="565" y="558" class="hint">12/08 06:30</text><text x="765" y="558" text-anchor="end" class="hint">8 KB</text>
+    <use xlink:href="#doc" x="305" y="590"/><text x="340" y="604">拍摄清单.txt</text>
+    <text x="565" y="604" class="hint">12/08 06:16</text><text x="765" y="604" text-anchor="end" class="hint">2 KB</text>
+    <g transform="translate(810 231)" clip-path="url(#photo)">
+      <rect width="308" height="280" fill="url(#sky)"/>
+      <circle cx="102" cy="127" r="51" fill="#ffdfab" opacity=".22"/>
+      <circle cx="102" cy="127" r="30" fill="#fff2bf"/>
+      <path fill="#ffe9d5" opacity=".45" d="M0 82Q26 79 41 88L103 92H0ZM308 56Q269 55 247 64L170 69H308ZM0 117L89 120H0Z"/>
+      <path fill="#ac7f9b" d="M0 122L23 127 51 147 86 151 111 162 162 168 189 159 217 157 274 125 308 131V180H0Z"/>
+      <path fill="#646396" d="M0 137L58 158 79 158 126 175H0ZM149 174L221 152 308 135V184Z"/>
+      <rect y="173" width="308" height="107" fill="url(#sea)"/>
+      <path fill="#ffa897" d="M26 173H173L117 179 145 183 90 187 136 192 105 195 149 201 70 205 124 209 50 210 81 204 55 200 84 195 34 192 75 189 58 184 104 180Z"/>
+      <path stroke="#ffdeae" stroke-width="2" d="M63 175H137M97 181H120M70 189H103M77 198H129M64 207H88M92 216H132M72 222H94M46 237H66"/>
+      <path fill="#313958" d="M308 142L279 145 254 165 185 169 154 194 173 205 202 210 135 237 99 280H308Z"/>
+      <path fill="#202943" d="M308 168L241 184 217 224 167 237 199 226 231 236 145 250 119 280H308Z"/>
+      <path fill="#bd6665" d="M308 139L259 159 188 164 149 196 195 180 243 176ZM104 280L124 247 155 230 195 223 140 249Z"/>
+      <path fill="#fff0cc" d="M211 102H225L232 164H203Z"/>
+      <path fill="#e05b51" d="M209 116H227L228 127H207ZM206 141H229L231 151H205Z"/>
+      <path fill="#392d56" opacity=".28" d="M219 102H225L232 164H220Z"/>
+      <path fill="#253155" d="M205 89L218 78 231 89ZM208 89H228V101H208ZM202 101H234V105H202ZM214 154H220V164H214Z"/>
+      <path fill="#ffda87" d="M211 91H216V99H211ZM218 91H225V99H218Z"/>
+      <path stroke="#303357" stroke-width="2" fill="none" d="M218 81V74M39 57Q47 57 51 63Q54 56 62 55M75 47Q81 46 84 51Q87 46 92 45M143 82Q148 81 151 85Q154 80 159 80"/>
+    </g>
+    <text x="810" y="549" class="key">海岸灯塔.jpg</text>
+    <text x="810" y="578" class="hint">JPEG 图像　·　3840 × 2160　·　3.2 MB</text>
+  </g>
+</svg>
