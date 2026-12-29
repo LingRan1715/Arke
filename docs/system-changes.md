@@ -1,6 +1,6 @@
 # Limen 会对系统做哪些改动
 
-[个人版安装指南](installation.md) · [桌面菜单](desktop-menu.md) · [权限与迁移](admin-preview.md) · [安全说明](../SECURITY.md)
+[个人版安装指南](installation.md) · [桌面菜单](desktop-menu.md) · [权限与迁移](admin-preview.md) · [安全说明](../.github/SECURITY.md)
 
 以下说明针对 LingRan1715 的 Windows x64 个人版。1.1.0 统一为所有用户安装，按账户保留系统集成设置。**只想使用桌面菜单，普通权限即可。**
 

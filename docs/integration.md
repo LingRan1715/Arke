@@ -272,4 +272,4 @@ $request = @{ v = 1; cmd = 'open'; path = 'D:\Work'; new_tab = $true } | Convert
 limen.exe --api $request
 ```
 
-[返回首页](../README.md) · [运行权限与升级迁移](admin-preview.md) · [更多开发说明](../CONTRIBUTING.md)
+[返回首页](../README.md) · [运行权限与升级迁移](admin-preview.md) · [更多开发说明](../.github/CONTRIBUTING.md)

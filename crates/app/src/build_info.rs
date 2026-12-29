@@ -25,7 +25,8 @@ const THIRD_PARTY_LICENSES: &[u8] =
 /// The third-party material that isn't a crate (the Unicode CLDR pinyin readings, design
 /// references), with its licenses where they apply (Settings › About › Licenses, before the
 /// crates').
-pub(crate) const THIRD_PARTY_NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
+pub(crate) const THIRD_PARTY_NOTICES: &str =
+    include_str!("../../../docs/legal/THIRD_PARTY_NOTICES.md");
 
 /// What Settings › About › Licenses shows: Arke's notice and license, the third-party notices, then
 /// every crate's license text.

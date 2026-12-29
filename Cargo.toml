@@ -83,7 +83,7 @@ memmap2 = "0.9"
 # the key too); already in the build through accesskit. `default-hasher`: arke-core's maps use the
 # crate's own hasher, also where nothing else in the build turns it on (Linux)
 hashbrown = { version = "0.16", default-features = false, features = ["default-hasher"] }
-# Fuzzy matching (Helix's engine). MPL-2.0, used unmodified; see THIRD_PARTY_NOTICES.md
+# Fuzzy matching (Helix's engine). MPL-2.0, used unmodified; see docs/legal/THIRD_PARTY_NOTICES.md
 nucleo = "0.5"
 # Archive support: zip, tar and .tar.gz. Every method 7-Zip, WinRAR and Bandizip write into a zip
 # (#341), and passwords: ZipCrypto and AES (#346). Not the crate's zstd: that is the C library

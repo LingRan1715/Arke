@@ -983,10 +983,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Only this bundled copy checks the destination. Never probe it by running a file there.
 Source: "{#SourceExe}"; DestName: "arke-setup-check.exe"; Flags: dontcopy
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\TRADEMARK.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\legal\TRADEMARK.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\legal\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\legal\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\desktop-menu.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\admin-preview.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\limen-recovery.md"; DestDir: "{app}"; Flags: ignoreversion

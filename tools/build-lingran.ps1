@@ -15,7 +15,7 @@ catch { Write-Warning 'Arke debug cache check unavailable. Continuing packaging.
 
 $manifest = Get-Content -LiteralPath 'Cargo.toml' -Raw
 $version = [regex]::Match($manifest, '(?m)^version = "(\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?)"').Groups[1].Value
-$repo = [regex]::Match((Get-Content -LiteralPath 'release.toml' -Raw), '(?m)^repo = "([^"]+)"').Groups[1].Value
+$repo = [regex]::Match((Get-Content -LiteralPath 'tools/release/release.toml' -Raw), '(?m)^repo = "([^"]+)"').Groups[1].Value
 if (!$version -or !$repo) { throw 'Missing version or release repository' }
 
 $env:ARKE_VERSION = $version

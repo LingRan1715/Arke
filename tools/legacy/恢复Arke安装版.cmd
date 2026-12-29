@@ -6,7 +6,7 @@ if not "%~1"=="" if not defined ARKE_CHECK_ONLY exit /b 2
 if not "%~2"=="" exit /b 2
 set "PSDIR=%SystemRoot%\System32"
 if exist "%SystemRoot%\Sysnative\WindowsPowerShell\v1.0\powershell.exe" set "PSDIR=%SystemRoot%\Sysnative"
-"%PSDIR%\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%~dp0tools\switch-arke.ps1" -Mode Installed %ARKE_CHECK_ONLY%
+"%PSDIR%\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%~dp0..\switch-arke.ps1" -Mode Installed %ARKE_CHECK_ONLY%
 if errorlevel 1 (
     if not defined ARKE_CHECK_ONLY pause
     exit /b 1

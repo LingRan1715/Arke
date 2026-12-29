@@ -31,8 +31,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths-ignore:
       - "README*.md"
-      - CONTRIBUTING.md
-      - SECURITY.md
+      - .github/CONTRIBUTING.md
+      - .github/SECURITY.md
       - ".github/assets/**"
       - ".github/ISSUE_TEMPLATE/**"
       - ".changeset/**"

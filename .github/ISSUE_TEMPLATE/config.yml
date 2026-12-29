@@ -14,5 +14,5 @@ contact_links:
     url: https://github.com/LingRan1715/Limen/blob/lingran/docs/integration.md
     about: 查询普通会话的接口、命令示例以及管理员模式限制。
   - name: 安全问题
-    url: https://github.com/LingRan1715/Limen/blob/lingran/SECURITY.md
+    url: https://github.com/LingRan1715/Limen/blob/lingran/.github/SECURITY.md
     about: 查看下载验证与私密报告说明。请勿公开漏洞细节。

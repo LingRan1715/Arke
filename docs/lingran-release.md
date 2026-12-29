@@ -47,7 +47,7 @@
 pwsh -NoProfile -File .\tools\build-lingran.ps1 -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-构建脚本读取 Cargo.toml 的项目版本和 release.toml 的更新仓库。主程序和恢复工具封装在同一个安装包内。dist 目录只输出安装包和内容相同的旧客户端兼容文件。从干净的 Git 检出目录构建时还会嵌入提交号，并用 git archive 打包该提交的源码。直接解压源码包也能编译，无需 Git 历史、签名私钥或 GitHub 登录。构建不会上传文件。实际运行请按[安装版测试流程](installation.md#项目安装版测试)在断网测试机验证。
+构建脚本读取 Cargo.toml 的项目版本和 [发布配置](../tools/release/release.toml) 中的更新仓库。主程序和恢复工具封装在同一个安装包内。dist 目录只输出安装包和内容相同的旧客户端兼容文件。从干净的 Git 检出目录构建时还会嵌入提交号，并用 git archive 打包该提交的源码。直接解压源码包也能编译，无需 Git 历史、签名私钥或 GitHub 登录。构建不会上传文件。实际运行请按[安装版测试流程](installation.md#项目安装版测试)在断网测试机验证。
 
 复制发布文件前，脚本会核对两份程序的版本、产品名、作者与原始文件名。主程序的原始文件名应为 `limen.exe`，恢复工具应为 `limen-recovery.exe`，文件说明分别是 **Limen** 和 **Limen Recovery**。两者使用同一套黑白图标。此检查用于发现版本混用和放错文件，发布时仍须按下文完成签名验证。
 
@@ -83,7 +83,7 @@ git config --local arke.autoCleanDebugCache true
 
 依赖签名日志附件的旧客户端在升级前可能无法显示完整说明，可打开发布页查看。升级后的日志来自程序内置内容。GitHub API 限流时，依赖单独校验文件的旧版备用下载流程可能失败，可稍后重试或从发布页手动下载安装包。
 
-签名前要复查 [NOTICE](../NOTICE)、[原作商标说明](../TRADEMARK.md)、对应源码和兼容命名的适用性。仓库内保留的上游打包入口不负责 Limen 正式发布。开发测试使用临时测试密钥和合成内容，禁止用正式密钥制作测试签名。
+签名前要复查 [NOTICE](../NOTICE)、[原作商标说明](legal/TRADEMARK.md)、对应源码和兼容命名的适用性。仓库内保留的上游打包入口不负责 Limen 正式发布。开发测试使用临时测试密钥和合成内容，禁止用正式密钥制作测试签名。
 
 ## 验证与发布
 
@@ -91,7 +91,7 @@ git config --local arke.autoCleanDebugCache true
 - 首次使用且没有配置的 Beta 构建默认选择 Beta。已有普通配置缺少有效选项时默认稳定版，导入备份不会更改当前选择。未发布的本地测试包只能手动安装，选择通道本身不会触发安装。
 - 两个通道只从 `LingRan1715/Limen` 的 GitHub Releases 获取相应版本。更新程序会核对下载文件的内容、文件名和版本号。两个通道都只使用 `-setup.exe`。更新签名为 Minisign 签名，与 Windows 的 Authenticode 发布者证书分开。Windows 可能提示未知发布者。
 - 用 `Get-FileHash -Algorithm SHA256 -LiteralPath '安装包路径'` 与发布正文中的校验值比对。用可信副本中 [更新公钥列表](../crates/app/src/update_sig.rs)中的相应公钥和同名 `.minisig` 文件执行 `minisign -Vm 文件名 -P 公钥`，检查签名内的文件名及版本号。
-- 维护者发版时同步更新工作区版本、Cargo.lock、三份更新日志和修改声明，提交并验证源码后再构建。更新软件依赖时按 [CONTRIBUTING.md](../CONTRIBUTING.md) 重新生成第三方许可文本。
+- 维护者发版时同步更新工作区版本、Cargo.lock、三份更新日志和修改声明，提交并验证源码后再构建。更新软件依赖时按 [CONTRIBUTING.md](../.github/CONTRIBUTING.md) 重新生成第三方许可文本。
 - 每次推送版本更新时，同步核对 [README.md](../README.md) 顶部的版本状态，写明最新版本号、日期、主要变化和使用入口，并核对发布页及完整更新日志链接。首页只保留最近一版的日志，历史版本保留在更新日志中。
 - 用 `cargo build --locked -p xtask` 构建签名工具。维护者的 Windows 账户已保存本机更新密钥时，依次运行 `.\target\debug\xtask.exe sign-check --local-key` 和 `.\target\debug\xtask.exe sign-windows --local-key`。工具在本机核对密钥，为安装包、兼容安装包、源码及更新说明签名并验证，不上传文件。
 - 使用原有签名环境时省略 `--local-key`，仅在签名进程中提供匹配的 `MINISIGN_SECRET_KEY`。不要把私钥、令牌或本机设置放进构建、源码包或发布附件中。

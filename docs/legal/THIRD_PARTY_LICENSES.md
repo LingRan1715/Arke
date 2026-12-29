@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Limen is a modified version of Arke under the [AGPL-3.0](LICENSE).
+Limen is a modified version of Arke under the [AGPL-3.0](https://github.com/LingRan1715/Limen/blob/lingran/LICENSE).
 This file lists the open-source crates in `limen.exe` and their license texts.
 The Windows recovery tool uses a subset of these dependencies.
 `cargo xtask licenses` generates this file with [cargo-about](https://github.com/EmbarkStudios/cargo-about).

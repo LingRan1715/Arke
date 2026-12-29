@@ -56,7 +56,7 @@ WNET_OPEN_ENUM_USAGE = "WNET_OPEN_ENUM_USAGE"
 # THIRD_PARTY_LICENSES.md is generated and quotes license texts and crate names verbatim
 extend-exclude = [
   "Cargo.lock",
-  "THIRD_PARTY_LICENSES.md",
+  "docs/legal/THIRD_PARTY_LICENSES.md",
   # Pinyin readings of Chinese characters (#217), not English words
   "crates/core/data/pinyin.txt",
   "crates/core/data/pinyin-more.txt",

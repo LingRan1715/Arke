@@ -1,6 +1,6 @@
 # 安装 Limen 和从旧版升级
 
-Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4 正式安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [发布页及对应源码](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) · [签名校验](../SECURITY.md)
+Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4 正式安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [发布页及对应源码](https://github.com/LingRan1715/Limen/releases/tag/v2.0.4) · [签名校验](../.github/SECURITY.md)
 
 > **已安装 2.0.4 的用户请注意**　仓库已更名为 Limen。2.0.4 会校验旧仓库地址，无法自动安装下一版。现在无需重装。新版发布后，请从 [Limen 发布页](https://github.com/LingRan1715/Limen/releases/latest) 下载新版的 Windows x64 安装包，沿用原目录手动升级一次。此后即可继续在应用内更新。
 
@@ -47,13 +47,13 @@ Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4
 
 旧快捷方式使用 `--select "C:\示例\说明.txt"` 时，Limen 打开文件所在的目录，选中该文件。用同一参数指定文件夹或 ZIP 时，也会在上级目录中选中目标。请使用绝对路径。需要更新任务栏图标时，可从开始菜单找到 Limen，重新固定到任务栏。
 
-个人版支持 Windows 10 / 11 x64，系统内部版本号至少为 17763。从 2.0.3-beta.1 起只提供安装版。在发布页下载 `limen-版本号-setup.exe` 即可。`arke-` 开头的同版安装包供旧版更新器使用。需要验证下载时，请按[安全说明](../SECURITY.md)核对发布正文中的校验值和同名的 `.minisig` 签名。对应源码可从发布页的 Source code 下载。
+个人版支持 Windows 10 / 11 x64，系统内部版本号至少为 17763。从 2.0.3-beta.1 起只提供安装版。在发布页下载 `limen-版本号-setup.exe` 即可。`arke-` 开头的同版安装包供旧版更新器使用。需要验证下载时，请按[安全说明](../.github/SECURITY.md)核对发布正文中的校验值和同名的 `.minisig` 签名。对应源码可从发布页的 Source code 下载。
 
 ### 项目安装版测试
 
 测试使用与交付相同的安装包。先核对断网测试机的身份和备份，再运行安装器。自动验收可以隔离用户配置，须核对 Windows 安装记录、开始菜单目标和实际进程路径，并确认“权限与服务”显示为所有用户安装。不能在程序旁建立 `data` 目录或只替换主程序。
 
-日常测试时双击“启动 Limen 测试机”，进入桌面后在开始菜单点击 Limen。原常规偏好保留。旧版临时切换会话仅保留[恢复安装版](../恢复Arke安装版.cmd)的入口。
+日常测试时双击“启动 Limen 测试机”，进入桌面后在开始菜单点击 Limen。原常规偏好保留。旧版临时切换会话仅保留[恢复安装版](../tools/legacy/恢复Arke安装版.cmd)的入口。
 
 本地使用 `tools/build-lingran.ps1` 构建。旧版 Windows 沙盒样本生成器已停用。上游的单文件打包、夜间构建、双程序性能对比、调试窗口截图及无障碍扫描不用于 Limen。需要运行界面时，在断网测试机上核对同版安装包、用已安装窗口采集截图和无障碍信息。性能对比每次安装一版，保留相同输入与测试条件。
 
@@ -89,4 +89,4 @@ Limen 是基于 Arke 修改的独立 Windows x64 文件管理器。[下载 2.0.4
 
 ## 继续阅读
 
-[功能列表](features.md) · [键盘操作](keyboard.md) · [搜索示例](search.md) · [系统改动与卸载](system-changes.md) · [反馈与开发](../CONTRIBUTING.md) · [授权与署名](../NOTICE)
+[功能列表](features.md) · [键盘操作](keyboard.md) · [搜索示例](search.md) · [系统改动与卸载](system-changes.md) · [反馈与开发](../.github/CONTRIBUTING.md) · [授权与署名](../NOTICE)

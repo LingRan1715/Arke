@@ -1,6 +1,6 @@
 # Limen 常见问题
 
-[文档导航](../README.md#文档导航) · [安装与使用](installation.md) · [快捷键](keyboard.md) · [反馈问题](../CONTRIBUTING.md)
+[文档导航](../README.md#文档导航) · [安装与使用](installation.md) · [快捷键](keyboard.md) · [反馈问题](../.github/CONTRIBUTING.md)
 
 本页对应当前分支。已安装版本包含哪些改动，请查[中文更新日志](../CHANGELOG.zh-CN.md)。
 

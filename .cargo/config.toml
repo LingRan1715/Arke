@@ -6,7 +6,7 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [alias]
 # Exercise Limen through the Windows installer on the isolated test VM.
 lint = "clippy --workspace --all-targets -- -D warnings"
-# Release tooling: changesets, versioning, packaging, publishing (see CONTRIBUTING.md)
+# Release tooling: changesets, versioning, packaging, publishing (see .github/CONTRIBUTING.md)
 xtask = "run -q -p xtask --"
 
 # Versions published less than a week ago are skipped when resolving (unless already in

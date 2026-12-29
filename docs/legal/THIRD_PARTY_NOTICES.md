@@ -22,8 +22,8 @@ gpui-pre) and at <https://www.apache.org/licenses/LICENSE-2.0>
 - License: Mozilla Public License 2.0
 - Source: <https://github.com/helix-editor/nucleo>
 
-Arke uses nucleo from crates.io and a modified [nucleo-matcher 0.3.1](third_party/nucleo-matcher/)
-for fuzzy matching. The [local patch](third_party/README.md#nucleo-matcher-031) fixes matches
+Arke uses nucleo from crates.io and a modified [nucleo-matcher 0.3.1](../../third_party/nucleo-matcher/)
+for fuzzy matching. The [local patch](../../third_party/README.md#nucleo-matcher-031) fixes matches
 at the end of non-ASCII names. The modified files remain available under MPL-2.0.
 
 ## Unicode CLDR pinyin readings (data)

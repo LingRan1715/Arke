@@ -1,6 +1,6 @@
 # Arke name and logo
 
-Arke's code is free software under the [AGPL-3.0](LICENSE). The license covers the code, not the
+Arke's code is free software under the [AGPL-3.0](https://github.com/LingRan1715/Limen/blob/lingran/LICENSE). The license covers the code, not the
 name "Arke" or the Arke logo. This page says when you can use them.
 
 You can, without asking:

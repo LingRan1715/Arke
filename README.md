@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe"><strong>下载 Limen 2.0.4 · Windows x64</strong></a> ·
   <a href="https://github.com/LingRan1715/Limen/releases/tag/v2.0.4">正式发布页</a> ·
-  <a href="SECURITY.md">验证下载</a>
+  <a href=".github/SECURITY.md">验证下载</a>
 </p>
 
 > **已安装 2.0.4 的用户请注意**　仓库已更名为 Limen。2.0.4 会校验旧仓库地址，无法自动安装下一版。现在无需重装。新版发布后，请从 [Limen 发布页](https://github.com/LingRan1715/Limen/releases/latest) 下载新版的 Windows x64 安装包，沿用原目录手动升级一次。此后即可继续在应用内更新。
@@ -56,7 +56,7 @@ Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan
 
 | 需要什么 | 去哪里找 |
 | --- | --- |
-| 已正式发布的版本 | [个人版发布记录](https://github.com/LingRan1715/Limen/releases) · [下载校验](SECURITY.md) |
+| 已正式发布的版本 | [个人版发布记录](https://github.com/LingRan1715/Limen/releases) · [下载校验](.github/SECURITY.md) |
 | 2.0.4 正式版 | [安装包](https://github.com/LingRan1715/Limen/releases/download/v2.0.4/limen-2.0.4-setup.exe) · [对应源码](https://github.com/LingRan1715/Limen/archive/refs/tags/v2.0.4.zip) |
 | 本地构建 | [构建与验证](docs/lingran-release.md) · [源码架构](docs/architecture.md) |
 | 原作 | [Koimsurai 的发布页](https://github.com/Koimsurai/Arke/releases) |
@@ -69,7 +69,7 @@ Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan
 | --- | --- |
 | 日常操作 | [功能一览](docs/features.md) · [快捷键](docs/keyboard.md) · [搜索语法](docs/search.md) · [初次设置](docs/onboarding-presets.md) · [工作区、标签与文件操作](docs/workspaces-and-files.md) |
 | 系统集成 | [桌面菜单](docs/desktop-menu.md) · [权限与迁移](docs/admin-preview.md) · [系统改动与卸载](docs/system-changes.md) · [搜索索引](docs/change-journal.md) · [独立恢复工具](docs/limen-recovery.md) |
-| 安全与反馈 | [下载验证和安全问题](SECURITY.md) · [问题反馈与参与开发](CONTRIBUTING.md) · [功能边界](docs/what-arke-wont-do.md) |
+| 安全与反馈 | [下载验证和安全问题](.github/SECURITY.md) · [问题反馈与参与开发](.github/CONTRIBUTING.md) · [功能边界](docs/what-arke-wont-do.md) |
 | 开发与发布 | [文件结构](#项目文件结构) · [源码架构](docs/architecture.md) · [构建和更新](docs/lingran-release.md) · [界面设计](docs/design.md) · [程序接口](docs/integration.md) · [性能测量](docs/benchmarks.md) |
 
 `lingran` 是个人版的默认分支。`main` 保留原版代码，方便对照和跟进上游。[隔离桌面实验](tools/shell-lab/README.md)独立于日常程序。
@@ -77,33 +77,27 @@ Limen 原名 Arke 桌面增强版，是 [LingRan1715](https://github.com/LingRan
 ## 项目文件结构
 
 ```text
-Arke/
-├── .github/                  GitHub 工作流、问题模板和图片
-├── crates/                   Limen 程序及独立恢复工具源码
-├── docs/                     中文文档
+Limen/
+├── .github/                  问题模板、开发与安全指南、工作流
+├── crates/                   文件管理器和恢复工具源码
+├── docs/
 │   ├── installation.md       安装与使用指南
 │   ├── features.md           功能介绍
 │   ├── keyboard.md           快捷键说明
 │   ├── desktop-menu.md       桌面右键菜单
-│   ├── admin-preview.md      权限与旧版迁移
-│   └── ...
+│   └── legal/                商标说明、第三方声明和许可原文
 ├── installer/                Windows 安装脚本和界面素材
 ├── packaging/                原项目的 Linux 打包文件
 ├── third_party/              第三方依赖及补丁
-├── tools/                    开发、测试和打包工具
-│   ├── build-lingran.ps1     个人版打包脚本
-│   └── ...
-├── README.md                 项目首页与使用入口
-├── CHANGELOG.md              默认更新日志
-├── CHANGELOG.zh-CN.md        简体中文更新日志
-├── CHANGELOG.zh-TW.md        繁体中文更新日志
-├── CONTRIBUTING.md           问题反馈与开发指南
-├── SECURITY.md               安全说明与下载验证
+├── tools/
+│   ├── build-lingran.ps1     Windows 安装包构建脚本
+│   ├── release/              更新仓库配置、许可生成配置和模板
+│   └── legacy/               旧版 Arke 测试会话的兼容脚本
+├── CHANGELOG*.md             三种语言的更新日志，保留旧版访问路径
+├── Cargo.toml                Rust 工作区和项目版本
 ├── LICENSE                   AGPL-3.0 许可证原文
 ├── NOTICE                    版权与修改声明
-├── THIRD_PARTY_LICENSES.md   第三方许可证原文
-├── THIRD_PARTY_NOTICES.md    第三方声明
-└── ...                       其他工程配置
+└── README.md                 项目首页与使用入口
 ```
 
 ## 致谢与许可
@@ -112,4 +106,4 @@ Arke/
 
 原作版权 © 2026 Koimsurai。个人版修改由 LingRan1715 完成，沿用 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE)。
 
-[原项目](https://github.com/Koimsurai/Arke) · [版权与修改声明](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [依赖许可原文](THIRD_PARTY_LICENSES.md)
+[原项目](https://github.com/Koimsurai/Arke) · [版权与修改声明](NOTICE) · [第三方声明](docs/legal/THIRD_PARTY_NOTICES.md) · [依赖许可原文](docs/legal/THIRD_PARTY_LICENSES.md)
